@@ -25,20 +25,17 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
       style={{ paddingBottom: Math.max(insets.bottom, 8) }}
     >
       <MiniPlayer />
-
       <View className="flex-row items-center border-t border-border bg-surface px-2 pt-2">
         {state.routes.map((route, index) => {
           const isFocused = state.index === index;
           const cfg = TAB_CONFIG.find((t) => t.name === route.name) ?? TAB_CONFIG[0];
           const IconComponent = cfg.Icon;
-
           const onPress = () => {
             if (!isFocused) {
               void Haptics.selectionAsync();
               navigateToTab(route.key);
             }
           };
-
           return (
             <Pressable
               key={route.key}
@@ -70,7 +67,6 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
     </View>
   );
 }
-
 export default function TabsLayout() {
   return (
     <Tabs

@@ -4,19 +4,15 @@ import { Pressable, Text, View } from 'react-native';
 import { ExpoImage } from '@/components/ui/primitives';
 import { useThemeColor } from '@/lib/use-theme-color';
 import type { MediaCardItem } from '@/types/music';
-
 type MediaCardProps = {
   item: MediaCardItem;
   onPress: () => void;
   widthClassName?: string;
 };
-
 export function MediaCard({ item, onPress, widthClassName = 'w-38' }: MediaCardProps) {
   const mutedColor = useThemeColor('--color-muted', '#9396A6');
   const isArtist = item.kind === 'artist';
-
   const FallbackIcon = isArtist ? UserRound : item.kind === 'playlist' ? ListMusic : Disc3;
-
   return (
     <Pressable
       onPress={() => {
@@ -42,14 +38,12 @@ export function MediaCard({ item, onPress, widthClassName = 'w-38' }: MediaCardP
             <FallbackIcon size={32} color={mutedColor} />
           </View>
         )}
-
         {(item.kind === 'song' || item.kind === 'video') && (
           <View className="absolute bottom-2 right-2 h-8 w-8 items-center justify-center rounded-full bg-black/75">
             <Play size={14} color="#FAF6EE" fill="#FAF6EE" />
           </View>
         )}
       </View>
-
       <Text
         numberOfLines={2}
         className={`mt-2 text-[13px] font-semibold leading-4 text-foreground ${

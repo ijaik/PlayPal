@@ -1,74 +1,70 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, Play, Radio } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { Play, Radio } from 'lucide-react-native';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, View } from 'react-native';
 import { MediaCard } from '@/components/media/media-card';
 import { TrackActionSheet } from '@/components/media/track-action-sheet';
 import { TrackRow } from '@/components/media/track-row';
-import { ExpoImage, SafeArea, SectionHeader } from '@/components/ui/primitives';
+import {
+  ErrorRetryCard,
+  ExpoImage,
+  SafeArea,
+  ScreenHeader,
+  SectionHeader,
+} from '@/components/ui/primitives';
+import { openMediaCard } from '@/lib/navigation';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { fetchArtist } from '@/services/ytmusic/api';
 import { usePlayerStore } from '@/stores/usePlayerStore';
-import type { ArtistDetails, MediaCardItem, Track } from '@/types/music';
+import type { ArtistDetails, Track } from '@/types/music';
 export default function ArtistScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [artist, setArtist] = useState<ArtistDetails | null>(null);
-  const [loadedId, setLoadedId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
-
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
   const startRadioFromTrack = usePlayerStore((s) => s.startRadioFromTrack);
-
-  const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
   const primaryColor = useThemeColor('--color-primary', '#F59E0B');
-  const loading = Boolean(id) && loadedId !== id;
-
+  const primaryFg = useThemeColor('--color-primary-foreground', '#0B0B0F');
+  const requestKey = id ? `${id}:${retryTick}` : null;
+  const loading = Boolean(requestKey) && loadedKey !== requestKey;
+  const reload = useCallback(() => {
+    setError(null);
+    setRetryTick((n) => n + 1);
+  }, []);
   useEffect(() => {
-    if (!id) return;
+    if (!id || !requestKey) return;
     let active = true;
     void fetchArtist(id)
       .then((res) => {
-        if (active) setArtist(res);
+        if (!active) return;
+        setArtist(res);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Artist unavailable.');
       })
       .finally(() => {
-        if (active) setLoadedId(id);
+        if (active) setLoadedKey(requestKey);
       });
     return () => {
       active = false;
     };
-  }, [id]);
-
-  const handleCardPress = (item: MediaCardItem) => {
-    if (item.kind === 'album' && item.browseId) {
-      router.push({ pathname: '/album/[id]', params: { id: item.browseId } });
-    } else if (item.kind === 'playlist' && (item.playlistId || item.browseId)) {
-      router.push({
-        pathname: '/playlist/[id]',
-        params: { id: item.playlistId ?? item.browseId ?? item.id },
-      });
-    } else if (item.kind === 'artist' && item.browseId) {
-      router.push({ pathname: '/artist/[id]', params: { id: item.browseId } });
-    }
-  };
-
+  }, [id, requestKey]);
   return (
     <SafeArea edges={['top']} className="flex-1 bg-background">
-      <View className="flex-row items-center gap-3 px-4 py-3">
-        <Pressable
-          onPress={() => router.back()}
-          className="h-10 w-10 items-center justify-center rounded-full bg-surface-elevated"
-        >
-          <ArrowLeft size={20} color={fgColor} />
-        </Pressable>
-        <Text numberOfLines={1} className="flex-1 text-base font-bold text-foreground">
-          {artist?.name ?? 'Artist'}
-        </Text>
-      </View>
-
+      <ScreenHeader title={artist?.name ?? 'Artist'} />
       {loading ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" colorClassName="accent-primary" />
+        </View>
+      ) : error && !artist ? (
+        <View className="flex-1 justify-center">
+          <ErrorRetryCard title="Artist unavailable" message={error} onRetry={reload} />
         </View>
       ) : artist ? (
         <ScrollView contentContainerClassName="pb-12">
@@ -86,14 +82,13 @@ export default function ArtistScreen() {
                 {artist.subscribers}
               </Text>
             ) : null}
-
             {artist.topTracks.length > 0 ? (
               <View className="mt-4 flex-row gap-3">
                 <Pressable
                   onPress={() => void playCollection(artist.topTracks, false)}
                   className="flex-row items-center gap-2 rounded-full bg-primary px-6 py-3 active:opacity-85"
                 >
-                  <Play size={16} color="#0B0B0F" fill="#0B0B0F" />
+                  <Play size={16} color={primaryFg} fill={primaryFg} />
                   <Text className="text-xs font-bold text-primary-foreground">Top Songs</Text>
                 </Pressable>
                 <Pressable
@@ -106,7 +101,6 @@ export default function ArtistScreen() {
               </View>
             ) : null}
           </View>
-
           {artist.topTracks.length > 0 ? (
             <View className="px-2">
               <SectionHeader title="Popular Songs" />
@@ -122,7 +116,6 @@ export default function ArtistScreen() {
               ))}
             </View>
           ) : null}
-
           {artist.sections.map((section) => (
             <View key={section.id}>
               <SectionHeader title={section.title} />
@@ -133,7 +126,7 @@ export default function ArtistScreen() {
                 showsHorizontalScrollIndicator={false}
                 contentContainerClassName="gap-3.5 px-4"
                 renderItem={({ item }) => (
-                  <MediaCard item={item} onPress={() => handleCardPress(item)} />
+                  <MediaCard item={item} onPress={() => openMediaCard(item)} />
                 )}
               />
             </View>
@@ -144,7 +137,6 @@ export default function ArtistScreen() {
           <Text className="text-sm text-muted">Artist unavailable.</Text>
         </View>
       )}
-
       <TrackActionSheet track={sheetTrack} onClose={() => setSheetTrack(null)} />
     </SafeArea>
   );

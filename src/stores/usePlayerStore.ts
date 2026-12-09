@@ -69,6 +69,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       queue,
       queueIndex: index,
       currentTrack: track,
+      isPlaying: false,
+      isBuffering: false,
       isResolving: true,
       playbackError: null,
       currentTime: 0,
@@ -78,7 +80,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     });
     void useLibraryStore.getState().logHistory(track);
     try {
-      await playbackController.playTrack(track, quality, nextTrack);
+      const started = await playbackController.playTrack(track, quality, nextTrack);
+      if (!started || get().currentTrack?.videoId !== track.videoId) {
+        return;
+      }
       set({ isResolving: false });
       void get().loadLyrics();
       if (
@@ -103,11 +108,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
               }
             }
           } catch {
-            // ignore background radio errors
           }
         })();
       }
     } catch (err) {
+      if (get().currentTrack?.videoId !== track.videoId) {
+        return;
+      }
       const msg = err instanceof Error ? err.message : 'Unable to stream this track.';
       set({ isResolving: false, isPlaying: false, playbackError: msg });
     }
@@ -131,24 +138,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     lyrics: null,
     lyricsLoading: false,
     init: () => {
-      if (initialized) return;
-      initialized = true;
-      const snapshot = settingsStorage.getLastQueueSnapshot();
-      if (snapshot.queue.length > 0) {
-        const restored = snapshot.queue[snapshot.index] ?? snapshot.queue[0];
-        const momentAccentColor = applyDynamicMomentAccent(
-          restored.videoId,
-          useLibraryStore.getState().dynamicGlow
-        );
-        set({
-          queue: snapshot.queue,
-          originalQueue: snapshot.queue,
-          queueIndex: snapshot.index,
-          currentTrack: restored,
-          duration: restored.durationSec || 0,
-          momentAccentColor,
-        });
-      }
       playbackController.setCallbacks({
         onStatus: (status) => {
           set((state) => ({
@@ -157,34 +146,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             currentTime: status.currentTime,
             duration: status.duration > 0 ? status.duration : state.currentTrack?.durationSec ?? 0,
           }));
-        },
-        onNativeTrackChanged: (landedTrack) => {
-          const state = get();
-          if (state.currentTrack?.videoId === landedTrack.videoId) return;
-          const idx = state.queue.findIndex((t) => t.videoId === landedTrack.videoId);
-          if (idx === -1) return;
-          const momentAccentColor = applyDynamicMomentAccent(
-            landedTrack.videoId,
-            useLibraryStore.getState().dynamicGlow
-          );
-          settingsStorage.saveLastQueueSnapshot(state.queue, idx);
-          set({
-            queueIndex: idx,
-            currentTrack: landedTrack,
-            currentTime: 0,
-            duration: landedTrack.durationSec || 0,
-            momentAccentColor,
-            lyrics: null,
-          });
-          void useLibraryStore.getState().logHistory(landedTrack);
-          void get().loadLyrics();
-          const nextTrack = state.queue[idx + 1];
-          if (nextTrack) {
-            void playbackController.ensureNextPreloaded(
-              nextTrack,
-              useLibraryStore.getState().quality
-            );
-          }
         },
         onQueueExhausted: () => {
           const state = get();
@@ -204,6 +165,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           });
         },
       });
+      if (initialized) return;
+      initialized = true;
+      const snapshot = settingsStorage.getLastQueueSnapshot();
+      if (snapshot.queue.length > 0) {
+        const restored = snapshot.queue[snapshot.index] ?? snapshot.queue[0];
+        const momentAccentColor = applyDynamicMomentAccent(
+          restored.videoId,
+          useLibraryStore.getState().dynamicGlow
+        );
+        set({
+          queue: snapshot.queue,
+          originalQueue: snapshot.queue,
+          queueIndex: snapshot.index,
+          currentTrack: restored,
+          duration: restored.durationSec || 0,
+          momentAccentColor,
+        });
+      }
     },
     playTrack: async (track, newQueue, startIndex) => {
       const state = get();
@@ -224,17 +203,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     playCollection: async (tracks, shuffle = false) => {
       if (tracks.length === 0) return;
       const originalQueue = [...tracks];
-      const nextQueue = shuffle ? shufflePreservingCurrent(tracks, Math.floor(Math.random() * tracks.length)) : [...tracks];
+      const nextQueue = shuffle
+        ? shufflePreservingCurrent(tracks, Math.floor(Math.random() * tracks.length))
+        : [...tracks];
       set({ shuffle, originalQueue });
       await activateTrack(nextQueue[0], nextQueue, 0);
     },
     togglePlayPause: () => {
-      const { currentTrack, isPlaying, queue, queueIndex } = get();
+      const { currentTrack, isPlaying, playbackError, queue, queueIndex } = get();
       if (!currentTrack) return;
       if (isPlaying) {
         playbackController.pause();
         set({ isPlaying: false });
-      } else if (get().currentTime === 0 && !get().isBuffering) {
+      } else if (playbackError || (get().currentTime === 0 && !get().isBuffering)) {
         void activateTrack(currentTrack, queue, queueIndex);
       } else {
         playbackController.play();

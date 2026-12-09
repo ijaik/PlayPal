@@ -2,11 +2,9 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { Music2, Pause, Play, SkipForward } from 'lucide-react-native';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-
 import { ExpoImage } from '@/components/ui/primitives';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { usePlayerStore } from '@/stores/usePlayerStore';
-
 export function MiniPlayer() {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
@@ -17,24 +15,19 @@ export function MiniPlayer() {
   const duration = usePlayerStore((s) => s.duration);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const skipNext = usePlayerStore((s) => s.skipNext);
-
   const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
   const mutedColor = useThemeColor('--color-muted', '#9396A6');
-
+  const primaryFg = useThemeColor('--color-primary-foreground', '#0B0B0F');
   if (!currentTrack) {
     return null;
   }
-
   const progressPct =
     duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
-
   return (
     <View className="mx-3 mb-2 overflow-hidden rounded-2xl border border-border bg-surface-elevated shadow-lg">
-      {/* Hairline progress indicator */}
       <View className="h-[2.5px] w-full bg-border">
         <View className="h-full bg-primary" style={{ width: `${progressPct}%` }} />
       </View>
-
       <Pressable
         onPress={() => {
           void Haptics.selectionAsync();
@@ -55,7 +48,6 @@ export function MiniPlayer() {
             </View>
           )}
         </View>
-
         <View className="flex-1 justify-center">
           <Text numberOfLines={1} className="text-sm font-bold text-foreground">
             {currentTrack.title}
@@ -69,7 +61,6 @@ export function MiniPlayer() {
             {playbackError || currentTrack.artistNames}
           </Text>
         </View>
-
         <View className="flex-row items-center gap-1">
           <Pressable
             hitSlop={10}
@@ -83,12 +74,11 @@ export function MiniPlayer() {
             {isResolving || isBuffering ? (
               <ActivityIndicator size="small" colorClassName="accent-primary-foreground" />
             ) : isPlaying ? (
-              <Pause size={18} color="#0B0B0F" fill="#0B0B0F" />
+              <Pause size={18} color={primaryFg} fill={primaryFg} />
             ) : (
-              <Play size={18} color="#0B0B0F" fill="#0B0B0F" />
+              <Play size={18} color={primaryFg} fill={primaryFg} />
             )}
           </Pressable>
-
           <Pressable
             hitSlop={10}
             onPress={(e) => {

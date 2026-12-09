@@ -1,9 +1,12 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import { router } from 'expo-router';
+import { ArrowLeft, RefreshCw } from 'lucide-react-native';
 import { type ReactNode } from 'react';
 import { Pressable, Text, View, type PressableProps, type ViewProps } from 'react-native';
 import { SafeAreaView as RNSafeAreaView } from 'react-native-safe-area-context';
 import { withUniwind } from 'uniwind';
+import { useThemeColor } from '@/lib/use-theme-color';
 export const ExpoImage = withUniwind(Image);
 export const GradientView = withUniwind(LinearGradient);
 export const SafeArea = withUniwind(RNSafeAreaView);
@@ -79,6 +82,51 @@ export function SectionHeader({
           <Text className="text-xs font-semibold text-foreground">{actionLabel}</Text>
         </Pressable>
       ) : null}
+    </View>
+  );
+}
+export function ScreenHeader({ title }: { title: string }) {
+  const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
+  return (
+    <View className="flex-row items-center gap-3 px-4 py-3">
+      <Pressable
+        onPress={() => router.back()}
+        className="h-10 w-10 items-center justify-center rounded-full bg-surface-elevated active:opacity-80"
+      >
+        <ArrowLeft size={20} color={fgColor} />
+      </Pressable>
+      <Text numberOfLines={1} className="flex-1 text-base font-bold text-foreground">
+        {title}
+      </Text>
+    </View>
+  );
+}
+export function ErrorRetryCard({
+  title,
+  message,
+  onRetry,
+  extraAction,
+}: {
+  title: string;
+  message: string;
+  onRetry: () => void;
+  extraAction?: ReactNode;
+}) {
+  const primaryFg = useThemeColor('--color-primary-foreground', '#0B0B0F');
+  return (
+    <View className="mx-4 mt-6 rounded-3xl border border-border bg-surface p-5">
+      <Text className="text-base font-bold text-foreground">{title}</Text>
+      <Text className="mt-1 text-xs leading-5 text-muted">{message}</Text>
+      <View className="mt-4 flex-row gap-2.5">
+        <Pressable
+          onPress={onRetry}
+          className="flex-row items-center gap-1.5 rounded-full bg-primary px-4 py-2.5 active:opacity-85"
+        >
+          <RefreshCw size={14} color={primaryFg} />
+          <Text className="text-xs font-bold text-primary-foreground">Retry</Text>
+        </Pressable>
+        {extraAction}
+      </View>
     </View>
   );
 }

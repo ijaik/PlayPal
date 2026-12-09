@@ -1,28 +1,28 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, View } from 'react-native';
-
+import { useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
 import { MediaCard } from '@/components/media/media-card';
-import { SafeArea, SectionHeader } from '@/components/ui/primitives';
-import { useThemeColor } from '@/lib/use-theme-color';
+import { ErrorRetryCard, SafeArea, ScreenHeader, SectionHeader } from '@/components/ui/primitives';
+import { openMediaCard } from '@/lib/navigation';
 import { fetchMoodPlaylistOrBrowse } from '@/services/ytmusic/api';
-import type { HomeSection, MediaCardItem } from '@/types/music';
-
+import type { HomeSection } from '@/types/music';
 export default function MoodScreen() {
   const { browseId, params, title } = useLocalSearchParams<{
     browseId: string;
     params?: string;
     title?: string;
   }>();
-
   const [headerTitle, setHeaderTitle] = useState(title || 'Mood & Genre');
   const [sections, setSections] = useState<HomeSection[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
-  const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
-  const currentKey = browseId ? `${browseId}:${params ?? ''}` : null;
+  const [retryTick, setRetryTick] = useState(0);
+  const currentKey = browseId ? `${browseId}:${params ?? ''}:${retryTick}` : null;
   const loading = Boolean(currentKey) && loadedKey !== currentKey;
-
+  const reload = useCallback(() => {
+    setError(null);
+    setRetryTick((n) => n + 1);
+  }, []);
   useEffect(() => {
     if (!browseId || !currentKey) return;
     let active = true;
@@ -31,6 +31,11 @@ export default function MoodScreen() {
         if (!active) return;
         setHeaderTitle(res.title || title || 'Mood & Genre');
         setSections(res.sections);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Unable to load mood section.');
       })
       .finally(() => {
         if (active) setLoadedKey(currentKey);
@@ -39,33 +44,16 @@ export default function MoodScreen() {
       active = false;
     };
   }, [browseId, params, title, currentKey]);
-
-  const handleCardPress = (item: MediaCardItem) => {
-    if (item.playlistId || item.browseId) {
-      router.push({
-        pathname: '/playlist/[id]',
-        params: { id: item.playlistId ?? item.browseId ?? item.id },
-      });
-    }
-  };
-
   return (
     <SafeArea edges={['top']} className="flex-1 bg-background">
-      <View className="flex-row items-center gap-3 px-4 py-3">
-        <Pressable
-          onPress={() => router.back()}
-          className="h-10 w-10 items-center justify-center rounded-full bg-surface-elevated"
-        >
-          <ArrowLeft size={20} color={fgColor} />
-        </Pressable>
-        <Text numberOfLines={1} className="flex-1 text-base font-bold text-foreground">
-          {headerTitle}
-        </Text>
-      </View>
-
+      <ScreenHeader title={headerTitle} />
       {loading ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" colorClassName="accent-primary" />
+        </View>
+      ) : error && sections.length === 0 ? (
+        <View className="flex-1 justify-center">
+          <ErrorRetryCard title="Unable to load mood mix" message={error} onRetry={reload} />
         </View>
       ) : (
         <ScrollView contentContainerClassName="pb-12">
@@ -79,7 +67,7 @@ export default function MoodScreen() {
                 showsHorizontalScrollIndicator={false}
                 contentContainerClassName="gap-3.5 px-4"
                 renderItem={({ item }) => (
-                  <MediaCard item={item} onPress={() => handleCardPress(item)} />
+                  <MediaCard item={item} onPress={() => openMediaCard(item)} />
                 )}
               />
             </View>

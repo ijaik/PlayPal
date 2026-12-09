@@ -1,6 +1,5 @@
 import '@/lib/polyfills';
 import '@/global.css';
-
 import {
   JetBrainsMono_400Regular,
   JetBrainsMono_500Medium,
@@ -19,17 +18,12 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView as RNGestureHandlerRootView } from 'react-native-gesture-handler';
 import { useUniwind, withUniwind } from 'uniwind';
-
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
-
 const GestureHandlerRootView = withUniwind(RNGestureHandlerRootView);
-
 void SplashScreen.preventAutoHideAsync();
-
 export default function RootLayout() {
   const { theme } = useUniwind();
-
   const [fontsLoaded, fontError] = useFonts({
     PlusJakartaSans_400Regular,
     PlusJakartaSans_500Medium,
@@ -39,18 +33,15 @@ export default function RootLayout() {
     JetBrainsMono_400Regular,
     JetBrainsMono_500Medium,
   });
-
   useEffect(() => {
     void useLibraryStore.getState().hydrate();
     usePlayerStore.getState().init();
   }, []);
-
   useEffect(() => {
     if (fontsLoaded || fontError) {
       void SplashScreen.hideAsync();
     }
   }, [fontsLoaded, fontError]);
-
   return (
     <GestureHandlerRootView className="flex-1 bg-background">
       <StatusBar style={theme === 'light' ? 'dark' : 'light'} />

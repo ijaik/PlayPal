@@ -20,7 +20,6 @@ function writeRaw(key: string, value: string): void {
   try {
     Storage.setItemSync(key, value);
   } catch {
-    // Keep in-memory fallback if storage is temporarily unavailable
   }
 }
 function removeRaw(key: string): void {
@@ -28,7 +27,6 @@ function removeRaw(key: string): void {
   try {
     Storage.removeItemSync(key);
   } catch {
-    // Best-effort cleanup
   }
 }
 const KEYS = {
@@ -123,7 +121,6 @@ export const settingsStorage = {
       writeRaw(KEYS.LAST_QUEUE, JSON.stringify(trimmed));
       writeRaw(KEYS.LAST_INDEX, String(index));
     } catch {
-      // ignore snapshot failure
     }
   },
 };

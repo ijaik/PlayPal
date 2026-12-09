@@ -13,6 +13,7 @@ import {
 } from 'lucide-react-native';
 import { useState } from 'react';
 import {
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -20,7 +21,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-
 import { TrackActionSheet } from '@/components/media/track-action-sheet';
 import { TrackRow } from '@/components/media/track-row';
 import { ExpoImage, PillChip, SafeArea } from '@/components/ui/primitives';
@@ -28,42 +28,35 @@ import { useThemeColor } from '@/lib/use-theme-color';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { Track } from '@/types/music';
-
 type LibraryTab = 'liked' | 'downloads' | 'playlists' | 'history';
-
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 MB';
   const mb = bytes / (1024 * 1024);
   if (mb < 1) return `${Math.round(bytes / 1024)} KB`;
   return `${mb.toFixed(1)} MB`;
 }
-
 export default function LibraryScreen() {
   const [activeTab, setActiveTab] = useState<LibraryTab>('liked');
   const [newPlaylistModal, setNewPlaylistModal] = useState(false);
   const [playlistTitle, setPlaylistTitle] = useState('');
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
-
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
   const recentHistory = useLibraryStore((s) => s.recentHistory);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
   const deletePlaylist = useLibraryStore((s) => s.deletePlaylist);
-
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
-
   const primaryColor = useThemeColor('--color-primary', '#F59E0B');
+  const primaryFg = useThemeColor('--color-primary-foreground', '#0B0B0F');
   const mutedColor = useThemeColor('--color-muted', '#9396A6');
   const dangerColor = useThemeColor('--color-danger', '#EF4444');
   const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
-
   const totalDownloadBytes = downloadedTracks.reduce(
     (sum, item) => sum + (item.download.sizeBytes || 0),
     0
   );
-
   const activeTrackList: Track[] =
     activeTab === 'liked'
       ? likedTracks
@@ -72,10 +65,8 @@ export default function LibraryScreen() {
         : activeTab === 'history'
           ? recentHistory
           : [];
-
   return (
     <SafeArea edges={['top']} className="flex-1 bg-background">
-      {/* Header */}
       <View className="flex-row items-center justify-between px-4 pb-2 pt-3">
         <View>
           <Text className="text-xs font-bold uppercase tracking-widest text-primary">
@@ -93,8 +84,6 @@ export default function LibraryScreen() {
           <Text className="text-xs font-bold text-foreground">New Playlist</Text>
         </Pressable>
       </View>
-
-      {/* Segment Chips */}
       <View>
         <ScrollView
           horizontal
@@ -104,7 +93,7 @@ export default function LibraryScreen() {
           <PillChip
             label={`Liked (${likedTracks.length})`}
             selected={activeTab === 'liked'}
-            icon={<Heart size={13} color={activeTab === 'liked' ? '#0B0B0F' : primaryColor} />}
+            icon={<Heart size={13} color={activeTab === 'liked' ? primaryFg : primaryColor} />}
             onPress={() => setActiveTab('liked')}
           />
           <PillChip
@@ -113,7 +102,7 @@ export default function LibraryScreen() {
             icon={
               <CheckCircle2
                 size={13}
-                color={activeTab === 'downloads' ? '#0B0B0F' : primaryColor}
+                color={activeTab === 'downloads' ? primaryFg : primaryColor}
               />
             }
             onPress={() => setActiveTab('downloads')}
@@ -124,7 +113,7 @@ export default function LibraryScreen() {
             icon={
               <ListMusic
                 size={13}
-                color={activeTab === 'playlists' ? '#0B0B0F' : primaryColor}
+                color={activeTab === 'playlists' ? primaryFg : primaryColor}
               />
             }
             onPress={() => setActiveTab('playlists')}
@@ -132,13 +121,11 @@ export default function LibraryScreen() {
           <PillChip
             label="History"
             selected={activeTab === 'history'}
-            icon={<Clock size={13} color={activeTab === 'history' ? '#0B0B0F' : primaryColor} />}
+            icon={<Clock size={13} color={activeTab === 'history' ? primaryFg : primaryColor} />}
             onPress={() => setActiveTab('history')}
           />
         </ScrollView>
       </View>
-
-      {/* Quick Play Bar for track lists */}
       {activeTab !== 'playlists' && activeTrackList.length > 0 ? (
         <View className="flex-row items-center justify-between px-4 py-2">
           <Text className="text-xs font-medium text-muted">
@@ -158,14 +145,12 @@ export default function LibraryScreen() {
               onPress={() => void playCollection(activeTrackList, false)}
               className="flex-row items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 active:opacity-85"
             >
-              <Play size={13} color="#0B0B0F" fill="#0B0B0F" />
+              <Play size={13} color={primaryFg} fill={primaryFg} />
               <Text className="text-xs font-bold text-primary-foreground">Play all</Text>
             </Pressable>
           </View>
         </View>
       ) : null}
-
-      {/* Content */}
       {activeTab === 'playlists' ? (
         <ScrollView contentContainerClassName="gap-2.5 px-4 pb-8 pt-2">
           {localPlaylists.map((pl) => (
@@ -236,8 +221,6 @@ export default function LibraryScreen() {
           )}
         />
       )}
-
-      {/* New Playlist Modal */}
       <Modal
         visible={newPlaylistModal}
         transparent
@@ -274,10 +257,14 @@ export default function LibraryScreen() {
               <Pressable
                 onPress={async () => {
                   if (!playlistTitle.trim()) return;
-                  await createPlaylist(playlistTitle);
-                  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                  setPlaylistTitle('');
-                  setNewPlaylistModal(false);
+                  try {
+                    await createPlaylist(playlistTitle);
+                    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                    setPlaylistTitle('');
+                    setNewPlaylistModal(false);
+                  } catch {
+                    Alert.alert('Playlist Error', 'Unable to create playlist right now.');
+                  }
                 }}
                 className="rounded-full bg-primary px-5 py-2.5 active:opacity-85"
               >
@@ -287,7 +274,6 @@ export default function LibraryScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-
       <TrackActionSheet track={sheetTrack} onClose={() => setSheetTrack(null)} />
     </SafeArea>
   );

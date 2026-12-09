@@ -1,25 +1,25 @@
 import { router } from 'expo-router';
-import { Download, Play, RefreshCw, Settings2, Sparkles } from 'lucide-react-native';
+import { Download, Play, Settings2, Sparkles } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, Text, View, FlatList, Pressable } from 'react-native';
-
+import { FlatList, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { MediaCard } from '@/components/media/media-card';
 import { TrackActionSheet } from '@/components/media/track-action-sheet';
 import { TrackRow } from '@/components/media/track-row';
 import { PlayPalWordmark } from '@/components/ui/playpal-logo';
 import {
+  ErrorRetryCard,
   ExpoImage,
   PillChip,
   SafeArea,
   SectionHeader,
   SkeletonBlock,
 } from '@/components/ui/primitives';
+import { openMediaCard } from '@/lib/navigation';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { fetchHomeFeed } from '@/services/ytmusic/api';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
-import type { HomeSection, MediaCardItem, Track } from '@/types/music';
-
+import type { HomeSection, Track } from '@/types/music';
 function getGreeting(): string {
   const hour = new Date().getHours();
   if (hour < 12) return 'Morning Moments';
@@ -27,39 +27,27 @@ function getGreeting(): string {
   if (hour < 21) return 'Evening Moments';
   return 'Late Night Moments';
 }
-
 export default function HomeScreen() {
   const [sections, setSections] = useState<HomeSection[]>([]);
   const [filters, setFilters] = useState<string[]>([]);
   const [selectedFilter, setSelectedFilter] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
-
   const recentHistory = useLibraryStore((s) => s.recentHistory);
   const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
-
   const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
   const primaryColor = useThemeColor('--color-primary', '#F59E0B');
-
-  const loadFeed = useCallback(async () => {
+  const primaryFg = useThemeColor('--color-primary-foreground', '#0B0B0F');
+  const reloadFeed = useCallback(() => {
     setRefreshing(true);
     setError(null);
-    try {
-      const feed = await fetchHomeFeed();
-      setSections(feed.sections);
-      setFilters(feed.filters);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to reach YouTube Music.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+    setRefreshTick((n) => n + 1);
   }, []);
-
   useEffect(() => {
     let active = true;
     void fetchHomeFeed()
@@ -74,35 +62,14 @@ export default function HomeScreen() {
         setError(err instanceof Error ? err.message : 'Unable to reach YouTube Music.');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!active) return;
+        setLoading(false);
+        setRefreshing(false);
       });
     return () => {
       active = false;
     };
-  }, []);
-
-  const handleCardPress = (item: MediaCardItem, siblingTracks: Track[]) => {
-    if (item.track) {
-      const idx = siblingTracks.findIndex((t) => t.videoId === item.track?.videoId);
-      void playTrack(item.track, siblingTracks.length > 0 ? siblingTracks : [item.track], Math.max(0, idx));
-      return;
-    }
-    if (item.kind === 'album' && item.browseId) {
-      router.push({ pathname: '/album/[id]', params: { id: item.browseId } });
-      return;
-    }
-    if (item.kind === 'playlist' && (item.playlistId || item.browseId)) {
-      router.push({
-        pathname: '/playlist/[id]',
-        params: { id: item.playlistId ?? item.browseId ?? item.id },
-      });
-      return;
-    }
-    if (item.kind === 'artist' && item.browseId) {
-      router.push({ pathname: '/artist/[id]', params: { id: item.browseId } });
-    }
-  };
-
+  }, [refreshTick]);
   return (
     <SafeArea edges={['top']} className="flex-1 bg-background">
       <ScrollView
@@ -111,13 +78,12 @@ export default function HomeScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void loadFeed()}
+            onRefresh={reloadFeed}
             tintColorClassName="accent-primary"
             colorsClassName="accent-primary"
           />
         }
       >
-        {/* Brand Header */}
         <View className="flex-row items-center justify-between px-4 pb-2 pt-3">
           <PlayPalWordmark showTagline />
           <Pressable
@@ -127,8 +93,6 @@ export default function HomeScreen() {
             <Settings2 size={18} color={fgColor} />
           </Pressable>
         </View>
-
-        {/* Mood filter pills */}
         {filters.length > 0 ? (
           <ScrollView
             horizontal
@@ -138,7 +102,7 @@ export default function HomeScreen() {
             <PillChip
               label="For You"
               selected={selectedFilter === null}
-              icon={<Sparkles size={13} color={selectedFilter === null ? '#0B0B0F' : primaryColor} />}
+              icon={<Sparkles size={13} color={selectedFilter === null ? primaryFg : primaryColor} />}
               onPress={() => setSelectedFilter(null)}
             />
             {filters.slice(0, 6).map((f) => (
@@ -154,8 +118,6 @@ export default function HomeScreen() {
             ))}
           </ScrollView>
         ) : null}
-
-        {/* Recent Moments Quick Resume Grid */}
         {recentHistory.length > 0 ? (
           <View className="px-4 pt-2">
             <View className="mb-2.5 flex-row items-center justify-between">
@@ -170,7 +132,6 @@ export default function HomeScreen() {
                 <Text className="text-xs font-semibold text-foreground">Resume</Text>
               </Pressable>
             </View>
-
             <View className="flex-row flex-wrap gap-2">
               {recentHistory.slice(0, 4).map((t) => (
                 <Pressable
@@ -196,8 +157,6 @@ export default function HomeScreen() {
             </View>
           </View>
         ) : null}
-
-        {/* Loading skeletons */}
         {loading && sections.length === 0 ? (
           <View className="gap-5 px-4 pt-6">
             <SkeletonBlock className="h-6 w-44" />
@@ -211,21 +170,13 @@ export default function HomeScreen() {
             <SkeletonBlock className="h-16 w-full" />
           </View>
         ) : null}
-
-        {/* Error / Offline State */}
         {error && sections.length === 0 ? (
-          <View className="mx-4 mt-6 rounded-3xl border border-border bg-surface p-5">
-            <Text className="text-base font-bold text-foreground">You are offline or rate-limited</Text>
-            <Text className="mt-1 text-xs leading-5 text-muted">{error}</Text>
-            <View className="mt-4 flex-row gap-2.5">
-              <Pressable
-                onPress={() => void loadFeed()}
-                className="flex-row items-center gap-1.5 rounded-full bg-primary px-4 py-2.5 active:opacity-85"
-              >
-                <RefreshCw size={14} color="#0B0B0F" />
-                <Text className="text-xs font-bold text-primary-foreground">Retry Feed</Text>
-              </Pressable>
-              {downloadedTracks.length > 0 ? (
+          <ErrorRetryCard
+            title="You are offline or rate-limited"
+            message={error}
+            onRetry={reloadFeed}
+            extraAction={
+              downloadedTracks.length > 0 ? (
                 <Pressable
                   onPress={() => router.push('/(tabs)/library')}
                   className="flex-row items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-4 py-2.5"
@@ -235,17 +186,14 @@ export default function HomeScreen() {
                     Offline ({downloadedTracks.length})
                   </Text>
                 </Pressable>
-              ) : null}
-            </View>
-          </View>
+              ) : null
+            }
+          />
         ) : null}
-
-        {/* YouTube Music Home Sections */}
         {sections.map((section) => {
           const sectionTracks = section.items
             .map((it) => it.track)
             .filter((t): t is Track => Boolean(t));
-
           if (section.layout === 'tracks' && sectionTracks.length > 0) {
             return (
               <View key={section.id}>
@@ -268,7 +216,6 @@ export default function HomeScreen() {
               </View>
             );
           }
-
           return (
             <View key={section.id}>
               <SectionHeader title={section.title} subtitle={section.strapline} />
@@ -281,7 +228,7 @@ export default function HomeScreen() {
                 renderItem={({ item }) => (
                   <MediaCard
                     item={item}
-                    onPress={() => handleCardPress(item, sectionTracks)}
+                    onPress={() => openMediaCard(item, sectionTracks)}
                   />
                 )}
               />
@@ -289,7 +236,6 @@ export default function HomeScreen() {
           );
         })}
       </ScrollView>
-
       <TrackActionSheet track={sheetTrack} onClose={() => setSheetTrack(null)} />
     </SafeArea>
   );

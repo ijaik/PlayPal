@@ -23,11 +23,9 @@ type TrackActionSheetProps = {
   track: Track | null;
   onClose: () => void;
 };
-
 export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
   const [playlistMode, setPlaylistMode] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
-
   const isLiked = useLibraryStore((s) => (track ? s.likedIds.has(track.videoId) : false));
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
   const downloaded = useLibraryStore((s) =>
@@ -38,24 +36,20 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
   const deleteDownload = useLibraryStore((s) => s.deleteDownload);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
   const addToPlaylist = useLibraryStore((s) => s.addToPlaylist);
-
   const playNext = usePlayerStore((s) => s.playNext);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const startRadioFromTrack = usePlayerStore((s) => s.startRadioFromTrack);
-
   const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
   const primaryColor = useThemeColor('--color-primary', '#F59E0B');
+  const primaryFg = useThemeColor('--color-primary-foreground', '#0B0B0F');
   const mutedColor = useThemeColor('--color-muted', '#9396A6');
   const dangerColor = useThemeColor('--color-danger', '#EF4444');
-
   if (!track) return null;
-
   const closeAll = () => {
     setPlaylistMode(false);
     setNewPlaylistName('');
     onClose();
   };
-
   return (
     <Modal
       visible={Boolean(track)}
@@ -70,8 +64,6 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
           className="max-h-[82%] rounded-t-3xl border-t border-border bg-surface px-4 pb-8 pt-3"
         >
           <View className="mb-3 h-1 w-10 self-center rounded-full bg-border" />
-
-          {/* Track preview header */}
           <View className="mb-4 flex-row items-center gap-3 border-b border-border pb-3.5">
             <ExpoImage
               source={{ uri: track.artworkThumbUrl || track.artworkUrl }}
@@ -93,7 +85,6 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
               <X size={16} color={mutedColor} />
             </Pressable>
           </View>
-
           {playlistMode ? (
             <View className="gap-3">
               <Text className="text-sm font-bold text-foreground">Add to Local Playlist</Text>
@@ -108,26 +99,33 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
                 <Pressable
                   onPress={async () => {
                     if (!newPlaylistName.trim()) return;
-                    const id = await createPlaylist(newPlaylistName);
-                    await addToPlaylist(id, track);
-                    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                    closeAll();
+                    try {
+                      const id = await createPlaylist(newPlaylistName);
+                      await addToPlaylist(id, track);
+                      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      closeAll();
+                    } catch {
+                      Alert.alert('Playlist Error', 'Unable to save track to playlist.');
+                    }
                   }}
                   className="flex-row items-center gap-1 rounded-xl bg-primary px-3.5 py-2.5 active:opacity-80"
                 >
-                  <Plus size={16} color="#0B0B0F" />
+                  <Plus size={16} color={primaryFg} />
                   <Text className="text-xs font-bold text-primary-foreground">Create</Text>
                 </Pressable>
               </View>
-
               <ScrollView className="max-h-60" contentContainerClassName="gap-1.5">
                 {localPlaylists.map((pl) => (
                   <Pressable
                     key={pl.id}
                     onPress={async () => {
-                      await addToPlaylist(pl.id, track);
-                      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                      closeAll();
+                      try {
+                        await addToPlaylist(pl.id, track);
+                        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                        closeAll();
+                      } catch {
+                        Alert.alert('Playlist Error', 'Unable to add track to playlist.');
+                      }
                     }}
                     className="flex-row items-center justify-between rounded-xl bg-surface-elevated px-3.5 py-3 active:opacity-80"
                   >
@@ -135,18 +133,31 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
                     <Text className="text-xs text-muted">{pl.trackCount} songs</Text>
                   </Pressable>
                 ))}
-                {localPlaylists.length === 0 ? (
-                  <Text className="py-4 text-center text-xs text-muted">
-                    No playlists yet. Create one above to save this moment.
-                  </Text>
-                ) : null}
               </ScrollView>
+              <Pressable onPress={() => setPlaylistMode(false)} className="items-center py-2">
+                <Text className="text-xs font-semibold text-muted">Back to actions</Text>
+              </Pressable>
             </View>
           ) : (
-            <ScrollView contentContainerClassName="gap-1">
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <SheetAction
+                icon={
+                  <Heart
+                    size={20}
+                    color={isLiked ? primaryColor : fgColor}
+                    fill={isLiked ? primaryColor : 'transparent'}
+                  />
+                }
+                label={isLiked ? 'Remove from Liked Songs' : 'Like Moment'}
+                onPress={() => {
+                  void toggleLike(track);
+                  void Haptics.selectionAsync();
+                  closeAll();
+                }}
+              />
               <SheetAction
                 icon={<ListPlus size={20} color={fgColor} />}
-                label="Play next"
+                label="Play Next"
                 onPress={() => {
                   playNext(track);
                   void Haptics.selectionAsync();
@@ -155,7 +166,7 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
               />
               <SheetAction
                 icon={<ListEnd size={20} color={fgColor} />}
-                label="Add to queue"
+                label="Add to Queue"
                 onPress={() => {
                   addToQueue(track);
                   void Haptics.selectionAsync();
@@ -166,22 +177,7 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
                 icon={<Radio size={20} color={primaryColor} />}
                 label="Start Moment Radio"
                 onPress={() => {
-                  closeAll();
                   void startRadioFromTrack(track);
-                }}
-              />
-              <SheetAction
-                icon={
-                  <Heart
-                    size={20}
-                    color={isLiked ? primaryColor : fgColor}
-                    fill={isLiked ? primaryColor : 'transparent'}
-                  />
-                }
-                label={isLiked ? 'Remove from Liked Songs' : 'Save to Liked Songs'}
-                onPress={() => {
-                  void toggleLike(track);
-                  void Haptics.selectionAsync();
                   closeAll();
                 }}
               />
@@ -218,7 +214,6 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
                   }}
                 />
               )}
-
               {track.artists[0]?.id ? (
                 <SheetAction
                   icon={<UserRound size={20} color={mutedColor} />}
@@ -230,7 +225,6 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
                   }}
                 />
               ) : null}
-
               {track.album?.id ? (
                 <SheetAction
                   icon={<Disc3 size={20} color={mutedColor} />}
@@ -249,7 +243,6 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
     </Modal>
   );
 }
-
 function SheetAction({
   icon,
   label,

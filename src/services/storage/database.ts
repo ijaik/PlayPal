@@ -1,14 +1,11 @@
 import { File } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
-
 import type { DownloadRecord, LocalPlaylist, Track } from '@/types/music';
-
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
-
-export const SCHEMA_SQL = `
+const MAX_HISTORY_ROWS = 250;
+const SCHEMA_SQL = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
-
 CREATE TABLE IF NOT EXISTS tracks (
   video_id TEXT PRIMARY KEY NOT NULL,
   title TEXT NOT NULL,
@@ -23,7 +20,6 @@ CREATE TABLE IF NOT EXISTS tracks (
   is_liked INTEGER NOT NULL DEFAULT 0,
   liked_at INTEGER
 );
-
 CREATE TABLE IF NOT EXISTS playlists (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -31,7 +27,6 @@ CREATE TABLE IF NOT EXISTS playlists (
   artwork_url TEXT,
   created_at INTEGER NOT NULL
 );
-
 CREATE TABLE IF NOT EXISTS playlist_tracks (
   playlist_id INTEGER NOT NULL,
   video_id TEXT NOT NULL,
@@ -41,14 +36,13 @@ CREATE TABLE IF NOT EXISTS playlist_tracks (
   FOREIGN KEY (playlist_id) REFERENCES playlists(id) ON DELETE CASCADE,
   FOREIGN KEY (video_id) REFERENCES tracks(video_id) ON DELETE CASCADE
 );
-
 CREATE TABLE IF NOT EXISTS play_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   video_id TEXT NOT NULL,
   played_at INTEGER NOT NULL,
   FOREIGN KEY (video_id) REFERENCES tracks(video_id) ON DELETE CASCADE
 );
-
+CREATE INDEX IF NOT EXISTS idx_play_history_played_at ON play_history(played_at DESC);
 CREATE TABLE IF NOT EXISTS downloads (
   video_id TEXT PRIMARY KEY NOT NULL,
   local_uri TEXT NOT NULL,
@@ -60,8 +54,7 @@ CREATE TABLE IF NOT EXISTS downloads (
   FOREIGN KEY (video_id) REFERENCES tracks(video_id) ON DELETE CASCADE
 );
 `;
-
-export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
+async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
     dbPromise = (async () => {
       const db = await SQLite.openDatabaseAsync('playpal.db');
@@ -74,7 +67,6 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   }
   return dbPromise;
 }
-
 type TrackRow = {
   video_id: string;
   title: string;
@@ -89,16 +81,13 @@ type TrackRow = {
   is_liked: number;
   local_uri?: string | null;
 };
-
 function rowToTrack(row: TrackRow): Track {
   let artists = [{ name: row.artist_names }];
   try {
     const parsed = JSON.parse(row.artists_json);
     if (Array.isArray(parsed) && parsed.length > 0) artists = parsed;
   } catch {
-    // fallback
   }
-
   return {
     videoId: row.video_id,
     title: row.title,
@@ -113,7 +102,6 @@ function rowToTrack(row: TrackRow): Track {
     localFileUri: row.local_uri ?? undefined,
   };
 }
-
 export async function upsertTrack(track: Track): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
@@ -143,7 +131,6 @@ export async function upsertTrack(track: Track): Promise<void> {
     track.artworkThumbUrl ?? null
   );
 }
-
 export async function toggleTrackLike(track: Track): Promise<boolean> {
   await upsertTrack(track);
   const db = await getDatabase();
@@ -160,7 +147,6 @@ export async function toggleTrackLike(track: Track): Promise<boolean> {
   );
   return nextLiked === 1;
 }
-
 export async function getLikedTracks(): Promise<Track[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<TrackRow>(
@@ -172,7 +158,6 @@ export async function getLikedTracks(): Promise<Track[]> {
   );
   return rows.map(rowToTrack);
 }
-
 export async function getLikedTrackIds(): Promise<Set<string>> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{ video_id: string }>(
@@ -180,7 +165,6 @@ export async function getLikedTrackIds(): Promise<Set<string>> {
   );
   return new Set(rows.map((r) => r.video_id));
 }
-
 export async function recordPlayHistory(track: Track): Promise<void> {
   await upsertTrack(track);
   const db = await getDatabase();
@@ -189,8 +173,12 @@ export async function recordPlayHistory(track: Track): Promise<void> {
     track.videoId,
     Date.now()
   );
+  await db.runAsync(
+    `DELETE FROM play_history
+     WHERE id NOT IN (SELECT id FROM play_history ORDER BY played_at DESC LIMIT ?)`,
+    MAX_HISTORY_ROWS
+  );
 }
-
 export async function getRecentHistory(limit = 30): Promise<Track[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<TrackRow>(
@@ -205,7 +193,6 @@ export async function getRecentHistory(limit = 30): Promise<Track[]> {
   );
   return rows.map(rowToTrack);
 }
-
 export async function createLocalPlaylist(name: string, description?: string): Promise<number> {
   const db = await getDatabase();
   const result = await db.runAsync(
@@ -216,12 +203,10 @@ export async function createLocalPlaylist(name: string, description?: string): P
   );
   return result.lastInsertRowId;
 }
-
 export async function deleteLocalPlaylist(playlistId: number): Promise<void> {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM playlists WHERE id = ?', playlistId);
 }
-
 export async function getLocalPlaylists(): Promise<LocalPlaylist[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{
@@ -241,7 +226,6 @@ export async function getLocalPlaylists(): Promise<LocalPlaylist[]> {
      GROUP BY p.id
      ORDER BY p.created_at DESC`
   );
-
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
@@ -251,7 +235,6 @@ export async function getLocalPlaylists(): Promise<LocalPlaylist[]> {
     createdAt: r.created_at,
   }));
 }
-
 export async function addTrackToLocalPlaylist(playlistId: number, track: Track): Promise<void> {
   await upsertTrack(track);
   const db = await getDatabase();
@@ -269,7 +252,6 @@ export async function addTrackToLocalPlaylist(playlistId: number, track: Track):
     Date.now()
   );
 }
-
 export async function removeTrackFromLocalPlaylist(
   playlistId: number,
   videoId: string
@@ -281,7 +263,6 @@ export async function removeTrackFromLocalPlaylist(
     videoId
   );
 }
-
 export async function getLocalPlaylistTracks(playlistId: number): Promise<Track[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<TrackRow>(
@@ -295,7 +276,6 @@ export async function getLocalPlaylistTracks(playlistId: number): Promise<Track[
   );
   return rows.map(rowToTrack);
 }
-
 export async function saveDownloadRecord(record: DownloadRecord): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
@@ -317,12 +297,10 @@ export async function saveDownloadRecord(record: DownloadRecord): Promise<void> 
     record.downloadedAt
   );
 }
-
 export async function deleteDownloadRecord(videoId: string): Promise<void> {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM downloads WHERE video_id = ?', videoId);
 }
-
 export async function getDownloadedTracks(): Promise<(Track & { download: DownloadRecord })[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<
@@ -341,7 +319,6 @@ export async function getDownloadedTracks(): Promise<(Track & { download: Downlo
      WHERE d.status = 'completed'
      ORDER BY d.downloaded_at DESC`
   );
-
   return rows.map((row) => ({
     ...rowToTrack(row),
     download: {
@@ -355,7 +332,6 @@ export async function getDownloadedTracks(): Promise<(Track & { download: Downlo
     },
   }));
 }
-
 export async function getLocalDownloadUri(videoId: string): Promise<string | null> {
   try {
     const db = await getDatabase();

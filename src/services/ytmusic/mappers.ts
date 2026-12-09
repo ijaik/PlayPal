@@ -218,14 +218,12 @@ export function mapHomeSections(rawSections: unknown[] | undefined): HomeSection
   }
   return sections;
 }
-
 export function mapExplore(rawExplore: {
   top_buttons?: { button_text?: string; endpoint?: EndpointLike }[];
   sections?: unknown[];
 }): ExploreData {
   const moods: MoodGenreItem[] = [];
   const sections: HomeSection[] = [];
-
   for (let i = 0; i < (rawExplore.sections ?? []).length; i++) {
     const sec = rawExplore.sections![i] as {
       header?: { title?: TextLike };
@@ -237,7 +235,6 @@ export function mapExplore(rawExplore: {
     };
     const title = sec?.header?.title?.toString()?.trim();
     const contents = sec?.contents ?? [];
-
     const navButtons = contents.filter((c) => c?.type === 'MusicNavigationButton' && c.button_text);
     if (navButtons.length > 0 && navButtons.length >= contents.length / 2) {
       for (const btn of navButtons) {
@@ -251,7 +248,6 @@ export function mapExplore(rawExplore: {
       }
       continue;
     }
-
     if (title && contents.length > 0) {
       const items = contents.map(mapToMediaCard).filter((x): x is MediaCardItem => x !== null);
       if (items.length > 0) {
@@ -264,10 +260,8 @@ export function mapExplore(rawExplore: {
       }
     }
   }
-
   return { sections, moods };
 }
-
 export function mapSearch(rawSearch: {
   songs?: { contents?: unknown[] };
   videos?: { contents?: unknown[] };
@@ -289,14 +283,12 @@ export function mapSearch(rawSearch: {
   const artists: MediaCardItem[] = [];
   const playlists: MediaCardItem[] = [];
   const seenTrackIds = new Set<string>();
-
   const pushTrack = (t: Track | null) => {
     if (t && !seenTrackIds.has(t.videoId)) {
       seenTrackIds.add(t.videoId);
       tracks.push(t);
     }
   };
-
   for (const item of rawSearch.songs?.contents ?? []) {
     pushTrack(mapToTrack(item));
   }
@@ -315,8 +307,6 @@ export function mapSearch(rawSearch: {
     const card = mapToMediaCard(item);
     if (card) playlists.push(card);
   }
-
-  // Fallback for filtered searches or Top Result card shelves
   for (const shelf of rawSearch.contents ?? []) {
     if (shelf.type === 'MusicCardShelf') {
       const topCard = mapToMediaCard({
@@ -339,7 +329,6 @@ export function mapSearch(rawSearch: {
       else if (card.kind === 'playlist' && !playlists.some((p) => p.id === card.id)) playlists.push(card);
     }
   }
-
   return {
     tracks,
     albums,
@@ -348,7 +337,6 @@ export function mapSearch(rawSearch: {
     didYouMean: rawSearch.did_you_mean?.text?.toString(),
   };
 }
-
 export function mapAlbumDetails(browseId: string, raw: {
   header?: {
     title?: TextLike;
@@ -368,7 +356,6 @@ export function mapAlbumDetails(browseId: string, raw: {
     raw.header?.subtitle?.toString()?.trim(),
     raw.header?.second_subtitle?.toString()?.trim(),
   ].filter(Boolean);
-
   const tracks: Track[] = [];
   for (const item of raw.contents ?? []) {
     const t = mapToTrack(item);
@@ -388,7 +375,6 @@ export function mapAlbumDetails(browseId: string, raw: {
           : t.artistNames,
     });
   }
-
   return {
     browseId,
     title: albumTitle,
@@ -402,7 +388,6 @@ export function mapAlbumDetails(browseId: string, raw: {
     tracks,
   };
 }
-
 export function mapPlaylistDetails(playlistId: string, raw: {
   header?: {
     title?: TextLike;
@@ -420,12 +405,10 @@ export function mapPlaylistDetails(playlistId: string, raw: {
     raw.header?.subtitle?.toString()?.trim(),
     raw.header?.second_subtitle?.toString()?.trim(),
   ].filter(Boolean);
-
   const rawItems = raw.items ?? raw.contents ?? [];
   const tracks = rawItems
     .map(mapToTrack)
     .filter((t): t is Track => t !== null);
-
   return {
     playlistId,
     title: raw.header?.title?.toString()?.trim() || 'Playlist',
@@ -435,7 +418,6 @@ export function mapPlaylistDetails(playlistId: string, raw: {
     tracks,
   };
 }
-
 export function mapArtistDetails(artistId: string, raw: {
   header?: {
     title?: TextLike;
@@ -452,10 +434,8 @@ export function mapArtistDetails(artistId: string, raw: {
     raw.header?.thumbnails ??
     raw.header?.thumbnail;
   const artworkUrl = pickBestThumbnail(rawThumb, 640);
-
   const topTracks: Track[] = [];
   const sections: HomeSection[] = [];
-
   for (let i = 0; i < (raw.sections ?? []).length; i++) {
     const sec = raw.sections![i] as {
       type?: string;
@@ -465,7 +445,6 @@ export function mapArtistDetails(artistId: string, raw: {
     };
     const title = sec.header?.title?.toString()?.trim() ?? sec.title?.toString()?.trim() ?? 'Music';
     const contents = sec.contents ?? [];
-
     if (sec.type === 'MusicShelf' && topTracks.length === 0) {
       for (const item of contents) {
         const track = mapToTrack(item);
@@ -473,7 +452,6 @@ export function mapArtistDetails(artistId: string, raw: {
       }
       continue;
     }
-
     const cards = contents.map(mapToMediaCard).filter((c): c is MediaCardItem => c !== null);
     if (cards.length > 0) {
       sections.push({
@@ -484,7 +462,6 @@ export function mapArtistDetails(artistId: string, raw: {
       });
     }
   }
-
   return {
     artistId,
     name: raw.header?.title?.toString()?.trim() || 'Artist',

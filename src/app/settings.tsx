@@ -28,10 +28,8 @@ export default function SettingsScreen() {
   const setQuality = useLibraryStore((s) => s.setQuality);
   const setAutoRadio = useLibraryStore((s) => s.setAutoRadio);
   const setDynamicGlow = useLibraryStore((s) => s.setDynamicGlow);
-
   const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
   const primaryColor = useThemeColor('--color-primary', '#F59E0B');
-
   return (
     <SafeArea edges={['top', 'bottom']} className="flex-1 bg-background">
       <View className="flex-row items-center justify-between border-b border-border px-4 py-3.5">
@@ -43,9 +41,7 @@ export default function SettingsScreen() {
           <X size={18} color={fgColor} />
         </Pressable>
       </View>
-
       <ScrollView contentContainerClassName="gap-6 px-4 pb-10 pt-4">
-        {/* Theme Selector */}
         <View>
           <View className="mb-2.5 flex-row items-center gap-2">
             <Palette size={16} color={primaryColor} />
@@ -77,8 +73,6 @@ export default function SettingsScreen() {
             })}
           </View>
         </View>
-
-        {/* Streaming Quality */}
         <View>
           <View className="mb-2.5 flex-row items-center gap-2">
             <Volume2 size={16} color={primaryColor} />
@@ -110,8 +104,6 @@ export default function SettingsScreen() {
             })}
           </View>
         </View>
-
-        {/* Playback Behavior */}
         <View className="gap-2.5">
           <View className="flex-row items-center gap-2">
             <Moon size={16} color={primaryColor} />
@@ -119,7 +111,6 @@ export default function SettingsScreen() {
               Playback & Moments
             </Text>
           </View>
-
           <View className="flex-row items-center justify-between rounded-2xl border border-border bg-surface px-4 py-3.5">
             <View className="flex-1 flex-row items-center gap-3 pr-3">
               <Radio size={18} color={primaryColor} />
@@ -138,7 +129,6 @@ export default function SettingsScreen() {
               trackColorOffClassName="accent-border"
             />
           </View>
-
           <View className="flex-row items-center justify-between rounded-2xl border border-border bg-surface px-4 py-3.5">
             <View className="flex-1 flex-row items-center gap-3 pr-3">
               <Sparkles size={18} color={primaryColor} />
@@ -158,8 +148,6 @@ export default function SettingsScreen() {
             />
           </View>
         </View>
-
-        {/* Brand Footer */}
         {isExpoGoClient() ? (
           <View className="flex-row items-start gap-3 rounded-2xl border border-primary/30 bg-moment-soft/40 px-4 py-3.5">
             <Info size={18} color={primaryColor} />
@@ -176,7 +164,6 @@ export default function SettingsScreen() {
             </View>
           </View>
         ) : null}
-
         <View className="items-center rounded-3xl border border-border bg-surface py-6">
           <PlayPalWordmark size="lg" showTagline />
           <Text className="mt-3 px-6 text-center text-xs leading-5 text-muted">

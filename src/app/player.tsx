@@ -31,16 +31,13 @@ import {
   Text,
   View,
 } from 'react-native';
-
 import { SeekBar } from '@/components/player/seek-bar';
 import { PlayPalLogo } from '@/components/ui/playpal-logo';
 import { ExpoImage, GradientView, SafeArea } from '@/components/ui/primitives';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
-
 type PlayerViewMode = 'artwork' | 'lyrics' | 'queue';
-
 const SLEEP_OPTIONS = [
   { label: 'Off', minutes: null },
   { label: '15 min', minutes: 15 },
@@ -48,13 +45,10 @@ const SLEEP_OPTIONS = [
   { label: '45 min', minutes: 45 },
   { label: '60 min', minutes: 60 },
 ];
-
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5];
-
 export default function PlayerScreen() {
   const [mode, setMode] = useState<PlayerViewMode>('artwork');
   const [sleepModal, setSleepModal] = useState(false);
-
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const queue = usePlayerStore((s) => s.queue);
   const queueIndex = usePlayerStore((s) => s.queueIndex);
@@ -71,7 +65,6 @@ export default function PlayerScreen() {
   const sleepTimerEndsAt = usePlayerStore((s) => s.sleepTimerEndsAt);
   const lyrics = usePlayerStore((s) => s.lyrics);
   const lyricsLoading = usePlayerStore((s) => s.lyricsLoading);
-
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const skipNext = usePlayerStore((s) => s.skipNext);
   const skipPrevious = usePlayerStore((s) => s.skipPrevious);
@@ -85,7 +78,6 @@ export default function PlayerScreen() {
   const loadLyrics = usePlayerStore((s) => s.loadLyrics);
   const startRadioFromTrack = usePlayerStore((s) => s.startRadioFromTrack);
   const clearError = usePlayerStore((s) => s.clearError);
-
   const isLiked = useLibraryStore((s) =>
     currentTrack ? s.likedIds.has(currentTrack.videoId) : false
   );
@@ -99,16 +91,14 @@ export default function PlayerScreen() {
   const startDownload = useLibraryStore((s) => s.startDownload);
   const downloadError = useLibraryStore((s) => s.downloadError);
   const clearDownloadError = useLibraryStore((s) => s.clearDownloadError);
-
   const activeError = playbackError || downloadError;
-
   const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
   const mutedColor = useThemeColor('--color-muted', '#9396A6');
   const bgColor = useThemeColor('--color-background', '#0B0B0F');
+  const primaryColor = useThemeColor('--color-primary', '#F59E0B');
+  const primaryFg = useThemeColor('--color-primary-foreground', '#0B0B0F');
   const successColor = useThemeColor('--color-success', '#10B981');
-
   const lyricsListRef = useRef<FlatList<{ timeMs: number; text: string }>>(null);
-
   const activeLyricIndex = useMemo(() => {
     if (!lyrics?.synced || lyrics.lines.length === 0) return -1;
     const posMs = currentTime * 1000;
@@ -119,7 +109,6 @@ export default function PlayerScreen() {
     }
     return found;
   }, [lyrics, currentTime]);
-
   useEffect(() => {
     if (mode === 'lyrics' && activeLyricIndex >= 0 && lyrics?.synced) {
       lyricsListRef.current?.scrollToIndex({
@@ -129,7 +118,6 @@ export default function PlayerScreen() {
       });
     }
   }, [activeLyricIndex, mode, lyrics?.synced]);
-
   if (!currentTrack) {
     return (
       <SafeArea className="flex-1 items-center justify-center bg-background px-6">
@@ -147,23 +135,20 @@ export default function PlayerScreen() {
       </SafeArea>
     );
   }
-
   const cycleSpeed = () => {
     const idx = SPEED_OPTIONS.indexOf(playbackRate);
     const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
     setPlaybackRate(next);
     void Haptics.selectionAsync();
   };
-
   return (
     <View className="flex-1 bg-background">
       <GradientView
-        colors={[`${momentAccentColor}42`, `${momentAccentColor}12`, bgColor || '#0B0B0F']}
+        colors={[`${momentAccentColor}42`, `${momentAccentColor}12`, bgColor]}
         locations={[0, 0.45, 0.92]}
         className="flex-1"
       >
         <SafeArea edges={['top', 'bottom']} className="flex-1 justify-between px-5 pb-5 pt-2">
-          {/* Top Bar */}
           <View className="flex-row items-center justify-between py-2">
             <Pressable
               onPress={() => router.back()}
@@ -172,8 +157,6 @@ export default function PlayerScreen() {
             >
               <ChevronDown size={22} color={fgColor} />
             </Pressable>
-
-            {/* Mode Switcher */}
             <View className="flex-row rounded-full border border-border bg-surface/80 p-1">
               {(
                 [
@@ -194,7 +177,7 @@ export default function PlayerScreen() {
                       active ? 'bg-primary' : 'bg-transparent'
                     }`}
                   >
-                    <Icon size={13} color={active ? '#0B0B0F' : mutedColor} />
+                    <Icon size={13} color={active ? primaryFg : mutedColor} />
                     <Text
                       className={`text-xs font-bold ${
                         active ? 'text-primary-foreground' : 'text-muted'
@@ -206,17 +189,14 @@ export default function PlayerScreen() {
                 );
               })}
             </View>
-
             <Pressable
               onPress={() => setSleepModal(true)}
               hitSlop={10}
               className="h-10 w-10 items-center justify-center rounded-full bg-surface/70 active:opacity-80"
             >
-              <Moon size={18} color={sleepTimerEndsAt ? momentAccentColor : fgColor} />
+              <Moon size={18} color={sleepTimerEndsAt ? primaryColor : fgColor} />
             </Pressable>
           </View>
-
-          {/* Center Stage */}
           {mode === 'artwork' ? (
             <View className="flex-1 items-center justify-center py-4">
               <View className="aspect-square w-full max-w-85 overflow-hidden rounded-3xl border border-white/10 bg-surface shadow-2xl">
@@ -300,7 +280,7 @@ export default function PlayerScreen() {
                   onPress={() => void startRadioFromTrack(currentTrack)}
                   className="flex-row items-center gap-1.5 rounded-full bg-moment-soft px-3 py-1.5 active:opacity-80"
                 >
-                  <Radio size={13} color={momentAccentColor} />
+                  <Radio size={13} color={primaryColor} />
                   <Text className="text-xs font-bold text-primary">Refresh Radio</Text>
                 </Pressable>
               </View>
@@ -349,8 +329,6 @@ export default function PlayerScreen() {
               />
             </View>
           )}
-
-          {/* Error Banner */}
           {activeError ? (
             <Pressable
               onPress={() => {
@@ -365,8 +343,6 @@ export default function PlayerScreen() {
               <X size={14} color={fgColor} />
             </Pressable>
           ) : null}
-
-          {/* Track Meta + Quick Actions */}
           <View className="gap-4">
             <View className="flex-row items-center justify-between gap-3">
               <View className="flex-1">
@@ -388,7 +364,6 @@ export default function PlayerScreen() {
                   </Text>
                 </Pressable>
               </View>
-
               <View className="flex-row items-center gap-1.5">
                 <Pressable
                   onPress={() => {
@@ -406,7 +381,6 @@ export default function PlayerScreen() {
                     <Download size={19} color={fgColor} />
                   )}
                 </Pressable>
-
                 <Pressable
                   onPress={() => {
                     void Haptics.selectionAsync();
@@ -416,22 +390,18 @@ export default function PlayerScreen() {
                 >
                   <Heart
                     size={21}
-                    color={isLiked ? momentAccentColor : fgColor}
-                    fill={isLiked ? momentAccentColor : 'transparent'}
+                    color={isLiked ? primaryColor : fgColor}
+                    fill={isLiked ? primaryColor : 'transparent'}
                   />
                 </Pressable>
               </View>
             </View>
-
-            {/* Seek Bar */}
             <SeekBar
               currentTime={currentTime}
               duration={duration}
               onSeek={(sec) => void seekTo(sec)}
-              accentColor={momentAccentColor}
+              accentColor={primaryColor}
             />
-
-            {/* Primary Transport Controls */}
             <View className="flex-row items-center justify-between px-2">
               <Pressable
                 hitSlop={8}
@@ -441,9 +411,8 @@ export default function PlayerScreen() {
                 }}
                 className="h-10 w-10 items-center justify-center rounded-full active:bg-surface"
               >
-                <Shuffle size={20} color={shuffle ? momentAccentColor : mutedColor} />
+                <Shuffle size={20} color={shuffle ? primaryColor : mutedColor} />
               </Pressable>
-
               <Pressable
                 hitSlop={8}
                 onPress={() => {
@@ -454,24 +423,21 @@ export default function PlayerScreen() {
               >
                 <SkipBack size={28} color={fgColor} fill={fgColor} />
               </Pressable>
-
               <Pressable
                 onPress={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                   togglePlayPause();
                 }}
                 className="h-18 w-18 items-center justify-center rounded-full bg-primary shadow-xl active:scale-95"
-                style={{ backgroundColor: momentAccentColor }}
               >
                 {isResolving || isBuffering ? (
                   <ActivityIndicator size="large" colorClassName="accent-primary-foreground" />
                 ) : isPlaying ? (
-                  <Pause size={30} color="#0B0B0F" fill="#0B0B0F" />
+                  <Pause size={30} color={primaryFg} fill={primaryFg} />
                 ) : (
-                  <Play size={30} color="#0B0B0F" fill="#0B0B0F" />
+                  <Play size={30} color={primaryFg} fill={primaryFg} />
                 )}
               </Pressable>
-
               <Pressable
                 hitSlop={8}
                 onPress={() => {
@@ -482,7 +448,6 @@ export default function PlayerScreen() {
               >
                 <SkipForward size={28} color={fgColor} fill={fgColor} />
               </Pressable>
-
               <Pressable
                 hitSlop={8}
                 onPress={() => {
@@ -492,17 +457,15 @@ export default function PlayerScreen() {
                 className="h-10 w-10 items-center justify-center rounded-full active:bg-surface"
               >
                 {repeatMode === 'one' ? (
-                  <Repeat1 size={20} color={momentAccentColor} />
+                  <Repeat1 size={20} color={primaryColor} />
                 ) : (
                   <Repeat
                     size={20}
-                    color={repeatMode === 'all' ? momentAccentColor : mutedColor}
+                    color={repeatMode === 'all' ? primaryColor : mutedColor}
                   />
                 )}
               </Pressable>
             </View>
-
-            {/* Footer Controls */}
             <View className="flex-row items-center justify-between pt-1">
               <Pressable
                 onPress={cycleSpeed}
@@ -513,20 +476,17 @@ export default function PlayerScreen() {
                   {playbackRate}x
                 </Text>
               </Pressable>
-
               <Pressable
                 onPress={() => void startRadioFromTrack(currentTrack)}
                 className="flex-row items-center gap-1.5 rounded-full border border-border bg-surface/70 px-3 py-1.5"
               >
-                <Radio size={13} color={momentAccentColor} />
+                <Radio size={13} color={primaryColor} />
                 <Text className="text-xs font-semibold text-foreground">Moment Radio</Text>
               </Pressable>
             </View>
           </View>
         </SafeArea>
       </GradientView>
-
-      {/* Sleep Timer Modal */}
       <Modal
         visible={sleepModal}
         transparent

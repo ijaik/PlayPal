@@ -84,7 +84,8 @@ export function pickAudioFormat<T extends AudioCandidateFormat>(
 export function pickCandidateFormats<T extends AudioCandidateFormat>(
   adaptiveFormats: T[],
   progressiveFormats: T[],
-  quality: StreamQualityPreference
+  quality: StreamQualityPreference,
+  preferProgressive = false
 ): T[] {
   const playableAdaptive = adaptiveFormats.filter(
     (f) => f.has_audio && !f.has_video && Boolean(f.url || f.signature_cipher || f.cipher)
@@ -103,7 +104,9 @@ export function pickCandidateFormats<T extends AudioCandidateFormat>(
     ),
     quality
   );
-  const combined = [...mp4Audio, ...otherAudio, ...playableProgressive];
+  const combined = preferProgressive
+    ? [...playableProgressive, ...mp4Audio, ...otherAudio]
+    : [...mp4Audio, ...otherAudio, ...playableProgressive];
   const seen = new Set<T>();
   return combined.filter((item) => {
     if (seen.has(item)) return false;

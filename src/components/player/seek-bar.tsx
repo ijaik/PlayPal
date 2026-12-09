@@ -1,26 +1,21 @@
 import * as Haptics from 'expo-haptics';
 import { useMemo, useState } from 'react';
 import { PanResponder, Text, View, type LayoutChangeEvent } from 'react-native';
-
 import { formatDuration } from '@/services/ytmusic/mappers';
-
 type SeekBarProps = {
   currentTime: number;
   duration: number;
   onSeek: (seconds: number) => void;
   accentColor?: string;
 };
-
 export function SeekBar({ currentTime, duration, onSeek, accentColor }: SeekBarProps) {
   const [barWidth, setBarWidth] = useState(1);
   const [isDragging, setIsDragging] = useState(false);
   const [dragRatio, setDragRatio] = useState(0);
-
   const safeDuration = duration > 0 ? duration : 1;
   const currentRatio = Math.min(1, Math.max(0, currentTime / safeDuration));
   const displayedRatio = isDragging ? dragRatio : currentRatio;
   const displayedTime = isDragging ? dragRatio * safeDuration : currentTime;
-
   const panResponder = useMemo(
     () =>
       PanResponder.create({
@@ -50,11 +45,9 @@ export function SeekBar({ currentTime, duration, onSeek, accentColor }: SeekBarP
       }),
     [barWidth, onSeek, safeDuration]
   );
-
   const handleLayout = (e: LayoutChangeEvent) => {
     setBarWidth(Math.max(1, e.nativeEvent.layout.width));
   };
-
   return (
     <View className="w-full">
       <View
@@ -80,7 +73,6 @@ export function SeekBar({ currentTime, duration, onSeek, accentColor }: SeekBarP
           }}
         />
       </View>
-
       <View className="flex-row items-center justify-between">
         <Text className="text-[11px] font-medium text-muted">
           {formatDuration(displayedTime)}

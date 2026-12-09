@@ -1,5 +1,5 @@
 import { FlashList } from '@shopify/flash-list';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { ArrowUpLeft, Clock, Search as SearchIcon, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -11,17 +11,16 @@ import {
   TextInput,
   View,
 } from 'react-native';
-
 import { MediaCard } from '@/components/media/media-card';
 import { TrackActionSheet } from '@/components/media/track-action-sheet';
 import { TrackRow } from '@/components/media/track-row';
-import { PillChip, SafeArea } from '@/components/ui/primitives';
+import { ErrorRetryCard, PillChip, SafeArea } from '@/components/ui/primitives';
+import { openMediaCard } from '@/lib/navigation';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { fetchSearchSuggestions, searchMusic } from '@/services/ytmusic/api';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { MediaCardItem, SearchFilter, SearchResults, Track } from '@/types/music';
-
 const FILTERS: { key: SearchFilter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'songs', label: 'Songs' },
@@ -30,12 +29,10 @@ const FILTERS: { key: SearchFilter; label: string }[] = [
   { key: 'playlists', label: 'Playlists' },
   { key: 'videos', label: 'Videos' },
 ];
-
 type ResultRow =
   | { type: 'header'; key: string; title: string }
   | { type: 'track'; key: string; track: Track; index: number }
   | { type: 'cards'; key: string; cards: MediaCardItem[] };
-
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string }>();
   const [query, setQuery] = useState('');
@@ -46,22 +43,20 @@ export default function SearchScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
-
   const recentSearches = useLibraryStore((s) => s.recentSearches);
   const addSearchQuery = useLibraryStore((s) => s.addSearchQuery);
   const removeSearchQuery = useLibraryStore((s) => s.removeSearchQuery);
   const clearSearchHistory = useLibraryStore((s) => s.clearSearchHistory);
   const playTrack = usePlayerStore((s) => s.playTrack);
-
   const mutedColor = useThemeColor('--color-muted', '#9396A6');
   const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
-
-  const suggestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  const searchEpoch = useRef(0);
+  const lastConsumedParam = useRef<string | undefined>(undefined);
   const executeSearch = useCallback(
     async (text: string, activeFilter: SearchFilter) => {
       const cleaned = text.trim();
       if (!cleaned) return;
+      const epoch = ++searchEpoch.current;
       Keyboard.dismiss();
       setSuggestions([]);
       setSubmittedQuery(cleaned);
@@ -70,24 +65,28 @@ export default function SearchScreen() {
       addSearchQuery(cleaned);
       try {
         const res = await searchMusic(cleaned, activeFilter);
+        if (epoch !== searchEpoch.current) return;
         setResults(res);
       } catch (err) {
+        if (epoch !== searchEpoch.current) return;
         setError(err instanceof Error ? err.message : 'Search failed.');
       } finally {
-        setLoading(false);
+        if (epoch === searchEpoch.current) {
+          setLoading(false);
+        }
       }
     },
     [addSearchQuery]
   );
-
-  // Trigger search asynchronously when navigated with ?q=...
   useEffect(() => {
     const incoming = params.q?.trim();
-    if (!incoming || incoming === submittedQuery) return;
+    if (!incoming || incoming === lastConsumedParam.current) return;
+    lastConsumedParam.current = incoming;
     let active = true;
+    const epoch = ++searchEpoch.current;
     void searchMusic(incoming, filter)
       .then((res) => {
-        if (!active) return;
+        if (!active || epoch !== searchEpoch.current) return;
         setQuery(incoming);
         setSubmittedQuery(incoming);
         setResults(res);
@@ -96,48 +95,43 @@ export default function SearchScreen() {
         addSearchQuery(incoming);
       })
       .catch((err) => {
-        if (!active) return;
+        if (!active || epoch !== searchEpoch.current) return;
+        setQuery(incoming);
+        setSubmittedQuery(incoming);
         setError(err instanceof Error ? err.message : 'Search failed.');
       });
     return () => {
       active = false;
     };
-  }, [params.q, filter, submittedQuery, addSearchQuery]);
-
+  }, [params.q, filter, addSearchQuery]);
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed || trimmed === submittedQuery) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void fetchSearchSuggestions(trimmed)
+        .then((list) => {
+          if (active) setSuggestions(list);
+        })
+        .catch(() => {
+        });
+    }, 220);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query, submittedQuery]);
   const handleQueryChange = (text: string) => {
     setQuery(text);
     if (!text.trim()) {
+      searchEpoch.current++;
       setSuggestions([]);
       setResults(null);
+      setError(null);
+      setLoading(false);
       setSubmittedQuery('');
-      return;
-    }
-    if (suggestTimer.current) clearTimeout(suggestTimer.current);
-    suggestTimer.current = setTimeout(() => {
-      void (async () => {
-        try {
-          const list = await fetchSearchSuggestions(text);
-          setSuggestions(list);
-        } catch {
-          // ignore suggestion errors
-        }
-      })();
-    }, 220);
-  };
-
-  const handleCardPress = (card: MediaCardItem) => {
-    if (card.kind === 'album' && card.browseId) {
-      router.push({ pathname: '/album/[id]', params: { id: card.browseId } });
-    } else if (card.kind === 'playlist' && (card.playlistId || card.browseId)) {
-      router.push({
-        pathname: '/playlist/[id]',
-        params: { id: card.playlistId ?? card.browseId ?? card.id },
-      });
-    } else if (card.kind === 'artist' && card.browseId) {
-      router.push({ pathname: '/artist/[id]', params: { id: card.browseId } });
     }
   };
-
   const flatRows: ResultRow[] = [];
   if (results) {
     if (results.tracks.length > 0) {
@@ -159,10 +153,8 @@ export default function SearchScreen() {
       flatRows.push({ type: 'cards', key: 'cards-playlists', cards: results.playlists });
     }
   }
-
   return (
     <SafeArea edges={['top']} className="flex-1 bg-background">
-      {/* Search Box */}
       <View className="px-4 pb-2 pt-3">
         <View className="flex-row items-center gap-2.5 rounded-2xl border border-border bg-surface px-3.5 py-2.5">
           <SearchIcon size={18} color={mutedColor} />
@@ -184,8 +176,6 @@ export default function SearchScreen() {
             </Pressable>
           ) : null}
         </View>
-
-        {/* Filter Pills */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -206,8 +196,6 @@ export default function SearchScreen() {
           ))}
         </ScrollView>
       </View>
-
-      {/* Live Loading */}
       {loading ? (
         <View className="flex-1 items-center justify-center gap-3">
           <ActivityIndicator size="large" colorClassName="accent-primary" />
@@ -254,7 +242,7 @@ export default function SearchScreen() {
                     <MediaCard
                       key={`${card.id}-${cIdx}`}
                       item={card}
-                      onPress={() => handleCardPress(card)}
+                      onPress={() => openMediaCard(card)}
                     />
                   ))}
                 </ScrollView>
@@ -263,10 +251,11 @@ export default function SearchScreen() {
           />
         )
       ) : error ? (
-        <View className="m-4 rounded-2xl border border-border bg-surface p-4">
-          <Text className="text-sm font-bold text-danger">Search Error</Text>
-          <Text className="mt-1 text-xs text-muted">{error}</Text>
-        </View>
+        <ErrorRetryCard
+          title="Search failed"
+          message={error}
+          onRetry={() => void executeSearch(submittedQuery || query, filter)}
+        />
       ) : suggestions.length > 0 ? (
         <ScrollView contentContainerClassName="px-4 py-2">
           {suggestions.map((s) => (
@@ -334,7 +323,6 @@ export default function SearchScreen() {
           )}
         </ScrollView>
       )}
-
       <TrackActionSheet track={sheetTrack} onClose={() => setSheetTrack(null)} />
     </SafeArea>
   );

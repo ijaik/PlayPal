@@ -1,6 +1,4 @@
-/// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-
 import { getMomentAccentForSeed } from '@/lib/moment-palette';
 import {
   cleanArtistForLyrics,
@@ -24,7 +22,6 @@ import {
   pickAudioFormat,
   pickCandidateFormats,
 } from '@/services/ytmusic/streamUtils';
-
 describe('PlayPal LRC & Lyrics Cleaning', () => {
   test('parses 2-digit and 3-digit millisecond LRC lines in sorted order', () => {
     const lrc = [
@@ -35,7 +32,6 @@ describe('PlayPal LRC & Lyrics Cleaning', () => {
       '[00:20.00][00:45.10] Chorus repeat',
       '[00:30.00]   ',
     ].join('\n');
-
     const lines = parseLrc(lrc);
     expect(lines).toEqual([
       { timeMs: 8_500, text: 'First line' },
@@ -45,7 +41,6 @@ describe('PlayPal LRC & Lyrics Cleaning', () => {
       { timeMs: 62_345, text: 'Third line' },
     ]);
   });
-
   test('strips noisy YouTube tags from track titles and artists', () => {
     expect(cleanTrackTitleForLyrics('Kesariya (From "Brahmastra") (Official Video)')).toBe(
       'Kesariya'
@@ -55,13 +50,11 @@ describe('PlayPal LRC & Lyrics Cleaning', () => {
     expect(cleanArtistForLyrics('Pritam, Arijit Singh')).toBe('Pritam');
   });
 });
-
 describe('Stream Resolver Helpers', () => {
   test('extracts expire timestamp in milliseconds from googlevideo URL', () => {
     const url = 'https://rr1---sn.googlevideo.com/videoplayback?expire=1800000000&itag=140';
     expect(extractUrlExpiryMs(url)).toBe(1_800_000_000_000);
   });
-
   test('picks best audio/mp4 format by quality preference', () => {
     const formats = [
       { has_audio: false, has_video: true, mime_type: 'video/mp4', bitrate: 1_000_000, url: 'v' },
@@ -70,13 +63,11 @@ describe('Stream Resolver Helpers', () => {
       { has_audio: true, has_video: false, mime_type: 'audio/mp4', bitrate: 256_000, url: 'hi' },
       { has_audio: true, has_video: false, mime_type: 'audio/webm', bitrate: 160_000, url: 'opus' },
     ];
-
     expect(pickAudioFormat(formats, 'high')?.url).toBe('hi');
     expect(pickAudioFormat(formats, 'medium')?.url).toBe('mid');
     expect(pickAudioFormat(formats, 'saver')?.url).toBe('low');
   });
-
-  test('orders candidate formats with progressive MP4 fallback and computes byte ranges', () => {
+  test('orders candidate formats for chunked and direct modes and computes byte ranges', () => {
     const adaptive = [
       { has_audio: true, has_video: false, mime_type: 'audio/mp4', bitrate: 128_000, url: 'm4a' },
       { has_audio: true, has_video: false, mime_type: 'audio/webm', bitrate: 160_000, url: 'opus' },
@@ -84,10 +75,10 @@ describe('Stream Resolver Helpers', () => {
     const progressive = [
       { has_audio: true, has_video: true, mime_type: 'video/mp4', bitrate: 96_000, url: 'itag18' },
     ];
-
-    const candidates = pickCandidateFormats(adaptive, progressive, 'high');
-    expect(candidates.map((c) => c.url)).toEqual(['m4a', 'opus', 'itag18']);
-
+    const chunkedCandidates = pickCandidateFormats(adaptive, progressive, 'high', false);
+    expect(chunkedCandidates.map((c) => c.url)).toEqual(['m4a', 'opus', 'itag18']);
+    const directCandidates = pickCandidateFormats(adaptive, progressive, 'high', true);
+    expect(directCandidates.map((c) => c.url)).toEqual(['itag18', 'm4a', 'opus']);
     expect(parseContentRangeTotal('bytes 0-524287/4343026')).toBe(4_343_026);
     expect(parseContentRangeTotal(null)).toBe(0);
     expect(computeChunkByteRange(0, 524_288, 4_343_026)).toEqual({ start: 0, end: 524_287 });
@@ -97,7 +88,6 @@ describe('Stream Resolver Helpers', () => {
     });
   });
 });
-
 describe('YouTube Music Mappers & Branding Helpers', () => {
   test('upgrades thumbnail resolution and formats durations', () => {
     expect(
@@ -107,7 +97,6 @@ describe('YouTube Music Mappers & Branding Helpers', () => {
     expect(formatDuration(3661)).toBe('1:01:01');
     expect(parseDurationText('4:28')).toBe(268);
   });
-
   test('maps MusicResponsiveListItem and MusicTwoRowItem safely', () => {
     const track = mapToTrack({
       id: 'NJAv_7lHUIU',
@@ -118,11 +107,9 @@ describe('YouTube Music Mappers & Branding Helpers', () => {
       duration: { text: '4:28', seconds: 268 },
       thumbnail: { contents: [{ url: 'https://lh3.googleusercontent.com/x=w120-h120', width: 120 }] },
     });
-
     expect(track?.videoId).toBe('NJAv_7lHUIU');
     expect(track?.artistNames).toBe('Arijit Singh');
     expect(track?.artworkUrl).toContain('=w544-h544');
-
     const card = mapToMediaCard({
       id: 'VLRD123',
       item_type: 'playlist',
@@ -131,10 +118,8 @@ describe('YouTube Music Mappers & Branding Helpers', () => {
       thumbnail: [{ url: 'https://lh3.googleusercontent.com/y=w200-h200', width: 200 }],
       endpoint: { payload: { browseId: 'VLRD123' } },
     });
-
     expect(card?.kind).toBe('playlist');
     expect(card?.playlistId).toBe('VLRD123');
-
     const sections = mapHomeSections([
       { type: 'MusicTastebuilderShelf' },
       {
@@ -152,10 +137,8 @@ describe('YouTube Music Mappers & Branding Helpers', () => {
         ],
       },
     ]);
-
     expect(sections).toHaveLength(1);
     expect(sections[0].layout).toBe('tracks');
-
     const searchRes = mapSearch({
       songs: {
         contents: [
@@ -165,7 +148,6 @@ describe('YouTube Music Mappers & Branding Helpers', () => {
       },
     });
     expect(searchRes.tracks).toHaveLength(1);
-
     const albumRes = mapAlbumDetails('MPRE1', {
       header: {
         title: { toString: () => 'Test Album' },
@@ -177,7 +159,6 @@ describe('YouTube Music Mappers & Branding Helpers', () => {
     expect(albumRes.tracks[0].artistNames).toBe('Pritam');
     expect(albumRes.tracks[0].artworkUrl).toContain('=w640-h640');
   });
-
   test('returns default golden accent when dynamic glow is disabled', () => {
     expect(getMomentAccentForSeed('any-id', false).glow).toBe('#F59E0B');
   });

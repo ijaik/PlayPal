@@ -1,8 +1,6 @@
 import { Jinter } from 'jintr';
 import { Platform, type Types } from 'youtubei.js/react-native';
-
 let evaluatorConfigured = false;
-
 function runWithJinter(code: string): Types.EvalResult {
   const jinter = new Jinter();
   const globals: Record<string, unknown> = {
@@ -33,25 +31,16 @@ function runWithJinter(code: string): Types.EvalResult {
     btoa: globalThis.btoa,
     globalThis,
   };
-
   for (const [key, value] of Object.entries(globals)) {
     jinter.scope.set(key, value);
   }
-
   return jinter.evaluate(`(function() {\n${code}\n})()`) as Types.EvalResult;
 }
-
-/**
- * Installs Platform.shim.eval for deciphering YouTube player signatures and n-sig parameters.
- * Uses Hermes's native Function constructor (supports modern ClassExpression inside YouTube base.js)
- * with Jinter AST evaluation as fallback.
- */
 export function configureYouTubeEvaluator(): void {
   if (evaluatorConfigured) {
     return;
   }
   evaluatorConfigured = true;
-
   Platform.shim.eval = async (
     data: Types.BuildScriptResult,
     _env: Record<string, Types.VMPrimative>

@@ -66,8 +66,18 @@ function applyUniwindTheme(theme: ThemePreference): void {
       Uniwind.setTheme(theme);
     }
   } catch {
-    // ignore on SSR
   }
+}
+async function fetchCollectionsSnapshot() {
+  const [likedIds, likedTracks, localPlaylists, recentHistory, downloadedTracks] =
+    await Promise.all([
+      getLikedTrackIds(),
+      getLikedTracks(),
+      getLocalPlaylists(),
+      getRecentHistory(25),
+      getDownloadedTracks(),
+    ]);
+  return { likedIds, likedTracks, localPlaylists, recentHistory, downloadedTracks };
 }
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,
@@ -92,36 +102,15 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     applyUniwindTheme(theme);
     set({ theme, quality, autoRadio, dynamicGlow, recentSearches });
     try {
-      const [likedIds, likedTracks, localPlaylists, recentHistory, downloadedTracks] =
-        await Promise.all([
-          getLikedTrackIds(),
-          getLikedTracks(),
-          getLocalPlaylists(),
-          getRecentHistory(25),
-          getDownloadedTracks(),
-        ]);
-      set({
-        hydrated: true,
-        likedIds,
-        likedTracks,
-        localPlaylists,
-        recentHistory,
-        downloadedTracks,
-      });
+      const snapshot = await fetchCollectionsSnapshot();
+      set({ hydrated: true, ...snapshot });
     } catch {
       set({ hydrated: true });
     }
   },
   refreshCollections: async () => {
-    const [likedIds, likedTracks, localPlaylists, recentHistory, downloadedTracks] =
-      await Promise.all([
-        getLikedTrackIds(),
-        getLikedTracks(),
-        getLocalPlaylists(),
-        getRecentHistory(25),
-        getDownloadedTracks(),
-      ]);
-    set({ likedIds, likedTracks, localPlaylists, recentHistory, downloadedTracks });
+    const snapshot = await fetchCollectionsSnapshot();
+    set(snapshot);
   },
   setTheme: (theme) => {
     settingsStorage.setTheme(theme);
@@ -153,7 +142,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       const recentHistory = await getRecentHistory(25);
       set({ recentHistory });
     } catch {
-      // ignore history errors
     }
   },
   createPlaylist: async (name, description) => {
@@ -178,6 +166,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ localPlaylists });
   },
   startDownload: async (track) => {
+    if (track.videoId in get().downloadProgress) {
+      return false;
+    }
     const quality = get().quality;
     set((s) => ({
       downloadProgress: { ...s.downloadProgress, [track.videoId]: 0.02 },

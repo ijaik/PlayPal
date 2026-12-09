@@ -1,24 +1,21 @@
 import { router } from 'expo-router';
 import { Flame, Music, Sparkles, TrendingUp } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import {
-  FlatList,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
-
+import { FlatList, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { MediaCard } from '@/components/media/media-card';
 import { TrackActionSheet } from '@/components/media/track-action-sheet';
 import { TrackRow } from '@/components/media/track-row';
-import { SafeArea, SectionHeader, SkeletonBlock } from '@/components/ui/primitives';
+import {
+  ErrorRetryCard,
+  SafeArea,
+  SectionHeader,
+  SkeletonBlock,
+} from '@/components/ui/primitives';
+import { openMediaCard } from '@/lib/navigation';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { fetchExplore } from '@/services/ytmusic/api';
 import { usePlayerStore } from '@/stores/usePlayerStore';
-import type { ExploreData, MediaCardItem, Track } from '@/types/music';
-
+import type { ExploreData, Track } from '@/types/music';
 const MOOD_ACCENTS = [
   'border-amber-500/40 bg-amber-500/12',
   'border-sky-500/40 bg-sky-500/12',
@@ -27,60 +24,42 @@ const MOOD_ACCENTS = [
   'border-violet-500/40 bg-violet-500/12',
   'border-orange-500/40 bg-orange-500/12',
 ];
-
 export default function ExploreScreen() {
   const [data, setData] = useState<ExploreData>({ sections: [], moods: [] });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [error, setError] = useState<string | null>(null);
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
-
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
   const primaryColor = useThemeColor('--color-primary', '#F59E0B');
-
-  const loadExplore = useCallback(async () => {
+  const reloadExplore = useCallback(() => {
     setRefreshing(true);
-    try {
-      const res = await fetchExplore();
-      setData(res);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+    setError(null);
+    setRefreshTick((n) => n + 1);
   }, []);
-
   useEffect(() => {
     let active = true;
     void fetchExplore()
       .then((res) => {
-        if (active) setData(res);
+        if (!active) return;
+        setData(res);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Unable to load Explore.');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!active) return;
+        setLoading(false);
+        setRefreshing(false);
       });
     return () => {
       active = false;
     };
-  }, []);
-
-  const handleCardPress = (item: MediaCardItem, tracks: Track[]) => {
-    if (item.track) {
-      const idx = tracks.findIndex((t) => t.videoId === item.track?.videoId);
-      void playTrack(item.track, tracks.length ? tracks : [item.track], Math.max(0, idx));
-      return;
-    }
-    if (item.kind === 'album' && item.browseId) {
-      router.push({ pathname: '/album/[id]', params: { id: item.browseId } });
-    } else if (item.kind === 'playlist' && (item.playlistId || item.browseId)) {
-      router.push({
-        pathname: '/playlist/[id]',
-        params: { id: item.playlistId ?? item.browseId ?? item.id },
-      });
-    } else if (item.kind === 'artist' && item.browseId) {
-      router.push({ pathname: '/artist/[id]', params: { id: item.browseId } });
-    }
-  };
-
+  }, [refreshTick]);
   return (
     <SafeArea edges={['top']} className="flex-1 bg-background">
       <ScrollView
@@ -89,7 +68,7 @@ export default function ExploreScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void loadExplore()}
+            onRefresh={reloadExplore}
             tintColorClassName="accent-primary"
             colorsClassName="accent-primary"
           />
@@ -103,8 +82,6 @@ export default function ExploreScreen() {
             Explore Moments
           </Text>
         </View>
-
-        {/* Quick Launch Cards */}
         <View className="flex-row gap-2.5 px-4 pt-3">
           <Pressable
             onPress={() => router.push({ pathname: '/(tabs)/search', params: { q: 'Top Global Songs' } })}
@@ -128,15 +105,19 @@ export default function ExploreScreen() {
             <Text className="text-xs font-bold text-foreground">Chill</Text>
           </Pressable>
         </View>
-
         {loading && data.sections.length === 0 ? (
           <View className="gap-4 px-4 pt-6">
             <SkeletonBlock className="h-24 w-full" />
             <SkeletonBlock className="h-40 w-full" />
           </View>
         ) : null}
-
-        {/* Moods & Genres */}
+        {error && data.sections.length === 0 && data.moods.length === 0 ? (
+          <ErrorRetryCard
+            title="Unable to load Explore"
+            message={error}
+            onRetry={reloadExplore}
+          />
+        ) : null}
         {data.moods.length > 0 ? (
           <View>
             <SectionHeader title="Moods & Genres" subtitle="Pick your vibe" />
@@ -172,13 +153,10 @@ export default function ExploreScreen() {
             </View>
           </View>
         ) : null}
-
-        {/* Explore Sections */}
         {data.sections.map((section) => {
           const tracks = section.items
             .map((i) => i.track)
             .filter((t): t is Track => Boolean(t));
-
           if (section.layout === 'tracks' && tracks.length > 0) {
             return (
               <View key={section.id}>
@@ -202,7 +180,6 @@ export default function ExploreScreen() {
               </View>
             );
           }
-
           return (
             <View key={section.id}>
               <SectionHeader title={section.title} />
@@ -215,7 +192,7 @@ export default function ExploreScreen() {
                 renderItem={({ item }) => (
                   <MediaCard
                     item={item}
-                    onPress={() => handleCardPress(item, tracks)}
+                    onPress={() => openMediaCard(item, tracks)}
                   />
                 )}
               />
@@ -223,7 +200,6 @@ export default function ExploreScreen() {
           );
         })}
       </ScrollView>
-
       <TrackActionSheet track={sheetTrack} onClose={() => setSheetTrack(null)} />
     </SafeArea>
   );

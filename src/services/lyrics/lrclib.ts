@@ -1,16 +1,14 @@
 import { fetchYtmLyrics } from '@/services/ytmusic/api';
 import type { LyricsResult, Track } from '@/types/music';
-
 import {
   cleanArtistForLyrics,
   cleanTrackTitleForLyrics,
   parseLrc,
 } from './lrcParser';
-
 export { cleanArtistForLyrics, cleanTrackTitleForLyrics, parseLrc };
-
 const LYRICS_USER_AGENT = 'PlayPal/1.0.0 (https://github.com/playpal-music)';
-
+const MAX_LYRICS_CACHE_ENTRIES = 60;
+const LYRICS_TIMEOUT_MS = 8000;
 type LrcLibApiItem = {
   id: number;
   trackName?: string;
@@ -20,65 +18,70 @@ type LrcLibApiItem = {
   plainLyrics?: string | null;
   syncedLyrics?: string | null;
 };
-
 const LYRICS_CACHE = new Map<string, LyricsResult>();
-
+function saveLyricsCache(videoId: string, result: LyricsResult): void {
+  if (LYRICS_CACHE.has(videoId)) {
+    LYRICS_CACHE.delete(videoId);
+  } else if (LYRICS_CACHE.size >= MAX_LYRICS_CACHE_ENTRIES) {
+    const oldestKey = LYRICS_CACHE.keys().next().value;
+    if (oldestKey) {
+      LYRICS_CACHE.delete(oldestKey);
+    }
+  }
+  LYRICS_CACHE.set(videoId, result);
+}
+async function fetchLrcJson<T>(url: string): Promise<T | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), LYRICS_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': LYRICS_USER_AGENT },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 export async function fetchLyricsForTrack(track: Track): Promise<LyricsResult> {
   const cached = LYRICS_CACHE.get(track.videoId);
   if (cached) return cached;
-
   const cleanTitle = cleanTrackTitleForLyrics(track.title);
   const cleanArtist = cleanArtistForLyrics(track.artistNames);
-
-  // 1. Try exact LRCLIB /api/get
-  try {
-    const params = new URLSearchParams({
-      track_name: cleanTitle,
-      artist_name: cleanArtist,
-    });
-    if (track.durationSec > 0) {
-      params.set('duration', String(Math.round(track.durationSec)));
+  const exactParams = new URLSearchParams({
+    track_name: cleanTitle,
+    artist_name: cleanArtist,
+  });
+  if (track.durationSec > 0) {
+    exactParams.set('duration', String(Math.round(track.durationSec)));
+  }
+  const exactData = await fetchLrcJson<LrcLibApiItem>(
+    `https://lrclib.net/api/get?${exactParams.toString()}`
+  );
+  if (exactData) {
+    const mapped = mapLrcResponse(track.videoId, exactData);
+    if (mapped) {
+      saveLyricsCache(track.videoId, mapped);
+      return mapped;
     }
-
-    const res = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
-      headers: { 'User-Agent': LYRICS_USER_AGENT },
-    });
-
-    if (res.ok) {
-      const data = (await res.json()) as LrcLibApiItem;
-      const mapped = mapLrcResponse(track.videoId, data);
+  }
+  const query = `${cleanTitle} ${cleanArtist}`.trim();
+  const searchItems = await fetchLrcJson<LrcLibApiItem[]>(
+    `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`
+  );
+  if (Array.isArray(searchItems) && searchItems.length > 0) {
+    const syncedFirst = searchItems.find((i) => Boolean(i.syncedLyrics)) ?? searchItems[0];
+    if (syncedFirst) {
+      const mapped = mapLrcResponse(track.videoId, syncedFirst);
       if (mapped) {
-        LYRICS_CACHE.set(track.videoId, mapped);
+        saveLyricsCache(track.videoId, mapped);
         return mapped;
       }
     }
-  } catch {
-    // Fall through to LRCLIB search
   }
-
-  // 2. Try LRCLIB fuzzy /api/search
-  try {
-    const query = `${cleanTitle} ${cleanArtist}`.trim();
-    const res = await fetch(
-      `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`,
-      { headers: { 'User-Agent': LYRICS_USER_AGENT } }
-    );
-    if (res.ok) {
-      const items = (await res.json()) as LrcLibApiItem[];
-      const syncedFirst = items.find((i) => Boolean(i.syncedLyrics)) ?? items[0];
-      if (syncedFirst) {
-        const mapped = mapLrcResponse(track.videoId, syncedFirst);
-        if (mapped) {
-          LYRICS_CACHE.set(track.videoId, mapped);
-          return mapped;
-        }
-      }
-    }
-  } catch {
-    // Fall through to YTM lyrics
-  }
-
-  // 3. Fallback to YouTube Music native lyrics (plain text)
   const ytmText = await fetchYtmLyrics(track.videoId);
   if (ytmText) {
     const result: LyricsResult = {
@@ -88,21 +91,17 @@ export async function fetchLyricsForTrack(track: Track): Promise<LyricsResult> {
       lines: [],
       plainText: ytmText,
     };
-    LYRICS_CACHE.set(track.videoId, result);
+    saveLyricsCache(track.videoId, result);
     return result;
   }
-
-  const empty: LyricsResult = {
+  return {
     videoId: track.videoId,
     source: 'none',
     synced: false,
     lines: [],
     plainText: '',
   };
-  LYRICS_CACHE.set(track.videoId, empty);
-  return empty;
 }
-
 function mapLrcResponse(videoId: string, item: LrcLibApiItem): LyricsResult | null {
   if (item.syncedLyrics) {
     const lines = parseLrc(item.syncedLyrics);
@@ -116,7 +115,6 @@ function mapLrcResponse(videoId: string, item: LrcLibApiItem): LyricsResult | nu
       };
     }
   }
-
   if (item.plainLyrics) {
     return {
       videoId,
@@ -126,6 +124,5 @@ function mapLrcResponse(videoId: string, item: LrcLibApiItem): LyricsResult | nu
       plainText: item.plainLyrics,
     };
   }
-
   return null;
 }

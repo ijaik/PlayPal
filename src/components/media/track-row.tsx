@@ -8,13 +8,11 @@ import {
   Play,
 } from 'lucide-react-native';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-
 import { ExpoImage } from '@/components/ui/primitives';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { Track } from '@/types/music';
-
 type TrackRowProps = {
   track: Track;
   index?: number;
@@ -23,7 +21,6 @@ type TrackRowProps = {
   onMorePress?: (track: Track) => void;
   className?: string;
 };
-
 export function TrackRow({
   track,
   index,
@@ -40,13 +37,10 @@ export function TrackRow({
     s.downloadedTracks.some((d) => d.videoId === track.videoId)
   );
   const toggleLike = useLibraryStore((s) => s.toggleLike);
-
   const primaryColor = useThemeColor('--color-primary', '#F59E0B');
   const mutedColor = useThemeColor('--color-muted', '#9396A6');
   const successColor = useThemeColor('--color-success', '#10B981');
-
   const isActive = currentVideoId === track.videoId;
-
   return (
     <Pressable
       onPress={() => {
@@ -72,7 +66,6 @@ export function TrackRow({
           )}
         </View>
       ) : null}
-
       <View className="relative h-12 w-12 overflow-hidden rounded-xl bg-surface-elevated">
         {track.artworkThumbUrl || track.artworkUrl ? (
           <ExpoImage
@@ -100,7 +93,6 @@ export function TrackRow({
           </View>
         ) : null}
       </View>
-
       <View className="flex-1 justify-center">
         <Text
           numberOfLines={1}
@@ -121,12 +113,10 @@ export function TrackRow({
           </Text>
         </View>
       </View>
-
       <View className="flex-row items-center gap-1">
         {track.durationText && track.durationText !== '0:00' ? (
           <Text className="mr-1 font-mono text-[11px] text-muted">{track.durationText}</Text>
         ) : null}
-
         <Pressable
           hitSlop={8}
           onPress={() => {
@@ -141,7 +131,6 @@ export function TrackRow({
             fill={isLiked ? primaryColor : 'transparent'}
           />
         </Pressable>
-
         {onMorePress ? (
           <Pressable
             hitSlop={8}

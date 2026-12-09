@@ -1,9 +1,6 @@
 import { Uniwind } from 'uniwind';
-
 import { getMomentAccentForSeed } from './moment-palette';
-
 export { getMomentAccentForSeed };
-
 export function applyDynamicMomentAccent(seed: string, enabled: boolean): string {
   const accent = getMomentAccentForSeed(seed, enabled);
   try {
@@ -23,7 +20,6 @@ export function applyDynamicMomentAccent(seed: string, enabled: boolean): string
       '--color-moment-soft': accent.lightSoft,
     });
   } catch {
-    // Ignore on unsupported web/SSR targets
   }
   return accent.glow;
 }
