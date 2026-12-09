@@ -1,0 +1,61 @@
+@import "tailwindcss";
+@import "uniwind";
+
+@theme {
+  --font-sans: "PlusJakartaSans_400Regular";
+  --font-medium: "PlusJakartaSans_500Medium";
+  --font-semibold: "PlusJakartaSans_600SemiBold";
+  --font-bold: "PlusJakartaSans_700Bold";
+  --font-extrabold: "PlusJakartaSans_800ExtraBold";
+  --font-mono: "JetBrainsMono_400Regular";
+  --font-mono-medium: "JetBrainsMono_500Medium";
+}
+
+@layer theme {
+  :root {
+    @variant light {
+      --color-background: #f8f6f1;
+      --color-surface: #ffffff;
+      --color-surface-elevated: #efece4;
+      --color-foreground: #121218;
+      --color-muted: #656775;
+      --color-border: #e3dfd4;
+      --color-primary: #d97706;
+      --color-primary-foreground: #ffffff;
+      --color-moment: #f59e0b;
+      --color-moment-soft: #fef3c7;
+      --color-danger: #dc2626;
+      --color-success: #059669;
+    }
+
+    @variant dark {
+      --color-background: #0b0b0f;
+      --color-surface: #14151c;
+      --color-surface-elevated: #1e202b;
+      --color-foreground: #faf6ee;
+      --color-muted: #9396a6;
+      --color-border: #262836;
+      --color-primary: #f59e0b;
+      --color-primary-foreground: #0b0b0f;
+      --color-moment: #fbbf24;
+      --color-moment-soft: #2a1f0d;
+      --color-danger: #ef4444;
+      --color-success: #10b981;
+    }
+
+    @variant amoled {
+      --color-background: #000000;
+      --color-surface: #0a0a0d;
+      --color-surface-elevated: #15161e;
+      --color-foreground: #ffffff;
+      --color-muted: #8b8e9e;
+      --color-border: #1d1f2a;
+      --color-primary: #f59e0b;
+      --color-primary-foreground: #000000;
+      --color-moment: #fbbf24;
+      --color-moment-soft: #241a08;
+      --color-danger: #ef4444;
+      --color-success: #10b981;
+    }
+  }
+}
