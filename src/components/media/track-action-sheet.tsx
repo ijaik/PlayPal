@@ -12,15 +12,13 @@ import {
   UserRound,
   X,
 } from 'lucide-react-native';
-import React, { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-
 import { ExpoImage } from '@/components/ui/primitives';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { Track } from '@/types/music';
-
 type TrackActionSheetProps = {
   track: Track | null;
   onClose: () => void;
@@ -258,7 +256,7 @@ function SheetAction({
   onPress,
   danger = false,
 }: {
-  icon: React.ReactNode;
+  icon: ReactNode;
   label: string;
   onPress: () => void;
   danger?: boolean;

@@ -1,8 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Play, Radio } from 'lucide-react-native';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, View } from 'react-native';
-
 import { MediaCard } from '@/components/media/media-card';
 import { TrackActionSheet } from '@/components/media/track-action-sheet';
 import { TrackRow } from '@/components/media/track-row';
@@ -11,7 +10,6 @@ import { useThemeColor } from '@/lib/use-theme-color';
 import { fetchArtist } from '@/services/ytmusic/api';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { ArtistDetails, MediaCardItem, Track } from '@/types/music';
-
 export default function ArtistScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [artist, setArtist] = useState<ArtistDetails | null>(null);

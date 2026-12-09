@@ -10,27 +10,22 @@ import type {
   SearchResults,
   Track,
 } from '@/types/music';
-
 interface ThumbnailLike {
   url?: string;
   width?: number;
   height?: number;
 }
-
 interface TextLike {
   toString(): string;
 }
-
 interface ArtistLike {
   name?: string;
   channel_id?: string;
 }
-
 interface AlbumLike {
   id?: string;
   name?: string;
 }
-
 interface EndpointLike {
   payload?: {
     videoId?: string;
@@ -39,7 +34,6 @@ interface EndpointLike {
     params?: string;
   };
 }
-
 interface ListItemLike {
   type?: string;
   id?: string;
@@ -62,10 +56,6 @@ interface ListItemLike {
   item_count?: string | null;
   subscribers?: string;
 }
-
-/**
- * Upgrades Google UserContent thumbnail dimensions to crisp artwork size while keeping aspect ratio.
- */
 export function enhanceArtworkUrl(url: string | undefined, size = 544): string {
   if (!url) {
     return '';
@@ -81,7 +71,6 @@ export function enhanceArtworkUrl(url: string | undefined, size = 544): string {
   }
   return normalized;
 }
-
 export function pickBestThumbnail(
   thumbs: ThumbnailLike[] | { contents?: ThumbnailLike[] } | null | undefined,
   targetSize = 544
@@ -93,7 +82,6 @@ export function pickBestThumbnail(
   const sorted = [...list].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
   return enhanceArtworkUrl(sorted[0]?.url, targetSize);
 }
-
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) {
     return '0:00';
@@ -107,7 +95,6 @@ export function formatDuration(seconds: number): string {
   }
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
-
 export function parseDurationText(text?: string): number {
   if (!text) return 0;
   const parts = text.trim().split(':').map((n) => Number(n));
@@ -116,13 +103,11 @@ export function parseDurationText(text?: string): number {
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
   return 0;
 }
-
 function extractArtists(item: ListItemLike): ArtistRef[] {
   const raw = item.artists ?? item.authors ?? (typeof item.author === 'object' ? [item.author] : []);
   const mapped = raw
     .filter((a): a is ArtistLike & { name: string } => Boolean(a?.name))
     .map((a) => ({ id: a.channel_id, name: a.name }));
-
   if (mapped.length > 0) {
     return mapped;
   }
@@ -138,24 +123,20 @@ function extractArtists(item: ListItemLike): ArtistRef[] {
   }
   return [{ name: 'Unknown Artist' }];
 }
-
 export function mapToTrack(raw: unknown): Track | null {
   const item = raw as ListItemLike | null | undefined;
   if (!item) return null;
-
   const videoId = item.video_id ?? item.id ?? item.endpoint?.payload?.videoId;
   const title = (typeof item.title === 'string' ? item.title : item.title?.toString()) ?? item.name;
   if (!videoId || !title) {
     return null;
   }
-
   const artists = extractArtists(item);
   const durationSec = item.duration?.seconds ?? parseDurationText(item.duration?.text);
   const durationText = item.duration?.text ?? formatDuration(durationSec);
   const rawThumbs = item.thumbnails ?? item.thumbnail;
   const artworkUrl = pickBestThumbnail(rawThumbs, 544);
   const artworkThumbUrl = pickBestThumbnail(rawThumbs, 180) || artworkUrl;
-
   return {
     videoId,
     title: title.trim(),
@@ -169,37 +150,30 @@ export function mapToTrack(raw: unknown): Track | null {
     isExplicit: Boolean(item.badges?.some((b) => b?.type?.includes('Explicit'))),
   };
 }
-
 export function mapToMediaCard(raw: unknown): MediaCardItem | null {
   const item = raw as ListItemLike | null | undefined;
   if (!item) return null;
-
   const title =
     (typeof item.title === 'string' ? item.title : item.title?.toString())?.trim() ??
     item.name?.trim();
   if (!title) return null;
-
   const itemType = (item.item_type ?? '').toLowerCase();
   const browseId = item.endpoint?.payload?.browseId;
   const playlistId = item.endpoint?.payload?.playlistId;
   const videoId = item.video_id ?? item.endpoint?.payload?.videoId ?? (itemType === 'song' || itemType === 'video' ? item.id : undefined);
-
   let kind: MediaCardItem['kind'] = 'song';
   if (itemType === 'album') kind = 'album';
   else if (itemType === 'playlist' || playlistId || browseId?.startsWith('VL')) kind = 'playlist';
   else if (itemType === 'artist' || itemType === 'library_artist' || browseId?.startsWith('UC')) kind = 'artist';
   else if (itemType === 'video') kind = 'video';
   else if (!videoId && browseId) kind = 'album';
-
   const rawThumbs = item.thumbnails ?? item.thumbnail;
   const artworkUrl = pickBestThumbnail(rawThumbs, 544);
   const subtitle =
     item.subtitle?.toString()?.trim() ||
     (item.artists?.map((a) => a.name).filter(Boolean).join(', ') ?? '');
-
   const track = kind === 'song' || kind === 'video' ? mapToTrack(item) ?? undefined : undefined;
   const id = videoId ?? browseId ?? playlistId ?? item.id ?? title;
-
   return {
     id,
     kind,
@@ -212,10 +186,8 @@ export function mapToMediaCard(raw: unknown): MediaCardItem | null {
     track,
   };
 }
-
 export function mapHomeSections(rawSections: unknown[] | undefined): HomeSection[] {
   if (!Array.isArray(rawSections)) return [];
-
   const sections: HomeSection[] = [];
   for (let i = 0; i < rawSections.length; i++) {
     const sec = rawSections[i] as {
@@ -223,25 +195,19 @@ export function mapHomeSections(rawSections: unknown[] | undefined): HomeSection
       header?: { title?: TextLike; strapline?: TextLike };
       contents?: unknown[];
     };
-
     if (!sec || !Array.isArray(sec.contents) || sec.contents.length === 0) {
       continue;
     }
-
     const title = sec.header?.title?.toString()?.trim();
     if (!title) continue;
-
     const items = sec.contents
       .map(mapToMediaCard)
       .filter((x): x is MediaCardItem => x !== null);
-
     if (items.length === 0) continue;
-
     const trackRatio =
       items.filter((it) => it.kind === 'song' || it.kind === 'video').length / items.length;
     const layout: HomeSection['layout'] =
       /quick picks/i.test(title) || trackRatio > 0.75 ? 'tracks' : 'carousel';
-
     sections.push({
       id: `${i}-${title}`,
       title,

@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "uniwind";
-
 @theme {
   --font-sans: "PlusJakartaSans_400Regular";
   --font-medium: "PlusJakartaSans_500Medium";
@@ -10,7 +9,6 @@
   --font-mono: "JetBrainsMono_400Regular";
   --font-mono-medium: "JetBrainsMono_500Medium";
 }
-
 @layer theme {
   :root {
     @variant light {
@@ -27,7 +25,6 @@
       --color-danger: #dc2626;
       --color-success: #059669;
     }
-
     @variant dark {
       --color-background: #0b0b0f;
       --color-surface: #14151c;
@@ -42,7 +39,6 @@
       --color-danger: #ef4444;
       --color-success: #10b981;
     }
-
     @variant amoled {
       --color-background: #000000;
       --color-surface: #0a0a0d;

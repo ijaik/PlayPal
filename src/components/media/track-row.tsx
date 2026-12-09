@@ -7,7 +7,6 @@ import {
   Music2,
   Play,
 } from 'lucide-react-native';
-import React from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { ExpoImage } from '@/components/ui/primitives';

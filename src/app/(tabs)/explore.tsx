@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Flame, Music, Sparkles, TrendingUp } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   FlatList,
   Pressable,

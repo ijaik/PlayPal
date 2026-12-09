@@ -1,18 +1,11 @@
 import Storage from 'expo-sqlite/kv-store';
-import { Platform } from 'react-native';
-
 import type { StreamQualityPreference, ThemePreference, Track } from '@/types/music';
-
 const memoryFallback = new Map<string, string>();
-
 function readRaw(key: string): string | null {
   if (memoryFallback.has(key)) {
     return memoryFallback.get(key) ?? null;
   }
   try {
-    if (Platform.OS === 'web') {
-      return globalThis.localStorage?.getItem(key) ?? null;
-    }
     const val = Storage.getItemSync(key);
     if (val !== null) {
       memoryFallback.set(key, val);
@@ -22,33 +15,22 @@ function readRaw(key: string): string | null {
     return memoryFallback.get(key) ?? null;
   }
 }
-
 function writeRaw(key: string, value: string): void {
   memoryFallback.set(key, value);
   try {
-    if (Platform.OS === 'web') {
-      globalThis.localStorage?.setItem(key, value);
-      return;
-    }
     Storage.setItemSync(key, value);
   } catch {
     // Keep in-memory fallback if storage is temporarily unavailable
   }
 }
-
 function removeRaw(key: string): void {
   memoryFallback.delete(key);
   try {
-    if (Platform.OS === 'web') {
-      globalThis.localStorage?.removeItem(key);
-      return;
-    }
     Storage.removeItemSync(key);
   } catch {
     // Best-effort cleanup
   }
 }
-
 const KEYS = {
   THEME: 'pref.theme',
   QUALITY: 'pref.quality',
@@ -58,7 +40,6 @@ const KEYS = {
   LAST_QUEUE: 'player.lastQueue',
   LAST_INDEX: 'player.lastIndex',
 } as const;
-
 export const settingsStorage = {
   getTheme(): ThemePreference {
     const val = readRaw(KEYS.THEME);
@@ -70,7 +51,6 @@ export const settingsStorage = {
   setTheme(theme: ThemePreference): void {
     writeRaw(KEYS.THEME, theme);
   },
-
   getQuality(): StreamQualityPreference {
     const val = readRaw(KEYS.QUALITY);
     if (val === 'high' || val === 'medium' || val === 'saver') {
@@ -81,7 +61,6 @@ export const settingsStorage = {
   setQuality(quality: StreamQualityPreference): void {
     writeRaw(KEYS.QUALITY, quality);
   },
-
   getAutoRadio(): boolean {
     const val = readRaw(KEYS.AUTO_RADIO);
     return val === null ? true : val === 'true';
@@ -89,7 +68,6 @@ export const settingsStorage = {
   setAutoRadio(enabled: boolean): void {
     writeRaw(KEYS.AUTO_RADIO, String(enabled));
   },
-
   getDynamicGlow(): boolean {
     const val = readRaw(KEYS.DYNAMIC_GLOW);
     return val === null ? true : val === 'true';
@@ -97,7 +75,6 @@ export const settingsStorage = {
   setDynamicGlow(enabled: boolean): void {
     writeRaw(KEYS.DYNAMIC_GLOW, String(enabled));
   },
-
   getRecentSearches(): string[] {
     try {
       const raw = readRaw(KEYS.RECENT_SEARCHES);
@@ -126,7 +103,6 @@ export const settingsStorage = {
   clearRecentSearches(): void {
     removeRaw(KEYS.RECENT_SEARCHES);
   },
-
   getLastQueueSnapshot(): { queue: Track[]; index: number } {
     try {
       const raw = readRaw(KEYS.LAST_QUEUE);

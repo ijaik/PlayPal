@@ -1,7 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { Music2, Pause, Play, SkipForward } from 'lucide-react-native';
-import React from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { ExpoImage } from '@/components/ui/primitives';

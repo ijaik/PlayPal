@@ -1,29 +1,24 @@
 import * as Haptics from 'expo-haptics';
 import { Tabs } from 'expo-router';
 import { Compass, Home, Library, Search } from 'lucide-react-native';
-import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
 import { MiniPlayer } from '@/components/player/mini-player';
 import { useThemeColor } from '@/lib/use-theme-color';
-
+import { type ComponentProps } from 'react';
 type PlayPalTabBarProps = Parameters<
-  NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
+  NonNullable<ComponentProps<typeof Tabs>['tabBar']>
 >[0];
-
 const TAB_CONFIG = [
   { name: 'index', label: 'Home', Icon: Home },
   { name: 'explore', label: 'Explore', Icon: Compass },
   { name: 'search', label: 'Search', Icon: Search },
   { name: 'library', label: 'Library', Icon: Library },
 ] as const;
-
 function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
   const insets = useSafeAreaInsets();
   const primaryColor = useThemeColor('--color-primary', '#F59E0B');
   const mutedColor = useThemeColor('--color-muted', '#9396A6');
-
   return (
     <View
       className="bg-background"

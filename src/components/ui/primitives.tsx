@@ -1,27 +1,18 @@
-import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import React from 'react';
+import { type ReactNode } from 'react';
 import { Pressable, Text, View, type PressableProps, type ViewProps } from 'react-native';
 import { SafeAreaView as RNSafeAreaView } from 'react-native-safe-area-context';
 import { withUniwind } from 'uniwind';
-
-/**
- * Third-party components wrapped with Uniwind's withUniwind HOC.
- * Never wrap core react-native or react-native-reanimated primitives here.
- */
 export const ExpoImage = withUniwind(Image);
 export const GradientView = withUniwind(LinearGradient);
-export const BlurredView = withUniwind(BlurView);
 export const SafeArea = withUniwind(RNSafeAreaView);
-
 type PillChipProps = PressableProps & {
   label: string;
   selected?: boolean;
-  icon?: React.ReactNode;
+  icon?: ReactNode;
   className?: string;
 };
-
 export function PillChip({
   label,
   selected = false,
@@ -48,14 +39,12 @@ export function PillChip({
     </Pressable>
   );
 }
-
 type SectionHeaderProps = ViewProps & {
   title: string;
   subtitle?: string;
   actionLabel?: string;
   onActionPress?: () => void;
 };
-
 export function SectionHeader({
   title,
   subtitle,
@@ -93,7 +82,6 @@ export function SectionHeader({
     </View>
   );
 }
-
 export function SkeletonBlock({ className }: { className?: string }) {
   return <View className={`rounded-2xl bg-surface-elevated opacity-70 ${className ?? ''}`} />;
 }

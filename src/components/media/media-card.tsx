@@ -1,8 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Disc3, ListMusic, Play, UserRound } from 'lucide-react-native';
-import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-
 import { ExpoImage } from '@/components/ui/primitives';
 import { useThemeColor } from '@/lib/use-theme-color';
 import type { MediaCardItem } from '@/types/music';

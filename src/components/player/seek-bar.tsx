@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { PanResponder, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import { formatDuration } from '@/services/ytmusic/mappers';

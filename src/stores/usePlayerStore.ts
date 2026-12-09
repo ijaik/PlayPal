@@ -1,14 +1,11 @@
 import { create } from 'zustand';
-
 import { applyDynamicMomentAccent } from '@/lib/theme-glow';
 import { playbackController } from '@/services/audio/playbackController';
 import { fetchLyricsForTrack } from '@/services/lyrics/lrclib';
 import { settingsStorage } from '@/services/storage/settings';
 import { fetchUpNextRadio } from '@/services/ytmusic/api';
 import type { LyricsResult, RepeatMode, Track } from '@/types/music';
-
 import { useLibraryStore } from './useLibraryStore';
-
 type PlayerState = {
   queue: Track[];
   originalQueue: Track[];
@@ -27,7 +24,6 @@ type PlayerState = {
   sleepTimerEndsAt: number | null;
   lyrics: LyricsResult | null;
   lyricsLoading: boolean;
-
   init: () => void;
   playTrack: (track: Track, newQueue?: Track[], startIndex?: number) => Promise<void>;
   playCollection: (tracks: Track[], shuffle?: boolean) => Promise<void>;
@@ -47,10 +43,8 @@ type PlayerState = {
   startRadioFromTrack: (seed: Track) => Promise<void>;
   clearError: () => void;
 };
-
 let initialized = false;
 let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
-
 function shufflePreservingCurrent(tracks: Track[], currentIndex: number): Track[] {
   const current = tracks[currentIndex];
   const rest = tracks.filter((_, idx) => idx !== currentIndex);
@@ -60,7 +54,6 @@ function shufflePreservingCurrent(tracks: Track[], currentIndex: number): Track[
   }
   return current ? [current, ...rest] : rest;
 }
-
 export const usePlayerStore = create<PlayerState>((set, get) => {
   const activateTrack = async (track: Track, queue: Track[], index: number) => {
     const { quality, dynamicGlow } = useLibraryStore.getState();
@@ -70,10 +63,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         : get().repeatMode === 'all' && queue.length > 1
           ? queue[0]
           : null;
-
     const momentAccentColor = applyDynamicMomentAccent(track.videoId, dynamicGlow);
     settingsStorage.saveLastQueueSnapshot(queue, index);
-
     set({
       queue,
       queueIndex: index,
@@ -85,15 +76,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       momentAccentColor,
       lyrics: null,
     });
-
     void useLibraryStore.getState().logHistory(track);
-
     try {
       await playbackController.playTrack(track, quality, nextTrack);
       set({ isResolving: false });
       void get().loadLyrics();
-
-      // Auto-extend queue with YouTube Music Radio when nearing the end
       if (
         useLibraryStore.getState().autoRadio &&
         queue.length - index <= 2 &&
@@ -125,7 +112,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ isResolving: false, isPlaying: false, playbackError: msg });
     }
   };
-
   return {
     queue: [],
     originalQueue: [],
@@ -144,11 +130,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     sleepTimerEndsAt: null,
     lyrics: null,
     lyricsLoading: false,
-
     init: () => {
       if (initialized) return;
       initialized = true;
-
       const snapshot = settingsStorage.getLastQueueSnapshot();
       if (snapshot.queue.length > 0) {
         const restored = snapshot.queue[snapshot.index] ?? snapshot.queue[0];
@@ -165,7 +149,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           momentAccentColor,
         });
       }
-
       playbackController.setCallbacks({
         onStatus: (status) => {
           set((state) => ({
@@ -180,7 +163,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           if (state.currentTrack?.videoId === landedTrack.videoId) return;
           const idx = state.queue.findIndex((t) => t.videoId === landedTrack.videoId);
           if (idx === -1) return;
-
           const momentAccentColor = applyDynamicMomentAccent(
             landedTrack.videoId,
             useLibraryStore.getState().dynamicGlow
@@ -196,7 +178,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           });
           void useLibraryStore.getState().logHistory(landedTrack);
           void get().loadLyrics();
-
           const nextTrack = state.queue[idx + 1];
           if (nextTrack) {
             void playbackController.ensureNextPreloaded(
@@ -224,27 +205,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         },
       });
     },
-
     playTrack: async (track, newQueue, startIndex) => {
       const state = get();
       let targetQueue = newQueue && newQueue.length > 0 ? [...newQueue] : state.queue;
       let targetIdx = startIndex ?? targetQueue.findIndex((t) => t.videoId === track.videoId);
-
       if (targetQueue.length === 0 || targetIdx === -1) {
         targetQueue = [track];
         targetIdx = 0;
       }
-
       const originalQueue = [...targetQueue];
       if (state.shuffle && targetQueue.length > 1) {
         targetQueue = shufflePreservingCurrent(targetQueue, targetIdx);
         targetIdx = 0;
       }
-
       set({ originalQueue });
       await activateTrack(targetQueue[targetIdx], targetQueue, targetIdx);
     },
-
     playCollection: async (tracks, shuffle = false) => {
       if (tracks.length === 0) return;
       const originalQueue = [...tracks];
@@ -252,7 +228,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ shuffle, originalQueue });
       await activateTrack(nextQueue[0], nextQueue, 0);
     },
-
     togglePlayPause: () => {
       const { currentTrack, isPlaying, queue, queueIndex } = get();
       if (!currentTrack) return;
@@ -260,14 +235,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         playbackController.pause();
         set({ isPlaying: false });
       } else if (get().currentTime === 0 && !get().isBuffering) {
-        // Handle cold-restored snapshot playback on tap
         void activateTrack(currentTrack, queue, queueIndex);
       } else {
         playbackController.play();
         set({ isPlaying: true });
       }
     },
-
     skipNext: async () => {
       const { queue, queueIndex, repeatMode, currentTrack } = get();
       if (queue.length === 0) return;
@@ -280,7 +253,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         await get().startRadioFromTrack(currentTrack);
       }
     },
-
     skipPrevious: async () => {
       const { queue, queueIndex, currentTime, repeatMode } = get();
       if (queue.length === 0) return;
@@ -300,18 +272,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         set({ currentTime: 0 });
       }
     },
-
     seekTo: async (seconds) => {
       set({ currentTime: seconds });
       await playbackController.seekTo(seconds);
     },
-
     jumpToQueueIndex: async (index) => {
       const { queue } = get();
       if (index < 0 || index >= queue.length) return;
       await activateTrack(queue[index], queue, index);
     },
-
     addToQueue: (track) => {
       const { queue, originalQueue, queueIndex } = get();
       if (queue.length === 0) {
@@ -325,7 +294,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         void playbackController.ensureNextPreloaded(track, useLibraryStore.getState().quality);
       }
     },
-
     playNext: (track) => {
       const { queue, queueIndex } = get();
       if (queue.length === 0) {
@@ -340,7 +308,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ queue: filtered, queueIndex: newCurIdx });
       void playbackController.ensureNextPreloaded(track, useLibraryStore.getState().quality);
     },
-
     removeFromQueue: (index) => {
       const { queue, queueIndex } = get();
       if (index < 0 || index >= queue.length || index === queueIndex) return;
@@ -348,7 +315,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const nextIndex = index < queueIndex ? queueIndex - 1 : queueIndex;
       set({ queue: nextQueue, queueIndex: nextIndex });
     },
-
     toggleShuffle: () => {
       const { shuffle, queue, originalQueue, queueIndex } = get();
       const current = queue[queueIndex];
@@ -361,19 +327,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         set({ shuffle: false, queue: restored, queueIndex: idx });
       }
     },
-
     cycleRepeatMode: () => {
       const current = get().repeatMode;
       const next: RepeatMode = current === 'off' ? 'all' : current === 'all' ? 'one' : 'off';
       playbackController.setRepeatMode(next);
       set({ repeatMode: next });
     },
-
     setPlaybackRate: (rate) => {
       playbackController.setPlaybackRate(rate);
       set({ playbackRate: rate });
     },
-
     setSleepTimer: (minutes) => {
       if (sleepTimerHandle) {
         clearTimeout(sleepTimerHandle);
@@ -391,12 +354,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         sleepTimerHandle = null;
       }, minutes * 60_000);
     },
-
     loadLyrics: async (force = false) => {
       const track = get().currentTrack;
       if (!track) return;
       if (!force && get().lyrics?.videoId === track.videoId) return;
-
       set({ lyricsLoading: true });
       try {
         const res = await fetchLyricsForTrack(track);
@@ -409,7 +370,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
       }
     },
-
     startRadioFromTrack: async (seed) => {
       set({ isResolving: true, playbackError: null });
       try {
@@ -421,7 +381,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         set({ isResolving: false, playbackError: msg });
       }
     },
-
     clearError: () => set({ playbackError: null }),
   };
 });

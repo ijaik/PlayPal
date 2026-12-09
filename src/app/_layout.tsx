@@ -16,7 +16,7 @@ import {
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { GestureHandlerRootView as RNGestureHandlerRootView } from 'react-native-gesture-handler';
 import { useUniwind, withUniwind } from 'uniwind';
 

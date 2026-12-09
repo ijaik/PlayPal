@@ -1,29 +1,24 @@
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { Check, Info, Moon, Palette, Radio, Sparkles, Volume2, X } from 'lucide-react-native';
-import React from 'react';
 import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
-
 import { PlayPalWordmark } from '@/components/ui/playpal-logo';
 import { SafeArea } from '@/components/ui/primitives';
 import { isExpoGoClient } from '@/lib/runtime';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import type { StreamQualityPreference, ThemePreference } from '@/types/music';
-
 const THEMES: { key: ThemePreference; label: string; desc: string }[] = [
   { key: 'dark', label: 'Warm Obsidian', desc: 'Golden amber glow on deep charcoal' },
   { key: 'amoled', label: 'AMOLED Black', desc: 'Pure #000000 canvas for OLED Android' },
   { key: 'light', label: 'Daylight Paper', desc: 'Soft warm cream & amber' },
   { key: 'system', label: 'Follow System', desc: 'Matches Android dark mode' },
 ];
-
 const QUALITIES: { key: StreamQualityPreference; label: string; desc: string }[] = [
   { key: 'high', label: 'High Quality', desc: 'Best available AAC/Opus audio bitrate' },
   { key: 'medium', label: 'Balanced', desc: 'Target ~128 kbps for smooth streaming' },
   { key: 'saver', label: 'Data Saver', desc: 'Lowest mobile data footprint (~48–64 kbps)' },
 ];
-
 export default function SettingsScreen() {
   const theme = useLibraryStore((s) => s.theme);
   const quality = useLibraryStore((s) => s.quality);

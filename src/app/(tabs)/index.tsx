@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Download, Play, RefreshCw, Settings2, Sparkles } from 'lucide-react-native';
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, Text, View, FlatList, Pressable } from 'react-native';
 
 import { MediaCard } from '@/components/media/media-card';

@@ -2,12 +2,10 @@ export type ArtistRef = {
   id?: string;
   name: string;
 };
-
 export type AlbumRef = {
   id?: string;
   name: string;
 };
-
 export type Track = {
   videoId: string;
   title: string;
@@ -22,7 +20,6 @@ export type Track = {
   localFileUri?: string;
   isLiked?: boolean;
 };
-
 export type MediaCardItem = {
   id: string;
   kind: 'song' | 'video' | 'album' | 'playlist' | 'artist';
@@ -34,7 +31,6 @@ export type MediaCardItem = {
   playlistId?: string;
   track?: Track;
 };
-
 export type HomeSection = {
   id: string;
   title: string;
@@ -42,20 +38,16 @@ export type HomeSection = {
   layout: 'carousel' | 'tracks';
   items: MediaCardItem[];
 };
-
 export type MoodGenreItem = {
   title: string;
   browseId?: string;
   params?: string;
 };
-
 export type ExploreData = {
   sections: HomeSection[];
   moods: MoodGenreItem[];
 };
-
 export type SearchFilter = 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
-
 export type SearchResults = {
   tracks: Track[];
   albums: MediaCardItem[];
@@ -63,7 +55,6 @@ export type SearchResults = {
   playlists: MediaCardItem[];
   didYouMean?: string;
 };
-
 export type AlbumDetails = {
   browseId: string;
   title: string;
@@ -74,7 +65,6 @@ export type AlbumDetails = {
   artist?: ArtistRef;
   tracks: Track[];
 };
-
 export type PlaylistDetails = {
   playlistId: string;
   title: string;
@@ -83,7 +73,6 @@ export type PlaylistDetails = {
   artworkUrl: string;
   tracks: Track[];
 };
-
 export type ArtistDetails = {
   artistId: string;
   name: string;
@@ -93,7 +82,6 @@ export type ArtistDetails = {
   topTracks: Track[];
   sections: HomeSection[];
 };
-
 export type ResolvedStream = {
   videoId: string;
   url: string;
@@ -104,12 +92,10 @@ export type ResolvedStream = {
   isOffline: boolean;
   contentLength?: number;
 };
-
 export type LyricLine = {
   timeMs: number;
   text: string;
 };
-
 export type LyricsResult = {
   videoId: string;
   source: 'lrclib' | 'ytmusic' | 'none';
@@ -117,7 +103,6 @@ export type LyricsResult = {
   lines: LyricLine[];
   plainText: string;
 };
-
 export type LocalPlaylist = {
   id: number;
   name: string;
@@ -126,7 +111,6 @@ export type LocalPlaylist = {
   trackCount: number;
   createdAt: number;
 };
-
 export type DownloadRecord = {
   videoId: string;
   localUri: string;
@@ -136,7 +120,6 @@ export type DownloadRecord = {
   progress: number;
   downloadedAt: number;
 };
-
 export type StreamQualityPreference = 'high' | 'medium' | 'saver';
 export type ThemePreference = 'dark' | 'amoled' | 'light' | 'system';
 export type RepeatMode = 'off' | 'all' | 'one';
