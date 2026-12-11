@@ -1,5 +1,6 @@
+import { useId } from 'react';
 import { Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Defs, Ellipse, G, LinearGradient, Path, Stop } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
 type PlayPalLogoProps = {
   size?: number;
@@ -13,34 +14,37 @@ export function PlayPalLogo({
   noteColor,
   className,
 }: PlayPalLogoProps) {
+  const gradId = `playpalNoteGrad-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const foreground = useCSSVariable('--color-foreground');
-  const primary = useCSSVariable('--color-primary');
-  const handStroke = color ?? (typeof foreground === 'string' ? foreground : '#FAF6EE');
-  const noteStroke = noteColor ?? color ?? (typeof primary === 'string' ? primary : '#F59E0B');
+  const handStroke = color ?? (typeof foreground === 'string' ? foreground : '#F6F3FF');
+  const noteStroke = noteColor ?? `url(#${gradId})`;
   return (
     <View className={`items-center justify-center ${className ?? ''}`}>
-      <Svg width={size} height={size} viewBox="0 0 64 64" fill="none">
-        <Path
-          d="M36 22.5C36 26.2 31.8 29.2 27.2 29.2C23.6 29.2 21 27 21 24C21 20.4 25.1 17.5 29.8 17.5C33.4 17.5 36 19.3 36 22.5ZM36 22.5V8.5C36 8.5 42.5 11.5 45.2 16C46.5 18.2 46.2 20.6 45 22.2"
-          stroke={noteStroke}
-          strokeWidth={4.4}
+      <Svg width={size} height={size} viewBox="0 0 1024 1024" fill="none">
+        <Defs>
+          <LinearGradient id={gradId} x1="15%" y1="0%" x2="85%" y2="100%">
+            <Stop offset="0%" stopColor="#FFC266" />
+            <Stop offset="52%" stopColor="#FF5E7E" />
+            <Stop offset="100%" stopColor="#9B5CFF" />
+          </LinearGradient>
+        </Defs>
+        <G
+          transform="translate(512 512) scale(0.84) translate(-512 -512)"
+          fill="none"
+          strokeWidth={46}
           strokeLinecap="round"
           strokeLinejoin="round"
-        />
-        <Path
-          d="M19.5 57V50.5C15.5 46.8 11.2 39.2 10.2 28.8C9.9 25.6 12.1 24 14.3 24.4C16.5 24.8 17.8 27.2 18.2 30.2C18.8 34.4 21.8 36.8 26.5 37.2L41.8 38C43.6 38.1 45 36.7 45 34.9V26.2C45 24.1 46.6 22.5 48.6 22.5C50.7 22.5 52.3 24.1 52.3 26.2V42.5C52.3 48.4 47.7 53 42.2 53.6V57"
-          stroke={handStroke}
-          strokeWidth={4.4}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <Path
-          d="M34.5 49.5L42.2 53.6"
-          stroke={handStroke}
-          strokeWidth={4.4}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        >
+          <G stroke={handStroke}>
+            <Path d="M 359 856 C 349 780 313 722 271 654 C 229 586 221 502 221 396 C 221 346 271 338 289 386 C 319 466 359 568 441 598 C 501 620 605 616 701 616" />
+            <Path d="M 701 678 L 701 516 C 701 462 753 456 769 510 C 793 591 811 672 797 736 C 785 790 737 806 649 756" />
+            <Path d="M 683 773 L 683 856" />
+          </G>
+          <G stroke={noteStroke}>
+            <Ellipse cx={533} cy={464} rx={92} ry={66} transform="rotate(-24 533 464)" />
+            <Path d="M 621.2 446.7 L 621.2 174 C 621.2 162 631 159 640 166 C 692 206 751 254 751 320 C 751 344 745 366 733 384" />
+          </G>
+        </G>
       </Svg>
     </View>
   );
@@ -62,14 +66,9 @@ export function PlayPalWordmark({
     <View className={`flex-row items-center gap-2.5 ${className ?? ''}`}>
       <PlayPalLogo size={logoSize} />
       <View>
-        <View className="flex-row items-baseline">
-          <Text className={`font-extrabold tracking-tight text-foreground ${titleSizeClass}`}>
-            Play
-          </Text>
-          <Text className={`font-extrabold tracking-tight text-primary ${titleSizeClass}`}>
-            Pal
-          </Text>
-        </View>
+        <Text className={`font-extrabold tracking-tight text-foreground ${titleSizeClass}`}>
+          Play<Text className="text-primary">Pal</Text>
+        </Text>
         {showTagline ? (
           <Text className="text-[11px] font-medium tracking-wide text-muted">
             PLAY A MOMENT

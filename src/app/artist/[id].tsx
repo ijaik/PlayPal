@@ -5,11 +5,10 @@ import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, View } from '
 import { MediaCard } from '@/components/media/media-card';
 import { TrackActionSheet } from '@/components/media/track-action-sheet';
 import { TrackRow } from '@/components/media/track-row';
+import { DetailScaffold } from '@/components/ui/detail-scaffold';
 import {
   ErrorRetryCard,
   ExpoImage,
-  SafeArea,
-  ScreenHeader,
   SectionHeader,
 } from '@/components/ui/primitives';
 import { openMediaCard } from '@/lib/navigation';
@@ -56,8 +55,7 @@ export default function ArtistScreen() {
     };
   }, [id, requestKey]);
   return (
-    <SafeArea edges={['top']} className="flex-1 bg-background">
-      <ScreenHeader title={artist?.name ?? 'Artist'} />
+    <DetailScaffold title={artist?.name ?? 'Artist'}>
       {loading ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" colorClassName="accent-primary" />
@@ -138,6 +136,6 @@ export default function ArtistScreen() {
         </View>
       )}
       <TrackActionSheet track={sheetTrack} onClose={() => setSheetTrack(null)} />
-    </SafeArea>
+    </DetailScaffold>
   );
 }

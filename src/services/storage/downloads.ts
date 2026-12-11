@@ -1,7 +1,11 @@
 import { fetch as expoFetch } from 'expo/fetch';
 import { Directory, File, FileMode, type FileHandle, Paths } from 'expo-file-system';
 import { clearCachedStream, resolveAudioStream } from '@/services/ytmusic/streamResolver';
-import { computeChunkByteRange, parseContentRangeTotal } from '@/services/ytmusic/streamUtils';
+import {
+  computeChunkByteRange,
+  hasValidMediaHeader,
+  parseContentRangeTotal,
+} from '@/services/ytmusic/streamUtils';
 import type { ResolvedStream, StreamQualityPreference, Track } from '@/types/music';
 import {
   deleteDownloadRecord,
@@ -10,7 +14,10 @@ import {
 } from './database';
 const DOWNLOAD_CHUNK_SIZE_BYTES = 512 * 1024;
 const MAX_STREAM_CACHE_FILES = 15;
-const STREAM_CACHE_META = new Map<string, { uri: string; mimeType: string }>();
+const STREAM_CACHE_META = new Map<
+  string,
+  { uri: string; mimeType: string; clientUsed: string }
+>();
 const INFLIGHT_STREAM_BUFFERS = new Map<string, Promise<ResolvedStream>>();
 function ensureSubdir(base: Directory, name: string): Directory {
   const dir = new Directory(base, name);
@@ -40,6 +47,16 @@ function safeDeleteFile(file: File): void {
   } catch {
   }
 }
+export function evictCachedStream(videoId: string): void {
+  STREAM_CACHE_META.delete(videoId);
+  try {
+    const dir = ensureSubdir(Paths.cache, 'stream-cache');
+    for (const mime of ['audio/mp4', 'video/mp4', 'audio/webm']) {
+      safeDeleteFile(buildAudioFile(dir, videoId, mime));
+    }
+  } catch {
+  }
+}
 async function writeChunkedStreamToFile(
   stream: ResolvedStream,
   targetFile: File,
@@ -55,6 +72,7 @@ async function writeChunkedStreamToFile(
     while (totalBytes === 0 || offset < totalBytes) {
       const { start, end } = computeChunkByteRange(offset, DOWNLOAD_CHUNK_SIZE_BYTES, totalBytes);
       const response = await expoFetch(stream.url, {
+        credentials: 'omit',
         headers: {
           ...stream.headers,
           Range: `bytes=${start}-${end}`,
@@ -78,6 +96,9 @@ async function writeChunkedStreamToFile(
       if (bytes.byteLength === 0) {
         break;
       }
+      if (offset === 0 && !hasValidMediaHeader(bytes, stream.mimeType)) {
+        throw new Error('Invalid audio container header');
+      }
       await handle.writeBytes(bytes);
       offset += bytes.byteLength;
       if (onProgress) {
@@ -97,6 +118,9 @@ async function writeChunkedStreamToFile(
         break;
       }
     }
+    if (totalBytes > 0 && offset < totalBytes) {
+      throw new Error(`Downloaded stream incomplete (${offset}/${totalBytes} bytes)`);
+    }
   } finally {
     try {
       handle?.close();
@@ -111,41 +135,39 @@ async function resolveAndWriteWithRetry(
   dir: Directory,
   excludeClients?: string[],
   onProgress?: (progress: number) => void,
-  onTargetChosen?: (targetFile: File, resolved: ResolvedStream) => Promise<void>
+  onTargetChosen?: (targetFile: File, resolved: ResolvedStream) => Promise<void>,
+  excludeMimePrefixes?: string[]
 ): Promise<{ targetFile: File; resolved: ResolvedStream; sizeBytes: number }> {
-  let resolved = await resolveAudioStream(videoId, quality, {
-    skipOffline: true,
-    allowChunked: true,
-    excludeClients,
-  });
-  let targetFile = buildAudioFile(dir, videoId, resolved.mimeType);
-  if (onTargetChosen) {
-    await onTargetChosen(targetFile, resolved);
-  }
-  try {
-    const sizeBytes = await writeChunkedStreamToFile(resolved, targetFile, onProgress);
-    return { targetFile, resolved, sizeBytes };
-  } catch (firstErr) {
-    safeDeleteFile(targetFile);
-    const httpStatus = (firstErr as Error & { httpStatus?: number })?.httpStatus;
-    if (httpStatus !== 403 && httpStatus !== 410) {
-      throw firstErr;
-    }
-    clearCachedStream(videoId);
-    resolved = await resolveAudioStream(videoId, quality, {
-      forceRefresh: true,
+  const failedClients = new Set<string>(excludeClients ?? []);
+  const maxAttempts = 6;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const resolved = await resolveAudioStream(videoId, quality, {
+      forceRefresh: attempt > 0,
       skipOffline: true,
       allowChunked: true,
-      excludeClients,
+      excludeClients: [...failedClients],
+      excludeMimePrefixes,
     });
-    const refreshedTarget = buildAudioFile(dir, videoId, resolved.mimeType);
-    if (refreshedTarget.uri !== targetFile.uri) {
-      safeDeleteFile(refreshedTarget);
-      targetFile = refreshedTarget;
+    const targetFile = buildAudioFile(dir, videoId, resolved.mimeType);
+    if (onTargetChosen && attempt === 0) {
+      await onTargetChosen(targetFile, resolved);
     }
-    const sizeBytes = await writeChunkedStreamToFile(resolved, targetFile, onProgress);
-    return { targetFile, resolved, sizeBytes };
+    try {
+      const sizeBytes = await writeChunkedStreamToFile(resolved, targetFile, onProgress);
+      return { targetFile, resolved, sizeBytes };
+    } catch (err) {
+      lastErr = err;
+      safeDeleteFile(targetFile);
+      const httpStatus = (err as Error & { httpStatus?: number })?.httpStatus;
+      if (httpStatus === 401) {
+        throw err;
+      }
+      failedClients.add(resolved.clientUsed);
+      clearCachedStream(videoId);
+    }
   }
+  throw lastErr instanceof Error ? lastErr : new Error('Download failed after client retries');
 }
 function pruneStreamCacheDir(dir: Directory): void {
   try {
@@ -171,10 +193,15 @@ function pruneStreamCacheDir(dir: Directory): void {
 export async function bufferStreamToCache(
   videoId: string,
   quality: StreamQualityPreference = 'high',
-  excludeClients?: string[]
+  excludeClients?: string[],
+  excludeMimePrefixes?: string[]
 ): Promise<ResolvedStream> {
   const existing = STREAM_CACHE_META.get(videoId);
-  if (existing) {
+  const existingMimePrefix = existing?.mimeType.split(';')[0]?.trim();
+  const isExcludedClient = Boolean(existing && excludeClients?.includes(existing.clientUsed));
+  const isExcludedMime =
+    Boolean(existingMimePrefix) && Boolean(excludeMimePrefixes?.includes(existingMimePrefix!));
+  if (existing && !isExcludedClient && !isExcludedMime) {
     const existingFile = new File(existing.uri);
     if (existingFile.exists && (existingFile.size ?? 0) > 1024) {
       return {
@@ -199,13 +226,20 @@ export async function bufferStreamToCache(
       videoId,
       quality,
       dir,
-      excludeClients
+      excludeClients,
+      undefined,
+      undefined,
+      excludeMimePrefixes
     );
     if (sizeBytes <= 0) {
       safeDeleteFile(targetFile);
       throw new Error('Buffered stream file is empty');
     }
-    STREAM_CACHE_META.set(videoId, { uri: targetFile.uri, mimeType: resolved.mimeType });
+    STREAM_CACHE_META.set(videoId, {
+      uri: targetFile.uri,
+      mimeType: resolved.mimeType,
+      clientUsed: resolved.clientUsed,
+    });
     pruneStreamCacheDir(dir);
     return {
       videoId,

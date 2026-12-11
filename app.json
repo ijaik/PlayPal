@@ -3,6 +3,7 @@
     "name": "PlayPal",
     "slug": "PlayPal",
     "version": "1.0.0",
+    "platforms": ["android"],
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "playpal",
@@ -10,7 +11,7 @@
     "android": {
       "package": "com.playpal.music",
       "adaptiveIcon": {
-        "backgroundColor": "#0B0B0F",
+        "backgroundColor": "#1A1530",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -28,9 +29,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0B0B0F",
+          "backgroundColor": "#1A1530",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 120
+          "imageWidth": 200
         }
       ],
       [
@@ -43,7 +44,10 @@
         }
       ],
       "expo-sqlite",
-      "expo-asset"
+      "expo-asset",
+      "expo-dev-client",
+      "./plugins/with-newpipe-extractor",
+      "./plugins/with-windows-cmake"
     ],
     "experiments": {
       "typedRoutes": true,

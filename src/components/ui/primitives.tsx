@@ -26,7 +26,7 @@ export function PillChip({
   return (
     <Pressable
       {...rest}
-      className={`flex-row items-center gap-1.5 rounded-full border px-3.5 py-2 active:opacity-80 ${
+      className={`flex-row items-center gap-1.5 overflow-hidden rounded-2xl border px-3.5 py-2 active:opacity-80 ${
         selected ? 'border-primary bg-primary' : 'border-border bg-surface-elevated'
       } ${className ?? ''}`}
     >

@@ -1,6 +1,13 @@
 import { router } from 'expo-router';
+import { Share } from 'react-native';
+import { buildYouTubeMusicUrl } from '@/services/ytmusic/mappers';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { MediaCardItem, Track } from '@/types/music';
+export async function shareTrack(track: Track): Promise<void> {
+  const url = buildYouTubeMusicUrl(track.videoId);
+  const message = track.artistNames ? `${track.title} — ${track.artistNames}\n${url}` : `${track.title}\n${url}`;
+  await Share.share({ title: track.title, message });
+}
 export function openMediaCard(item: MediaCardItem, siblingTracks: Track[] = []): void {
   if (item.track) {
     const idx = siblingTracks.findIndex((t) => t.videoId === item.track?.videoId);

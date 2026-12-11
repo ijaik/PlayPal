@@ -42,6 +42,9 @@ export default function RootLayout() {
       void SplashScreen.hideAsync();
     }
   }, [fontsLoaded, fontError]);
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
   return (
     <GestureHandlerRootView className="flex-1 bg-background">
       <StatusBar style={theme === 'light' ? 'dark' : 'light'} />

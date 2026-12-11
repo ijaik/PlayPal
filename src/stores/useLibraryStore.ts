@@ -57,11 +57,22 @@ type LibraryState = {
   removeSearchQuery: (query: string) => void;
   clearSearchHistory: () => void;
 };
+let systemThemeSyncTimer: ReturnType<typeof setTimeout> | null = null;
 function applyUniwindTheme(theme: ThemePreference): void {
+  if (systemThemeSyncTimer) {
+    clearTimeout(systemThemeSyncTimer);
+    systemThemeSyncTimer = null;
+  }
   try {
     if (theme === 'system') {
-      const system = Appearance.getColorScheme() === 'light' ? 'light' : 'dark';
-      Uniwind.setTheme(system);
+      Appearance.setColorScheme('auto' as Parameters<typeof Appearance.setColorScheme>[0]);
+      Uniwind.setTheme('system');
+      systemThemeSyncTimer = setTimeout(() => {
+        systemThemeSyncTimer = null;
+        if (settingsStorage.getTheme() === 'system') {
+          Uniwind.setTheme('system');
+        }
+      }, 120);
     } else {
       Uniwind.setTheme(theme);
     }

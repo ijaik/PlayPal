@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { applyDynamicMomentAccent } from '@/lib/theme-glow';
 import { playbackController } from '@/services/audio/playbackController';
+import { applyQueueReorder, buildUpcomingItems } from '@/services/audio/queueUtils';
 import { fetchLyricsForTrack } from '@/services/lyrics/lrclib';
 import { settingsStorage } from '@/services/storage/settings';
 import { fetchUpNextRadio } from '@/services/ytmusic/api';
@@ -35,6 +36,7 @@ type PlayerState = {
   addToQueue: (track: Track) => void;
   playNext: (track: Track) => void;
   removeFromQueue: (index: number) => void;
+  reorderQueue: (fromIndex: number, toIndex: number) => void;
   toggleShuffle: () => void;
   cycleRepeatMode: () => void;
   setPlaybackRate: (rate: number) => void;
@@ -55,14 +57,33 @@ function shufflePreservingCurrent(tracks: Track[], currentIndex: number): Track[
   return current ? [current, ...rest] : rest;
 }
 export const usePlayerStore = create<PlayerState>((set, get) => {
+  const maybeTopUpRadio = (track: Track, queue: Track[], index: number) => {
+    if (!useLibraryStore.getState().autoRadio || queue.length - index > 3 || queue.length >= 40) {
+      return;
+    }
+    void (async () => {
+      try {
+        const radioTracks = await fetchUpNextRadio(track.videoId);
+        const state = get();
+        const currentQueue = state.queue;
+        const seen = new Set(currentQueue.map((t) => t.videoId));
+        const additions = radioTracks.filter((t) => !seen.has(t.videoId)).slice(0, 12);
+        if (additions.length > 0 && state.currentTrack?.videoId === track.videoId) {
+          const updatedQueue = [...currentQueue, ...additions];
+          set({ queue: updatedQueue });
+          settingsStorage.saveLastQueueSnapshot(updatedQueue, state.queueIndex);
+          void playbackController.syncUpcomingSlots(
+            buildUpcomingItems(updatedQueue, state.queueIndex, state.repeatMode),
+            useLibraryStore.getState().quality
+          );
+        }
+      } catch {
+      }
+    })();
+  };
   const activateTrack = async (track: Track, queue: Track[], index: number) => {
     const { quality, dynamicGlow } = useLibraryStore.getState();
-    const nextTrack =
-      index + 1 < queue.length
-        ? queue[index + 1]
-        : get().repeatMode === 'all' && queue.length > 1
-          ? queue[0]
-          : null;
+    const upcoming = buildUpcomingItems(queue, index, get().repeatMode);
     const momentAccentColor = applyDynamicMomentAccent(track.videoId, dynamicGlow);
     settingsStorage.saveLastQueueSnapshot(queue, index);
     set({
@@ -80,37 +101,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     });
     void useLibraryStore.getState().logHistory(track);
     try {
-      const started = await playbackController.playTrack(track, quality, nextTrack);
+      const started = await playbackController.playTrack(track, quality, upcoming);
       if (!started || get().currentTrack?.videoId !== track.videoId) {
         return;
       }
       set({ isResolving: false });
       void get().loadLyrics();
-      if (
-        useLibraryStore.getState().autoRadio &&
-        queue.length - index <= 2 &&
-        queue.length < 40
-      ) {
-        void (async () => {
-          try {
-            const radioTracks = await fetchUpNextRadio(track.videoId);
-            const currentQueue = get().queue;
-            const seen = new Set(currentQueue.map((t) => t.videoId));
-            const additions = radioTracks.filter((t) => !seen.has(t.videoId)).slice(0, 12);
-            if (additions.length > 0 && get().currentTrack?.videoId === track.videoId) {
-              const updatedQueue = [...currentQueue, ...additions];
-              set({ queue: updatedQueue });
-              if (index + 1 === currentQueue.length) {
-                void playbackController.ensureNextPreloaded(
-                  additions[0],
-                  useLibraryStore.getState().quality
-                );
-              }
-            }
-          } catch {
-          }
-        })();
-      }
+      maybeTopUpRadio(track, queue, index);
     } catch (err) {
       if (get().currentTrack?.videoId !== track.videoId) {
         return;
@@ -147,13 +144,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             duration: status.duration > 0 ? status.duration : state.currentTrack?.durationSec ?? 0,
           }));
         },
-        onQueueExhausted: () => {
+        onTrackFinished: () => {
           const state = get();
           if (state.repeatMode === 'one') return;
           if (state.queueIndex + 1 < state.queue.length) {
             void get().skipNext();
           } else if (state.repeatMode === 'all' && state.queue.length > 0) {
             void activateTrack(state.queue[0], state.queue, 0);
+          } else if (state.currentTrack && useLibraryStore.getState().autoRadio) {
+            void get().startRadioFromTrack(state.currentTrack);
+          } else {
+            playbackController.pause();
           }
         },
         onError: (message) => {
@@ -215,7 +216,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (isPlaying) {
         playbackController.pause();
         set({ isPlaying: false });
-      } else if (playbackError || (get().currentTime === 0 && !get().isBuffering)) {
+      } else if (playbackError || !playbackController.hasLoadedTrack(currentTrack.videoId)) {
         void activateTrack(currentTrack, queue, queueIndex);
       } else {
         playbackController.play();
@@ -263,7 +264,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       await activateTrack(queue[index], queue, index);
     },
     addToQueue: (track) => {
-      const { queue, originalQueue, queueIndex } = get();
+      const { queue, originalQueue, queueIndex, repeatMode } = get();
       if (queue.length === 0) {
         void get().playTrack(track);
         return;
@@ -271,12 +272,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (queue.some((t) => t.videoId === track.videoId)) return;
       const nextQueue = [...queue, track];
       set({ queue: nextQueue, originalQueue: [...originalQueue, track] });
-      if (queueIndex === queue.length - 1) {
-        void playbackController.ensureNextPreloaded(track, useLibraryStore.getState().quality);
-      }
+      settingsStorage.saveLastQueueSnapshot(nextQueue, queueIndex);
+      void playbackController.syncUpcomingSlots(
+        buildUpcomingItems(nextQueue, queueIndex, repeatMode),
+        useLibraryStore.getState().quality
+      );
     },
     playNext: (track) => {
-      const { queue, queueIndex } = get();
+      const { queue, queueIndex, repeatMode } = get();
       if (queue.length === 0) {
         void get().playTrack(track);
         return;
@@ -287,25 +290,59 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const insertAt = Math.min(filtered.length, newCurIdx + 1);
       filtered.splice(insertAt, 0, track);
       set({ queue: filtered, queueIndex: newCurIdx });
-      void playbackController.ensureNextPreloaded(track, useLibraryStore.getState().quality);
+      settingsStorage.saveLastQueueSnapshot(filtered, newCurIdx);
+      void playbackController.syncUpcomingSlots(
+        buildUpcomingItems(filtered, newCurIdx, repeatMode),
+        useLibraryStore.getState().quality
+      );
     },
     removeFromQueue: (index) => {
-      const { queue, queueIndex } = get();
+      const { queue, queueIndex, repeatMode } = get();
       if (index < 0 || index >= queue.length || index === queueIndex) return;
       const nextQueue = queue.filter((_, i) => i !== index);
       const nextIndex = index < queueIndex ? queueIndex - 1 : queueIndex;
       set({ queue: nextQueue, queueIndex: nextIndex });
+      settingsStorage.saveLastQueueSnapshot(nextQueue, nextIndex);
+      void playbackController.syncUpcomingSlots(
+        buildUpcomingItems(nextQueue, nextIndex, repeatMode),
+        useLibraryStore.getState().quality
+      );
+    },
+    reorderQueue: (fromIndex, toIndex) => {
+      const { queue, queueIndex, shuffle, repeatMode } = get();
+      const reordered = applyQueueReorder(queue, queueIndex, fromIndex, toIndex);
+      if (reordered.queue === queue) return;
+      set({
+        queue: reordered.queue,
+        queueIndex: reordered.queueIndex,
+        ...(shuffle ? {} : { originalQueue: reordered.queue }),
+      });
+      settingsStorage.saveLastQueueSnapshot(reordered.queue, reordered.queueIndex);
+      void playbackController.syncUpcomingSlots(
+        buildUpcomingItems(reordered.queue, reordered.queueIndex, repeatMode),
+        useLibraryStore.getState().quality
+      );
     },
     toggleShuffle: () => {
-      const { shuffle, queue, originalQueue, queueIndex } = get();
+      const { shuffle, queue, originalQueue, queueIndex, repeatMode } = get();
       const current = queue[queueIndex];
       if (!shuffle) {
         const shuffled = shufflePreservingCurrent(queue, queueIndex);
         set({ shuffle: true, queue: shuffled, queueIndex: 0 });
+        settingsStorage.saveLastQueueSnapshot(shuffled, 0);
+        void playbackController.syncUpcomingSlots(
+          buildUpcomingItems(shuffled, 0, repeatMode),
+          useLibraryStore.getState().quality
+        );
       } else {
         const restored = originalQueue.length > 0 ? originalQueue : queue;
         const idx = current ? Math.max(0, restored.findIndex((t) => t.videoId === current.videoId)) : 0;
         set({ shuffle: false, queue: restored, queueIndex: idx });
+        settingsStorage.saveLastQueueSnapshot(restored, idx);
+        void playbackController.syncUpcomingSlots(
+          buildUpcomingItems(restored, idx, repeatMode),
+          useLibraryStore.getState().quality
+        );
       }
     },
     cycleRepeatMode: () => {
@@ -313,6 +350,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const next: RepeatMode = current === 'off' ? 'all' : current === 'all' ? 'one' : 'off';
       playbackController.setRepeatMode(next);
       set({ repeatMode: next });
+      const { queue, queueIndex } = get();
+      void playbackController.syncUpcomingSlots(
+        buildUpcomingItems(queue, queueIndex, next),
+        useLibraryStore.getState().quality
+      );
     },
     setPlaybackRate: (rate) => {
       playbackController.setPlaybackRate(rate);

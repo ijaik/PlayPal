@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { TrackActionSheet } from '@/components/media/track-action-sheet';
 import { TrackRow } from '@/components/media/track-row';
-import { SafeArea, ScreenHeader } from '@/components/ui/primitives';
+import { DetailScaffold } from '@/components/ui/detail-scaffold';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { getLocalPlaylistTracks } from '@/services/storage/database';
 import { useLibraryStore } from '@/stores/useLibraryStore';
@@ -26,8 +26,7 @@ export default function LocalPlaylistScreen() {
     void getLocalPlaylistTracks(playlistId).then(setTracks);
   }, [playlistId, playlist?.trackCount]);
   return (
-    <SafeArea edges={['top']} className="flex-1 bg-background">
-      <ScreenHeader title={playlist?.name ?? 'Local Playlist'} />
+    <DetailScaffold title={playlist?.name ?? 'Local Playlist'}>
       <ScrollView contentContainerClassName="pb-12">
         <View className="px-4 pb-4 pt-2">
           <Text className="text-2xl font-extrabold text-foreground">
@@ -75,6 +74,6 @@ export default function LocalPlaylistScreen() {
         )}
       </ScrollView>
       <TrackActionSheet track={sheetTrack} onClose={() => setSheetTrack(null)} />
-    </SafeArea>
+    </DetailScaffold>
   );
 }

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Download, Play, Settings2, Sparkles } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { MediaCard } from '@/components/media/media-card';
 import { TrackActionSheet } from '@/components/media/track-action-sheet';
@@ -28,10 +28,12 @@ function getGreeting(): string {
   return 'Late Night Moments';
 }
 export default function HomeScreen() {
+  const filterCacheRef = useRef(new Map<string, HomeSection[]>());
+  const lastRefreshTickRef = useRef(0);
   const [sections, setSections] = useState<HomeSection[]>([]);
   const [filters, setFilters] = useState<string[]>([]);
   const [selectedFilter, setSelectedFilter] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -43,33 +45,68 @@ export default function HomeScreen() {
   const fgColor = useThemeColor('--color-foreground', '#FAF6EE');
   const primaryColor = useThemeColor('--color-primary', '#F59E0B');
   const primaryFg = useThemeColor('--color-primary-foreground', '#0B0B0F');
+  const cacheKey = selectedFilter ?? '__base__';
+  const requestKey = `${cacheKey}:${refreshTick}`;
+  const loading = loadedKey !== requestKey;
   const reloadFeed = useCallback(() => {
+    filterCacheRef.current.clear();
     setRefreshing(true);
     setError(null);
     setRefreshTick((n) => n + 1);
   }, []);
+  const selectFilter = useCallback(
+    (nextFilter: string | null) => {
+      if (nextFilter === selectedFilter) return;
+      const nextCacheKey = nextFilter ?? '__base__';
+      const nextRequestKey = `${nextCacheKey}:${refreshTick}`;
+      setSelectedFilter(nextFilter);
+      setError(null);
+      const cached = filterCacheRef.current.get(nextCacheKey);
+      if (cached) {
+        setSections(cached);
+        setLoadedKey(nextRequestKey);
+        return;
+      }
+      setSections([]);
+    },
+    [selectedFilter, refreshTick]
+  );
   useEffect(() => {
+    const forceRefresh = refreshTick !== lastRefreshTickRef.current;
+    lastRefreshTickRef.current = refreshTick;
+    if (!forceRefresh && filterCacheRef.current.has(cacheKey)) {
+      return;
+    }
     let active = true;
-    void fetchHomeFeed()
+    void fetchHomeFeed(selectedFilter, forceRefresh)
       .then((feed) => {
         if (!active) return;
+        const resolvedFilter =
+          selectedFilter && feed.filters.includes(selectedFilter) ? selectedFilter : null;
+        const resolvedKey = resolvedFilter ?? '__base__';
+        filterCacheRef.current.set(resolvedKey, feed.sections);
         setSections(feed.sections);
         setFilters(feed.filters);
         setError(null);
+        if (selectedFilter && !resolvedFilter) {
+          setSelectedFilter(null);
+        }
+        setLoadedKey(`${resolvedKey}:${refreshTick}`);
       })
       .catch((err) => {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'Unable to reach YouTube Music.');
+        setLoadedKey(requestKey);
       })
       .finally(() => {
-        if (!active) return;
-        setLoading(false);
-        setRefreshing(false);
+        if (active) {
+          setRefreshing(false);
+        }
       });
     return () => {
       active = false;
     };
-  }, [refreshTick]);
+  }, [cacheKey, requestKey, selectedFilter, refreshTick]);
   return (
     <SafeArea edges={['top']} className="flex-1 bg-background">
       <ScrollView
@@ -79,7 +116,6 @@ export default function HomeScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={reloadFeed}
-            tintColorClassName="accent-primary"
             colorsClassName="accent-primary"
           />
         }
@@ -103,22 +139,19 @@ export default function HomeScreen() {
               label="For You"
               selected={selectedFilter === null}
               icon={<Sparkles size={13} color={selectedFilter === null ? primaryFg : primaryColor} />}
-              onPress={() => setSelectedFilter(null)}
+              onPress={() => selectFilter(null)}
             />
-            {filters.slice(0, 6).map((f) => (
+            {filters.slice(0, 8).map((f) => (
               <PillChip
                 key={f}
                 label={f}
                 selected={selectedFilter === f}
-                onPress={() => {
-                  setSelectedFilter(f);
-                  router.push({ pathname: '/(tabs)/search', params: { q: `${f} music` } });
-                }}
+                onPress={() => selectFilter(f)}
               />
             ))}
           </ScrollView>
         ) : null}
-        {recentHistory.length > 0 ? (
+        {selectedFilter === null && recentHistory.length > 0 ? (
           <View className="px-4 pt-2">
             <View className="mb-2.5 flex-row items-center justify-between">
               <Text className="text-base font-bold tracking-tight text-foreground">

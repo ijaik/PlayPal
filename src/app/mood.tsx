@@ -2,7 +2,8 @@ import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
 import { MediaCard } from '@/components/media/media-card';
-import { ErrorRetryCard, SafeArea, ScreenHeader, SectionHeader } from '@/components/ui/primitives';
+import { DetailScaffold } from '@/components/ui/detail-scaffold';
+import { ErrorRetryCard, SectionHeader } from '@/components/ui/primitives';
 import { openMediaCard } from '@/lib/navigation';
 import { fetchMoodPlaylistOrBrowse } from '@/services/ytmusic/api';
 import type { HomeSection } from '@/types/music';
@@ -45,8 +46,7 @@ export default function MoodScreen() {
     };
   }, [browseId, params, title, currentKey]);
   return (
-    <SafeArea edges={['top']} className="flex-1 bg-background">
-      <ScreenHeader title={headerTitle} />
+    <DetailScaffold title={headerTitle}>
       {loading ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" colorClassName="accent-primary" />
@@ -74,6 +74,6 @@ export default function MoodScreen() {
           ))}
         </ScrollView>
       )}
-    </SafeArea>
+    </DetailScaffold>
   );
 }

@@ -42,11 +42,10 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
               onPress={onPress}
               className="flex-1 items-center justify-center py-1 active:opacity-75"
             >
-              <View
-                className={`mb-1 rounded-full px-4 py-1.5 ${
-                  isFocused ? 'bg-moment-soft' : 'bg-transparent'
-                }`}
-              >
+              <View className="mb-1 h-8 min-w-14 items-center justify-center overflow-hidden rounded-2xl px-4">
+                {isFocused ? (
+                  <View className="absolute inset-0 rounded-2xl bg-moment-soft" />
+                ) : null}
                 <IconComponent
                   size={20}
                   color={isFocused ? primaryColor : mutedColor}
@@ -54,7 +53,8 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
                 />
               </View>
               <Text
-                className={`text-[11px] font-semibold ${
+                numberOfLines={1}
+                className={`w-full text-center text-[11px] font-semibold ${
                   isFocused ? 'text-primary' : 'text-muted'
                 }`}
               >

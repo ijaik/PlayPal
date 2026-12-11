@@ -9,7 +9,7 @@ import {
   Heart,
   ListMusic,
   Mic2,
-  Moon,
+  MoreVertical,
   Pause,
   Play,
   Radio,
@@ -18,7 +18,6 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
-  Trash2,
   X,
 } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -31,6 +30,8 @@ import {
   Text,
   View,
 } from 'react-native';
+import { TrackActionSheet } from '@/components/media/track-action-sheet';
+import { QueueList } from '@/components/player/queue-list';
 import { SeekBar } from '@/components/player/seek-bar';
 import { PlayPalLogo } from '@/components/ui/playpal-logo';
 import { ExpoImage, GradientView, SafeArea } from '@/components/ui/primitives';
@@ -49,6 +50,7 @@ const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5];
 export default function PlayerScreen() {
   const [mode, setMode] = useState<PlayerViewMode>('artwork');
   const [sleepModal, setSleepModal] = useState(false);
+  const [actionSheetOpen, setActionSheetOpen] = useState(false);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const queue = usePlayerStore((s) => s.queue);
   const queueIndex = usePlayerStore((s) => s.queueIndex);
@@ -71,6 +73,7 @@ export default function PlayerScreen() {
   const seekTo = usePlayerStore((s) => s.seekTo);
   const jumpToQueueIndex = usePlayerStore((s) => s.jumpToQueueIndex);
   const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
+  const reorderQueue = usePlayerStore((s) => s.reorderQueue);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
   const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode);
   const setPlaybackRate = usePlayerStore((s) => s.setPlaybackRate);
@@ -190,11 +193,18 @@ export default function PlayerScreen() {
               })}
             </View>
             <Pressable
-              onPress={() => setSleepModal(true)}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setActionSheetOpen(true);
+              }}
               hitSlop={10}
-              className="h-10 w-10 items-center justify-center rounded-full bg-surface/70 active:opacity-80"
+              accessibilityLabel="More song options"
+              className="relative h-11 w-11 items-center justify-center rounded-full bg-surface/70 active:opacity-80"
             >
-              <Moon size={18} color={sleepTimerEndsAt ? primaryColor : fgColor} />
+              <MoreVertical size={19} color={fgColor} />
+              {sleepTimerEndsAt ? (
+                <View className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-primary" />
+              ) : null}
             </Pressable>
           </View>
           {mode === 'artwork' ? (
@@ -284,48 +294,12 @@ export default function PlayerScreen() {
                   <Text className="text-xs font-bold text-primary">Refresh Radio</Text>
                 </Pressable>
               </View>
-              <FlatList
-                data={queue}
-                keyExtractor={(t, i) => `${t.videoId}-${i}`}
-                renderItem={({ item, index }) => {
-                  const isCurrent = index === queueIndex;
-                  return (
-                    <Pressable
-                      onPress={() => void jumpToQueueIndex(index)}
-                      className={`flex-row items-center gap-3 rounded-xl px-2.5 py-2 ${
-                        isCurrent ? 'bg-moment-soft/80' : 'active:bg-surface-elevated'
-                      }`}
-                    >
-                      <ExpoImage
-                        source={{ uri: item.artworkThumbUrl || item.artworkUrl }}
-                        className="h-10 w-10 rounded-lg bg-surface-elevated"
-                        contentFit="cover"
-                      />
-                      <View className="flex-1">
-                        <Text
-                          numberOfLines={1}
-                          className={`text-sm font-semibold ${
-                            isCurrent ? 'text-primary' : 'text-foreground'
-                          }`}
-                        >
-                          {item.title}
-                        </Text>
-                        <Text numberOfLines={1} className="text-xs text-muted">
-                          {item.artistNames}
-                        </Text>
-                      </View>
-                      {!isCurrent ? (
-                        <Pressable
-                          hitSlop={8}
-                          onPress={() => removeFromQueue(index)}
-                          className="p-1.5"
-                        >
-                          <Trash2 size={15} color={mutedColor} />
-                        </Pressable>
-                      ) : null}
-                    </Pressable>
-                  );
-                }}
+              <QueueList
+                queue={queue}
+                queueIndex={queueIndex}
+                onSelect={(idx) => void jumpToQueueIndex(idx)}
+                onRemove={removeFromQueue}
+                onReorder={reorderQueue}
               />
             </View>
           )}
@@ -349,20 +323,37 @@ export default function PlayerScreen() {
                 <Text numberOfLines={1} className="text-xl font-extrabold text-foreground">
                   {currentTrack.title}
                 </Text>
-                <Pressable
-                  disabled={!currentTrack.artists[0]?.id}
-                  onPress={() => {
-                    const artistId = currentTrack.artists[0]?.id;
-                    if (artistId) {
-                      router.back();
-                      router.push({ pathname: '/artist/[id]', params: { id: artistId } });
-                    }
-                  }}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  className="mt-1"
+                  contentContainerClassName="items-center"
                 >
-                  <Text numberOfLines={1} className="mt-0.5 text-sm font-medium text-muted">
-                    {currentTrack.artistNames}
-                  </Text>
-                </Pressable>
+                  {currentTrack.artists.map((artist, idx) => (
+                    <View key={`${artist.id ?? artist.name}-${idx}`} className="flex-row items-center">
+                      {idx > 0 ? <Text className="text-sm font-medium text-muted">, </Text> : null}
+                      <Pressable
+                        disabled={!artist.id}
+                        hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                        onPress={() => {
+                          if (!artist.id) return;
+                          void Haptics.selectionAsync();
+                          router.back();
+                          router.push({ pathname: '/artist/[id]', params: { id: artist.id } });
+                        }}
+                        className={artist.id ? 'active:opacity-70' : undefined}
+                      >
+                        <Text
+                          className={`text-sm font-medium ${
+                            artist.id ? 'text-muted underline' : 'text-muted'
+                          }`}
+                        >
+                          {artist.name}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ))}
+                </ScrollView>
               </View>
               <View className="flex-row items-center gap-1.5">
                 <Pressable
@@ -487,6 +478,13 @@ export default function PlayerScreen() {
           </View>
         </SafeArea>
       </GradientView>
+      <TrackActionSheet
+        track={actionSheetOpen ? currentTrack : null}
+        onClose={() => setActionSheetOpen(false)}
+        onOpenSleepTimer={() => setSleepModal(true)}
+        sleepTimerActive={Boolean(sleepTimerEndsAt)}
+        onBeforeNavigate={() => router.back()}
+      />
       <Modal
         visible={sleepModal}
         transparent

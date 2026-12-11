@@ -1,16 +1,15 @@
 import '@/lib/polyfills';
-import { Innertube } from 'youtubei.js/react-native';
+import { Innertube, Parser } from 'youtubei.js/react-native';
 import { PlayPalInnertubeCache } from './cache';
-import { configureYouTubeEvaluator } from './evaluator';
 let innertubePromise: Promise<Innertube> | null = null;
 const playerCache = new PlayPalInnertubeCache();
 export async function getInnertube(): Promise<Innertube> {
   if (!innertubePromise) {
-    configureYouTubeEvaluator();
+    Parser.setParserErrorHandler(() => {});
     innertubePromise = Innertube.create({
       cache: playerCache,
-      generate_session_locally: true,
-      retrieve_player: true,
+      generate_session_locally: false,
+      retrieve_player: false,
     }).catch((err) => {
       innertubePromise = null;
       throw err;

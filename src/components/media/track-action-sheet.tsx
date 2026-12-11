@@ -6,8 +6,10 @@ import {
   Heart,
   ListEnd,
   ListPlus,
+  Moon,
   Plus,
   Radio,
+  Share2,
   Trash2,
   UserRound,
   X,
@@ -15,6 +17,7 @@ import {
 import { type ReactNode, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { ExpoImage } from '@/components/ui/primitives';
+import { shareTrack } from '@/lib/navigation';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import { usePlayerStore } from '@/stores/usePlayerStore';
@@ -22,8 +25,17 @@ import type { Track } from '@/types/music';
 type TrackActionSheetProps = {
   track: Track | null;
   onClose: () => void;
+  onOpenSleepTimer?: () => void;
+  sleepTimerActive?: boolean;
+  onBeforeNavigate?: () => void;
 };
-export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
+export function TrackActionSheet({
+  track,
+  onClose,
+  onOpenSleepTimer,
+  sleepTimerActive = false,
+  onBeforeNavigate,
+}: TrackActionSheetProps) {
   const [playlistMode, setPlaylistMode] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const isLiked = useLibraryStore((s) => (track ? s.likedIds.has(track.videoId) : false));
@@ -45,6 +57,9 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
   const mutedColor = useThemeColor('--color-muted', '#9396A6');
   const dangerColor = useThemeColor('--color-danger', '#EF4444');
   if (!track) return null;
+  const linkedArtists = track.artists.filter(
+    (a): a is { id: string; name: string } => Boolean(a.id)
+  );
   const closeAll = () => {
     setPlaylistMode(false);
     setNewPlaylistName('');
@@ -186,6 +201,25 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
                 label="Add to Playlist"
                 onPress={() => setPlaylistMode(true)}
               />
+              <SheetAction
+                icon={<Share2 size={20} color={fgColor} />}
+                label="Share Song"
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  closeAll();
+                  void shareTrack(track).catch(() => {});
+                }}
+              />
+              {onOpenSleepTimer ? (
+                <SheetAction
+                  icon={<Moon size={20} color={sleepTimerActive ? primaryColor : fgColor} />}
+                  label={sleepTimerActive ? 'Sleep Timer (Active)' : 'Sleep Timer'}
+                  onPress={() => {
+                    closeAll();
+                    onOpenSleepTimer();
+                  }}
+                />
+              ) : null}
               {downloaded ? (
                 <SheetAction
                   icon={<Trash2 size={20} color={dangerColor} />}
@@ -214,17 +248,18 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
                   }}
                 />
               )}
-              {track.artists[0]?.id ? (
+              {linkedArtists.map((artist) => (
                 <SheetAction
+                  key={artist.id}
                   icon={<UserRound size={20} color={mutedColor} />}
-                  label={`Go to Artist (${track.artists[0].name})`}
+                  label={`Go to Artist (${artist.name})`}
                   onPress={() => {
-                    const id = track.artists[0].id;
                     closeAll();
-                    if (id) router.push({ pathname: '/artist/[id]', params: { id } });
+                    onBeforeNavigate?.();
+                    router.push({ pathname: '/artist/[id]', params: { id: artist.id } });
                   }}
                 />
-              ) : null}
+              ))}
               {track.album?.id ? (
                 <SheetAction
                   icon={<Disc3 size={20} color={mutedColor} />}
@@ -232,7 +267,10 @@ export function TrackActionSheet({ track, onClose }: TrackActionSheetProps) {
                   onPress={() => {
                     const id = track.album?.id;
                     closeAll();
-                    if (id) router.push({ pathname: '/album/[id]', params: { id } });
+                    if (id) {
+                      onBeforeNavigate?.();
+                      router.push({ pathname: '/album/[id]', params: { id } });
+                    }
                   }}
                 />
               ) : null}

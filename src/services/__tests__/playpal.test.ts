@@ -6,6 +6,7 @@ import {
   parseLrc,
 } from '@/services/lyrics/lrcParser';
 import {
+  buildYouTubeMusicUrl,
   enhanceArtworkUrl,
   formatDuration,
   mapAlbumDetails,
@@ -16,8 +17,15 @@ import {
   parseDurationText,
 } from '@/services/ytmusic/mappers';
 import {
+  applyQueueReorder,
+  buildUpcomingItems,
+  classifyAudioInterruption,
+  isPreResolvedStreamFresh,
+} from '@/services/audio/queueUtils';
+import {
   computeChunkByteRange,
   extractUrlExpiryMs,
+  hasValidMediaHeader,
   parseContentRangeTotal,
   pickAudioFormat,
   pickCandidateFormats,
@@ -79,6 +87,53 @@ describe('Stream Resolver Helpers', () => {
     expect(chunkedCandidates.map((c) => c.url)).toEqual(['m4a', 'opus', 'itag18']);
     const directCandidates = pickCandidateFormats(adaptive, progressive, 'high', true);
     expect(directCandidates.map((c) => c.url)).toEqual(['itag18', 'm4a', 'opus']);
+    const audioOnlyCandidates = pickCandidateFormats(
+      adaptive,
+      progressive,
+      'high',
+      true,
+      new Set(['video/mp4'])
+    );
+    expect(audioOnlyCandidates.map((c) => c.url)).toEqual(['m4a', 'opus']);
+    const trackPriorityCandidates = pickCandidateFormats(
+      [
+        {
+          has_audio: true,
+          has_video: false,
+          mime_type: 'audio/mp4',
+          bitrate: 256_000,
+          url: 'dubbed',
+          isOriginalTrack: false,
+        },
+        {
+          has_audio: true,
+          has_video: false,
+          mime_type: 'audio/webm',
+          bitrate: 128_000,
+          url: 'origOpus',
+          isOriginalTrack: true,
+        },
+        {
+          has_audio: true,
+          has_video: false,
+          mime_type: 'audio/mp4',
+          bitrate: 128_000,
+          url: 'origM4a',
+          isOriginalTrack: true,
+        },
+      ],
+      [],
+      'high',
+      false
+    );
+    expect(trackPriorityCandidates.map((c) => c.url)).toEqual(['origM4a', 'origOpus', 'dubbed']);
+    expect(
+      hasValidMediaHeader(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), 'audio/mp4')
+    ).toBe(true);
+    expect(hasValidMediaHeader(new Uint8Array([60, 104, 116, 109, 108, 62, 0, 0]), 'video/mp4')).toBe(
+      false
+    );
+    expect(hasValidMediaHeader(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]), 'audio/webm')).toBe(true);
     expect(parseContentRangeTotal('bytes 0-524287/4343026')).toBe(4_343_026);
     expect(parseContentRangeTotal(null)).toBe(0);
     expect(computeChunkByteRange(0, 524_288, 4_343_026)).toEqual({ start: 0, end: 524_287 });
@@ -161,5 +216,85 @@ describe('YouTube Music Mappers & Branding Helpers', () => {
   });
   test('returns default golden accent when dynamic glow is disabled', () => {
     expect(getMomentAccentForSeed('any-id', false).glow).toBe('#F59E0B');
+  });
+});
+describe('PlayPal Multi-Artist, Share & Queue Helpers', () => {
+  test('extracts multiple distinct artist IDs from channel_id and endpoint browseId', () => {
+    const track = mapToTrack({
+      id: 'I94fhjQ-U30',
+      title: 'Test Duet',
+      artists: [
+        { name: 'Pritam', channel_id: 'UC_PRITAM' },
+        { name: 'Arijit Singh', endpoint: { payload: { browseId: 'UC_ARIJIT' } } },
+        { name: 'Pritam', channel_id: 'UC_PRITAM' },
+      ],
+    });
+    expect(track?.artists).toEqual([
+      { id: 'UC_PRITAM', name: 'Pritam' },
+      { id: 'UC_ARIJIT', name: 'Arijit Singh' },
+    ]);
+    expect(track?.artistNames).toBe('Pritam, Arijit Singh');
+  });
+  test('formats shareable YouTube Music URL for a track ID', () => {
+    expect(buildYouTubeMusicUrl('I94fhjQ-U30')).toBe('https://music.youtube.com/watch?v=I94fhjQ-U30');
+  });
+  test('reorders queue items while keeping queueIndex aligned with active track', () => {
+    const tracks = ['a', 'b', 'c', 'd'].map((id) => ({
+      videoId: id,
+      title: id,
+      artists: [{ name: 'A' }],
+      artistNames: 'A',
+      durationSec: 180,
+      durationText: '3:00',
+      artworkUrl: '',
+      artworkThumbUrl: '',
+    }));
+    const down = applyQueueReorder(tracks, 1, 0, 2);
+    expect(down.queue.map((t) => t.videoId)).toEqual(['b', 'c', 'a', 'd']);
+    expect(down.queueIndex).toBe(0);
+    const up = applyQueueReorder(tracks, 1, 3, 0);
+    expect(up.queue.map((t) => t.videoId)).toEqual(['d', 'a', 'b', 'c']);
+    expect(up.queueIndex).toBe(2);
+    const movedCurrent = applyQueueReorder(tracks, 1, 1, 3);
+    expect(movedCurrent.queue.map((t) => t.videoId)).toEqual(['a', 'c', 'd', 'b']);
+    expect(movedCurrent.queueIndex).toBe(3);
+    const noop = applyQueueReorder(tracks, 1, 1, 9);
+    expect(noop.queueIndex).toBe(1);
+    expect(noop.queue).toEqual(tracks);
+  });
+  test('builds bounded upcoming slice with repeat-all wrap without repeating current item', () => {
+    const tracks = ['t0', 't1', 't2'].map((id) => ({
+      videoId: id,
+      title: id,
+      artists: [{ name: 'A' }],
+      artistNames: 'A',
+      durationSec: 180,
+      durationText: '3:00',
+      artworkUrl: '',
+      artworkThumbUrl: '',
+    }));
+    expect(buildUpcomingItems(tracks, 1, 'off', 2).map((x) => x.queueIndex)).toEqual([2]);
+    expect(buildUpcomingItems(tracks, 1, 'all', 2).map((x) => x.queueIndex)).toEqual([2, 0]);
+    expect(buildUpcomingItems(tracks, 1, 'one', 2).map((x) => x.queueIndex)).toEqual([2]);
+  });
+  test('classifies call vs external media interruptions without masking active calls', () => {
+    expect(classifyAudioInterruption(true, true)).toBe('call');
+    expect(classifyAudioInterruption(true, false)).toBe('call');
+    expect(classifyAudioInterruption(false, true)).toBe('media');
+    expect(classifyAudioInterruption(false, false)).toBe('none');
+  });
+  test('validates pre-resolved stream freshness with safety buffer and offline bypass', () => {
+    const base = {
+      videoId: 'v1',
+      url: 'https://example.com/a',
+      mimeType: 'audio/mp4',
+      bitrate: 128000,
+      isOffline: false,
+      clientUsed: 'NEWPIPE',
+    };
+    expect(isPreResolvedStreamFresh(undefined, 1_000_000, 300_000)).toBe(false);
+    expect(isPreResolvedStreamFresh({ ...base, expiresAt: 1_400_000 }, 1_000_000, 300_000)).toBe(true);
+    expect(isPreResolvedStreamFresh({ ...base, expiresAt: 1_200_000 }, 1_000_000, 300_000)).toBe(false);
+    expect(isPreResolvedStreamFresh({ ...base, isOffline: true, expiresAt: 0 }, 1_000_000, 300_000)).toBe(true);
   });
 });

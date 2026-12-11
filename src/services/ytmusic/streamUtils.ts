@@ -10,6 +10,7 @@ export type AudioCandidateFormat = {
   url?: string;
   signature_cipher?: string;
   cipher?: string;
+  isOriginalTrack?: boolean;
 };
 export function extractUrlExpiryMs(url: string): number {
   try {
@@ -81,32 +82,65 @@ export function pickAudioFormat<T extends AudioCandidateFormat>(
   const pool = mp4Audio.length > 0 ? mp4Audio : audioOnly;
   return orderByQuality(pool, quality)[0] ?? null;
 }
+export function hasValidMediaHeader(bytes: Uint8Array, mimeType: string): boolean {
+  if (mimeType.includes('webm') || mimeType.includes('opus')) {
+    return (
+      bytes.byteLength >= 4 &&
+      bytes[0] === 0x1a &&
+      bytes[1] === 0x45 &&
+      bytes[2] === 0xdf &&
+      bytes[3] === 0xa3
+    );
+  }
+  if (bytes.byteLength < 8) return false;
+  const box = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+  return box === 'ftyp' || box === 'styp';
+}
+export function isAllowedMime(mime: string, excludeMimePrefixes?: Set<string>): boolean {
+  if (!excludeMimePrefixes || excludeMimePrefixes.size === 0) return true;
+  const prefix = mime.split(';')[0]?.trim();
+  return !prefix || !excludeMimePrefixes.has(prefix);
+}
 export function pickCandidateFormats<T extends AudioCandidateFormat>(
   adaptiveFormats: T[],
   progressiveFormats: T[],
   quality: StreamQualityPreference,
-  preferProgressive = false
+  preferProgressive = false,
+  excludeMimePrefixes?: Set<string>
 ): T[] {
   const playableAdaptive = adaptiveFormats.filter(
-    (f) => f.has_audio && !f.has_video && Boolean(f.url || f.signature_cipher || f.cipher)
+    (f) =>
+      f.has_audio &&
+      !f.has_video &&
+      Boolean(f.url || f.signature_cipher || f.cipher) &&
+      isAllowedMime(f.mime_type, excludeMimePrefixes)
   );
-  const mp4Audio = orderByQuality(
-    playableAdaptive.filter((f) => f.mime_type.includes('audio/mp4')),
-    quality
-  );
-  const otherAudio = orderByQuality(
-    playableAdaptive.filter((f) => !f.mime_type.includes('audio/mp4')),
-    quality
-  );
+  const splitAdaptiveByCodec = (formats: T[]) => [
+    ...orderByQuality(
+      formats.filter((f) => f.mime_type.includes('audio/mp4')),
+      quality
+    ),
+    ...orderByQuality(
+      formats.filter((f) => !f.mime_type.includes('audio/mp4')),
+      quality
+    ),
+  ];
+  const adaptiveOrdered = [
+    ...splitAdaptiveByCodec(playableAdaptive.filter((f) => f.isOriginalTrack !== false)),
+    ...splitAdaptiveByCodec(playableAdaptive.filter((f) => f.isOriginalTrack === false)),
+  ];
   const playableProgressive = orderByQuality(
     progressiveFormats.filter(
-      (f) => f.has_audio && Boolean(f.url || f.signature_cipher || f.cipher)
+      (f) =>
+        f.has_audio &&
+        Boolean(f.url || f.signature_cipher || f.cipher) &&
+        isAllowedMime(f.mime_type, excludeMimePrefixes)
     ),
     quality
   );
   const combined = preferProgressive
-    ? [...playableProgressive, ...mp4Audio, ...otherAudio]
-    : [...mp4Audio, ...otherAudio, ...playableProgressive];
+    ? [...playableProgressive, ...adaptiveOrdered]
+    : [...adaptiveOrdered, ...playableProgressive];
   const seen = new Set<T>();
   return combined.filter((item) => {
     if (seen.has(item)) return false;

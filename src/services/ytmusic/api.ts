@@ -27,15 +27,26 @@ const SEARCH_TYPE_MAP: Record<SearchFilter, 'all' | 'song' | 'video' | 'album' |
   artists: 'artist',
   playlists: 'playlist',
 };
-export async function fetchHomeFeed(): Promise<{
+type YTMusicHomeFeed = Awaited<
+  ReturnType<Awaited<ReturnType<typeof getInnertube>>['music']['getHomeFeed']>
+>;
+let cachedBaseHomeFeed: YTMusicHomeFeed | null = null;
+export async function fetchHomeFeed(
+  filter?: string | null,
+  forceRefresh = false
+): Promise<{
   sections: HomeSection[];
   filters: string[];
 }> {
   const yt = await getInnertube();
-  const feed = await yt.music.getHomeFeed();
+  const baseFeed =
+    !cachedBaseHomeFeed || forceRefresh ? await yt.music.getHomeFeed() : cachedBaseHomeFeed;
+  cachedBaseHomeFeed = baseFeed;
+  const activeFeed =
+    filter && baseFeed.filters.includes(filter) ? await baseFeed.applyFilter(filter) : baseFeed;
   return {
-    sections: mapHomeSections(feed.sections as unknown[]),
-    filters: feed.filters ?? [],
+    sections: mapHomeSections(activeFeed.sections as unknown[]),
+    filters: baseFeed.filters ?? [],
   };
 }
 export async function fetchExplore(): Promise<ExploreData> {

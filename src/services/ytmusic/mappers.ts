@@ -21,6 +21,7 @@ interface TextLike {
 interface ArtistLike {
   name?: string;
   channel_id?: string;
+  endpoint?: EndpointLike;
 }
 interface AlbumLike {
   id?: string;
@@ -71,6 +72,9 @@ export function enhanceArtworkUrl(url: string | undefined, size = 544): string {
   }
   return normalized;
 }
+export function buildYouTubeMusicUrl(videoId: string): string {
+  return `https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+}
 export function pickBestThumbnail(
   thumbs: ThumbnailLike[] | { contents?: ThumbnailLike[] } | null | undefined,
   targetSize = 544
@@ -105,9 +109,17 @@ export function parseDurationText(text?: string): number {
 }
 function extractArtists(item: ListItemLike): ArtistRef[] {
   const raw = item.artists ?? item.authors ?? (typeof item.author === 'object' ? [item.author] : []);
-  const mapped = raw
-    .filter((a): a is ArtistLike & { name: string } => Boolean(a?.name))
-    .map((a) => ({ id: a.channel_id, name: a.name }));
+  const seen = new Set<string>();
+  const mapped: ArtistRef[] = [];
+  for (const a of raw) {
+    const name = a?.name?.trim();
+    if (!name) continue;
+    const id = a?.channel_id ?? a?.endpoint?.payload?.browseId;
+    const key = id ?? name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    mapped.push({ id, name });
+  }
   if (mapped.length > 0) {
     return mapped;
   }

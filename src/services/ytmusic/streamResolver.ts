@@ -1,45 +1,40 @@
-import { Constants, type Types } from 'youtubei.js/react-native';
 import { getLocalDownloadUri } from '@/services/storage/database';
 import type { ResolvedStream, StreamQualityPreference } from '@/types/music';
-import { getInnertube } from './client';
+import {
+  extractAudioStreams,
+  type NativeExtractedStream,
+} from '../../../modules/newpipe-extractor/src/NewPipeExtractorModule';
 import {
   extractUrlExpiryMs,
+  isAllowedMime,
   parseContentRangeTotal,
   pickAudioFormat,
   pickCandidateFormats,
+  type AudioCandidateFormat,
 } from './streamUtils';
 export { extractUrlExpiryMs, pickAudioFormat };
 export type StreamResolveOptions = {
   forceRefresh?: boolean;
   skipOffline?: boolean;
   excludeClients?: string[];
+  excludeMimePrefixes?: string[];
   allowChunked?: boolean;
 };
-const DIRECT_CLIENT_PRIORITY: Types.InnerTubeClient[] = [
-  'YTMUSIC',
-  'ANDROID',
-  'MWEB',
-  'WEB',
-  'IOS',
-  'ANDROID_VR',
-  'TV',
-];
-const CHUNKED_CLIENT_PRIORITY: Types.InnerTubeClient[] = [
-  'IOS',
-  'YTMUSIC',
-  'MWEB',
-  'ANDROID',
-  'ANDROID_VR',
-  'TV',
-  'WEB',
-];
-const WEB_CLIENTS = new Set<Types.InnerTubeClient>(['YTMUSIC', 'MWEB', 'WEB']);
+type NativeCandidateFormat = AudioCandidateFormat & {
+  url: string;
+  itag: number;
+  deliveryMethod: 'PROGRESSIVE_HTTP' | 'HLS';
+  clientTag: string;
+};
 const STREAM_CACHE = new Map<string, ResolvedStream>();
 const INFLIGHT_RESOLUTIONS = new Map<string, Promise<ResolvedStream>>();
 const EXPIRY_SAFETY_BUFFER_MS = 5 * 60 * 1000;
 const SABR_CUTOFF_BYTES = 1_048_576;
-function getClientStreamHeaders(client: Types.InnerTubeClient): Record<string, string> | undefined {
-  return WEB_CLIENTS.has(client) ? { ...Constants.STREAM_HEADERS } : undefined;
+const PROBE_CHUNK_BYTES = 65_536;
+const HLS_MIME_TYPE = 'application/x-mpegURL';
+function toClientTag(item: NativeExtractedStream): string {
+  if (item.deliveryMethod === 'HLS') return 'NEWPIPE-HLS';
+  return item.itag > 0 ? `NEWPIPE-${item.itag}` : 'NEWPIPE';
 }
 export function clearCachedStream(videoId: string): void {
   for (const key of STREAM_CACHE.keys()) {
@@ -48,36 +43,36 @@ export function clearCachedStream(videoId: string): void {
     }
   }
 }
+async function fetchWithTimeout(
+  url: string,
+  headers?: Record<string, string>
+): Promise<{ response: Response; controller: AbortController; dispose: () => void }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  const response = await fetch(url, { headers, signal: controller.signal });
+  return {
+    response,
+    controller,
+    dispose: () => clearTimeout(timeout),
+  };
+}
 async function probeByteRange(
   url: string,
   startByte: number,
-  endByte: number | null,
-  headers?: Record<string, string>
+  endByte: number
 ): Promise<{ ok: boolean; status: number; totalBytes: number }> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-  const rangeValue = endByte === null ? `bytes=${startByte}-` : `bytes=${startByte}-${endByte}`;
+  let cleanup = () => {};
   try {
-    let response =
-      endByte === null
-        ? await fetch(url, {
-            method: 'HEAD',
-            headers: { ...headers, Range: rangeValue },
-            signal: controller.signal,
-          })
-        : null;
-    if (!response || response.status === 405 || response.status === 403) {
-      response = await fetch(url, {
-        headers: { ...headers, Range: rangeValue },
-        signal: controller.signal,
-      });
-      if (endByte === null) {
-        controller.abort();
-      } else {
-        try {
-          await response.arrayBuffer();
-        } catch {
-        }
+    const { response, controller, dispose } = await fetchWithTimeout(url, {
+      Range: `bytes=${startByte}-${endByte}`,
+    });
+    cleanup = dispose;
+    if (response.status === 200) {
+      controller.abort();
+    } else {
+      try {
+        await response.arrayBuffer();
+      } catch {
       }
     }
     const totalBytes = parseContentRangeTotal(response.headers.get('content-range'));
@@ -85,26 +80,45 @@ async function probeByteRange(
   } catch {
     return { ok: false, status: 0, totalBytes: 0 };
   } finally {
-    clearTimeout(timeout);
+    cleanup();
+  }
+}
+async function probeHlsPlaylist(url: string): Promise<{ accessible: boolean; status: number }> {
+  let cleanup = () => {};
+  try {
+    const { response, controller, dispose } = await fetchWithTimeout(url);
+    cleanup = dispose;
+    const ok = response.ok;
+    const status = response.status;
+    controller.abort();
+    return { accessible: ok, status };
+  } catch {
+    return { accessible: false, status: 0 };
+  } finally {
+    cleanup();
   }
 }
 async function probeStreamAccessibility(
   url: string,
-  knownLength: number | undefined,
-  allowChunked: boolean,
-  headers?: Record<string, string>
+  knownLength: number | undefined
 ): Promise<{ accessible: boolean; totalBytes: number; status: number }> {
-  const firstEnd = allowChunked ? 63 : null;
-  const first = await probeByteRange(url, 0, firstEnd, headers);
+  const first = await probeByteRange(url, 0, 63);
   if (!first.ok) {
     return { accessible: false, totalBytes: 0, status: first.status };
   }
   const totalBytes = knownLength && knownLength > 0 ? knownLength : first.totalBytes;
   if (totalBytes > SABR_CUTOFF_BYTES + 1024) {
-    const pastEnd = allowChunked ? SABR_CUTOFF_BYTES + 63 : null;
-    const pastThreshold = await probeByteRange(url, SABR_CUTOFF_BYTES, pastEnd, headers);
+    const endByte = Math.min(totalBytes - 1, SABR_CUTOFF_BYTES + PROBE_CHUNK_BYTES - 1);
+    const pastThreshold = await probeByteRange(url, SABR_CUTOFF_BYTES, endByte);
     if (!pastThreshold.ok) {
       return { accessible: false, totalBytes, status: pastThreshold.status };
+    }
+  } else if (totalBytes > 4096) {
+    const midStart = Math.floor(totalBytes / 2);
+    const endByte = Math.min(totalBytes - 1, midStart + PROBE_CHUNK_BYTES - 1);
+    const midProbe = await probeByteRange(url, midStart, endByte);
+    if (!midProbe.ok) {
+      return { accessible: false, totalBytes, status: midProbe.status };
     }
   }
   return { accessible: true, totalBytes, status: first.status };
@@ -128,27 +142,32 @@ export async function resolveAudioStream(
       };
     }
   }
-  const allowChunked = Boolean(options?.allowChunked);
   const excluded = new Set(options?.excludeClients ?? []);
-  const cacheKey = `${videoId}:${quality}:${allowChunked ? 'chunked' : 'direct'}`;
+  const excludedMimes = new Set(options?.excludeMimePrefixes ?? []);
+  if (options?.allowChunked) {
+    excludedMimes.add(HLS_MIME_TYPE);
+  }
+  const cacheKey = `${videoId}:${quality}`;
   if (!options?.forceRefresh) {
     const cached = STREAM_CACHE.get(cacheKey);
+    const cachedMimePrefix = cached?.mimeType.split(';')[0]?.trim();
     if (
       cached &&
       !excluded.has(cached.clientUsed) &&
+      (!cachedMimePrefix || !excludedMimes.has(cachedMimePrefix)) &&
       cached.expiresAt - EXPIRY_SAFETY_BUFFER_MS > Date.now()
     ) {
       return cached;
     }
   }
-  const inflightKey = `${cacheKey}:${[...excluded].sort().join(',')}`;
+  const inflightKey = `${cacheKey}:${[...excluded].sort().join(',')}:${[...excludedMimes].sort().join(',')}`;
   const inflight = INFLIGHT_RESOLUTIONS.get(inflightKey);
   if (inflight) {
     return inflight;
   }
-  const promise = resolveViaInnertube(videoId, quality, allowChunked, excluded)
+  const promise = resolveViaNewPipe(videoId, quality, excluded, excludedMimes)
     .then((resolved) => {
-      if (excluded.size === 0) {
+      if (excluded.size === 0 && excludedMimes.size === 0) {
         STREAM_CACHE.set(cacheKey, resolved);
       }
       return resolved;
@@ -159,84 +178,76 @@ export async function resolveAudioStream(
   INFLIGHT_RESOLUTIONS.set(inflightKey, promise);
   return promise;
 }
-async function resolveViaInnertube(
+async function resolveViaNewPipe(
   videoId: string,
   quality: StreamQualityPreference,
-  allowChunked: boolean,
-  excluded: Set<string>
+  excluded: Set<string>,
+  excludedMimes: Set<string>
 ): Promise<ResolvedStream> {
-  const yt = await getInnertube();
-  const errors: string[] = [];
-  const clients = (allowChunked ? CHUNKED_CLIENT_PRIORITY : DIRECT_CLIENT_PRIORITY).filter(
-    (c) => !excluded.has(c)
+  const rawStreams = await extractAudioStreams(videoId);
+  const allCandidates: NativeCandidateFormat[] = rawStreams
+    .map((item) => ({
+      has_audio: true,
+      has_video: !item.isAudioOnly,
+      mime_type: item.mimeType || (item.isAudioOnly ? 'audio/mp4' : 'video/mp4'),
+      bitrate: item.bitrate || 128_000,
+      content_length: item.contentLength ?? undefined,
+      itag: item.itag,
+      url: item.url,
+      isOriginalTrack: item.isOriginalTrack,
+      deliveryMethod: item.deliveryMethod,
+      clientTag: toClientTag(item),
+    }))
+    .filter((candidate) => !excluded.has(candidate.clientTag));
+  const adaptiveAudio = allCandidates.filter(
+    (c) => c.deliveryMethod === 'PROGRESSIVE_HTTP' && !c.has_video
   );
-  for (const client of clients) {
-    try {
-      const info = await yt.getBasicInfo(videoId, { client });
-      const playability = info.playability_status?.status;
-      if (playability && playability !== 'OK') {
-        errors.push(`${client}: ${playability}`);
+  const progressiveVideo = allCandidates.filter(
+    (c) => c.deliveryMethod === 'PROGRESSIVE_HTTP' && c.has_video
+  );
+  const hlsStreams = allCandidates.filter(
+    (c) => c.deliveryMethod === 'HLS' && isAllowedMime(c.mime_type, excludedMimes)
+  );
+  const candidates = [
+    ...pickCandidateFormats(adaptiveAudio, progressiveVideo, quality, false, excludedMimes),
+    ...hlsStreams,
+  ];
+  if (candidates.length === 0) {
+    throw new Error(`Unable to resolve audio stream for ${videoId} (no playable NewPipe formats)`);
+  }
+  const errors: string[] = [];
+  for (const candidate of candidates) {
+    if (candidate.deliveryMethod === 'HLS') {
+      const probe = await probeHlsPlaylist(candidate.url);
+      if (!probe.accessible) {
+        errors.push(`${candidate.clientTag}: HTTP ${probe.status}`);
         continue;
       }
-      const adaptiveFormats = info.streaming_data?.adaptive_formats ?? [];
-      const progressiveFormats = info.streaming_data?.formats ?? [];
-      const candidates = pickCandidateFormats(
-        adaptiveFormats,
-        progressiveFormats,
-        quality,
-        !allowChunked
-      );
-      if (candidates.length === 0) {
-        errors.push(`${client}: no playable audio format`);
-        continue;
-      }
-      const headers = getClientStreamHeaders(client);
-      const blockedAdaptiveMimePrefixes = new Set<string>();
-      for (const candidate of candidates) {
-        const mimePrefix = candidate.mime_type.split(';')[0]?.trim() || 'audio';
-        const isAdaptive = !candidate.has_video;
-        if (isAdaptive && blockedAdaptiveMimePrefixes.has(mimePrefix)) {
-          continue;
-        }
-        try {
-          const url = await candidate.decipher(yt.session.player);
-          if (!url) {
-            errors.push(`${client} itag ${candidate.itag ?? '?'}: empty deciphered url`);
-            continue;
-          }
-          const probe = await probeStreamAccessibility(
-            url,
-            candidate.content_length,
-            allowChunked,
-            headers
-          );
-          if (!probe.accessible) {
-            errors.push(`${client} itag ${candidate.itag ?? '?'}: HTTP ${probe.status}`);
-            if (isAdaptive && probe.status === 403) {
-              blockedAdaptiveMimePrefixes.add(mimePrefix);
-            }
-            continue;
-          }
-          return {
-            videoId,
-            url,
-            mimeType: candidate.mime_type || 'audio/mp4',
-            bitrate: candidate.bitrate || 128_000,
-            clientUsed: client,
-            expiresAt: extractUrlExpiryMs(url),
-            isOffline: false,
-            contentLength: probe.totalBytes > 0 ? probe.totalBytes : candidate.content_length,
-            headers,
-          };
-        } catch (candidateErr) {
-          const msg = candidateErr instanceof Error ? candidateErr.message : String(candidateErr);
-          errors.push(`${client} itag ${candidate.itag ?? '?'}: ${msg}`);
-        }
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      errors.push(`${client}: ${message}`);
+      return {
+        videoId,
+        url: candidate.url,
+        mimeType: candidate.mime_type,
+        bitrate: candidate.bitrate,
+        clientUsed: candidate.clientTag,
+        expiresAt: extractUrlExpiryMs(candidate.url),
+        isOffline: false,
+      };
     }
+    const probe = await probeStreamAccessibility(candidate.url, candidate.content_length);
+    if (!probe.accessible) {
+      errors.push(`${candidate.clientTag}: HTTP ${probe.status}`);
+      continue;
+    }
+    return {
+      videoId,
+      url: candidate.url,
+      mimeType: candidate.mime_type,
+      bitrate: candidate.bitrate,
+      clientUsed: candidate.clientTag,
+      expiresAt: extractUrlExpiryMs(candidate.url),
+      isOffline: false,
+      contentLength: probe.totalBytes > 0 ? probe.totalBytes : candidate.content_length,
+    };
   }
   throw new Error(`Unable to resolve audio stream for ${videoId} (${errors.join(' | ')})`);
 }

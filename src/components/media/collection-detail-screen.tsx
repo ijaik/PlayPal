@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { TrackActionSheet } from '@/components/media/track-action-sheet';
 import { TrackRow } from '@/components/media/track-row';
-import { ErrorRetryCard, ExpoImage, SafeArea, ScreenHeader } from '@/components/ui/primitives';
+import { DetailScaffold } from '@/components/ui/detail-scaffold';
+import { ErrorRetryCard, ExpoImage } from '@/components/ui/primitives';
 import { useThemeColor } from '@/lib/use-theme-color';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { Track } from '@/types/music';
@@ -64,8 +65,7 @@ export function CollectionDetailScreen({
     };
   }, [id, requestKey, fetcher, unavailableText]);
   return (
-    <SafeArea edges={['top']} className="flex-1 bg-background">
-      <ScreenHeader title={data?.title ?? fallbackTitle} />
+    <DetailScaffold title={data?.title ?? fallbackTitle}>
       {loading ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" colorClassName="accent-primary" />
@@ -126,6 +126,6 @@ export function CollectionDetailScreen({
         </View>
       )}
       <TrackActionSheet track={sheetTrack} onClose={() => setSheetTrack(null)} />
-    </SafeArea>
+    </DetailScaffold>
   );
 }

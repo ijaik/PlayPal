@@ -69,7 +69,6 @@ export default function ExploreScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={reloadExplore}
-            tintColorClassName="accent-primary"
             colorsClassName="accent-primary"
           />
         }
