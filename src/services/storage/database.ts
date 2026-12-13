@@ -206,13 +206,6 @@ export async function getLikedTracks(): Promise<Track[]> {
   );
   return rows.map(rowToTrack);
 }
-export async function getLikedTrackIds(): Promise<Set<string>> {
-  const db = await getDatabase();
-  const rows = await db.getAllAsync<{ video_id: string }>(
-    "SELECT video_id FROM tracks WHERE is_liked = 1",
-  );
-  return new Set(rows.map((r) => r.video_id));
-}
 export async function recordPlayHistory(track: Track): Promise<void> {
   await upsertTrack(track);
   const db = await getDatabase();

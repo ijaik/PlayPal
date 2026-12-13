@@ -1,18 +1,18 @@
 const { withAppBuildGradle, withProjectBuildGradle } = require('expo/config-plugins');
 const DESUGAR_DEP = 'com.android.tools:desugar_jdk_libs_nio:2.1.5';
-const JITPACK_MAVEN = "maven { url 'https://www.jitpack.io' }";
+const JITPACK_MAVEN = "maven { url = 'https://www.jitpack.io' }";
 function injectAndroidDesugaring(contents) {
   let updated = contents;
   if (!updated.includes('coreLibraryDesugaringEnabled')) {
     if (/compileOptions\s*\{/.test(updated)) {
       updated = updated.replace(
         /compileOptions\s*\{/,
-        'compileOptions {\n        coreLibraryDesugaringEnabled true'
+        'compileOptions {\n        coreLibraryDesugaringEnabled = true'
       );
     } else if (/android\s*\{/.test(updated)) {
       updated = updated.replace(
         /android\s*\{/,
-        'android {\n    compileOptions {\n        coreLibraryDesugaringEnabled true\n        sourceCompatibility JavaVersion.VERSION_17\n        targetCompatibility JavaVersion.VERSION_17\n    }'
+        'android {\n    compileOptions {\n        coreLibraryDesugaringEnabled = true\n        sourceCompatibility = JavaVersion.VERSION_17\n        targetCompatibility = JavaVersion.VERSION_17\n    }'
       );
     }
   }

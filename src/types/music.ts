@@ -91,7 +91,6 @@ export type ResolvedStream = {
   expiresAt: number;
   isOffline: boolean;
   contentLength?: number;
-  headers?: Record<string, string>;
 };
 export type LyricLine = {
   timeMs: number;

@@ -10,6 +10,7 @@
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.playpal.music",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#F5F5F2",
         "foregroundImage": "./assets/images/icon-foreground-light.png",
@@ -48,7 +49,6 @@
         }
       ],
       "expo-sqlite",
-      "expo-asset",
       "expo-dev-client",
       "./plugins/with-newpipe-extractor",
       "./plugins/with-windows-cmake"

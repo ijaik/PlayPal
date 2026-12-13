@@ -1,10 +1,11 @@
 import * as Haptics from "expo-haptics";
 import { Disc3, ListMusic, Play, UserRound } from "lucide-react-native";
-import { type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ExpoImage } from "@/components/ui/primitives";
-import { useLayoutMetrics } from "@/lib/use-layout-metrics";
-import { useThemeColor } from "@/lib/use-theme-color";
+import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
+import { cn } from "@/lib/cn";
+import { useThemeTokens } from "@/theme/tokens";
 import type { MediaCardItem } from "@/types/music";
 type MediaCardProps = {
   item: MediaCardItem;
@@ -55,7 +56,7 @@ export function RailCard({
         >
           {title}
         </Text>
-        <Text numberOfLines={1} className="mt-0.5 text-[11px] text-muted">
+        <Text numberOfLines={1} className="mt-0.5 text-caption text-muted">
           {subtitle}
         </Text>
       </View>
@@ -63,8 +64,7 @@ export function RailCard({
   );
 }
 export function MediaCard({ item, onPress, widthClassName }: MediaCardProps) {
-  const mutedColor = useThemeColor("--color-muted", "#A3A3A3");
-  const onMediaColor = useThemeColor("--color-on-media", "#FFFFFF");
+  const { muted, onMedia } = useThemeTokens();
   const { cardWidth } = useLayoutMetrics();
   const isArtist = item.kind === "artist";
   const kindLabel =
@@ -87,12 +87,13 @@ export function MediaCard({ item, onPress, widthClassName }: MediaCardProps) {
         onPress();
       }}
       style={widthClassName ? undefined : { width: cardWidth }}
-      className={`active:opacity-85 ${widthClassName ?? ""}`}
+      className={cn("active:opacity-85", widthClassName)}
     >
       <View
-        className={`relative aspect-square w-full overflow-hidden border border-border bg-surface-elevated ${
-          isArtist ? "rounded-full" : "rounded-2xl"
-        }`}
+        className={cn(
+          "relative aspect-square w-full overflow-hidden border border-border bg-surface-elevated",
+          isArtist ? "rounded-full" : "rounded-2xl",
+        )}
       >
         {item.artworkUrl ? (
           <ExpoImage
@@ -103,27 +104,28 @@ export function MediaCard({ item, onPress, widthClassName }: MediaCardProps) {
           />
         ) : (
           <View className="h-full w-full items-center justify-center">
-            <FallbackIcon size={32} color={mutedColor} />
+            <FallbackIcon size={32} color={muted} />
           </View>
         )}
         {(item.kind === "song" || item.kind === "video") && (
           <View className="absolute bottom-2 right-2 h-8 w-8 items-center justify-center rounded-full bg-media-badge">
-            <Play size={14} color={onMediaColor} fill={onMediaColor} />
+            <Play size={14} color={onMedia} fill={onMedia} />
           </View>
         )}
       </View>
       <Text
         numberOfLines={2}
-        className={`mt-2 text-[13px] font-semibold leading-4 text-foreground ${
-          isArtist ? "text-center" : ""
-        }`}
+        className={cn(
+          "mt-2 text-body-sm font-semibold leading-4 text-foreground",
+          isArtist && "text-center",
+        )}
       >
         {item.title}
       </Text>
       {item.subtitle ? (
         <Text
           numberOfLines={1}
-          className={`mt-0.5 text-xs text-muted ${isArtist ? "text-center" : ""}`}
+          className={cn("mt-0.5 text-xs text-muted", isArtist && "text-center")}
         >
           {item.subtitle}
         </Text>

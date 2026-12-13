@@ -3,7 +3,6 @@
   "compilerOptions": {
     "strict": true,
     "types": [
-      "bun",
       "base-64"
     ],
     "paths": {
@@ -12,6 +11,9 @@
       ],
       "@/assets/*": [
         "./assets/*"
+      ],
+      "@modules/*": [
+        "./modules/*"
       ]
     }
   },

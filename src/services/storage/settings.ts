@@ -36,7 +36,6 @@ const KEYS = {
   QUALITY: "pref.quality",
   AUTO_RADIO: "pref.autoRadio",
   CACHE_SONGS: "pref.cacheSongs",
-  PLAYBACK_ENGINE: "pref.playbackEngine",
   RECENT_SEARCHES: "search.recent",
   LAST_QUEUE: "player.lastQueue",
   LAST_INDEX: "player.lastIndex",
@@ -75,12 +74,6 @@ export const settingsStorage = {
   },
   setCacheSongs(enabled: boolean): void {
     writeRaw(KEYS.CACHE_SONGS, String(enabled));
-  },
-  getPlaybackEngine(): "auto" | "newpipe" {
-    return readRaw(KEYS.PLAYBACK_ENGINE) === "newpipe" ? "newpipe" : "auto";
-  },
-  setPlaybackEngine(engine: "auto" | "newpipe"): void {
-    writeRaw(KEYS.PLAYBACK_ENGINE, engine);
   },
   getRecentSearches(): string[] {
     try {

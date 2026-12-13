@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Share } from 'react-native';
 import { buildYouTubeMusicUrl } from '@/services/ytmusic/mappers';
-import { usePlayerStore } from '@/stores/usePlayerStore';
+import { usePlayerStore } from '@/stores/use-player-store';
 import type { MediaCardItem, Track } from '@/types/music';
 export async function shareTrack(track: Track): Promise<void> {
   const url = buildYouTubeMusicUrl(track.videoId);

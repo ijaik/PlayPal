@@ -1,12 +1,14 @@
-import { CollectionDetailScreen } from '@/components/media/collection-detail-screen';
-import { fetchPlaylist } from '@/services/ytmusic/api';
-export default function PlaylistScreen() {
+import { useLocalSearchParams } from "expo-router";
+import { CollectionDetailScreen } from "@/screens/collection-detail";
+import { playlistQueryOptions } from "@/services/ytmusic/queries";
+export default function PlaylistRoute() {
+  const { id } = useLocalSearchParams<{ id: string }>();
   return (
     <CollectionDetailScreen
+      queryOptions={playlistQueryOptions(id ?? "")}
       fallbackTitle="Playlist"
       playLabel="Play all"
       unavailableText="Playlist unavailable."
-      fetcher={fetchPlaylist}
     />
   );
 }

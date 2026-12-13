@@ -13,17 +13,24 @@ import {
   getCachedEntry,
   saveCachedFile,
   touchCachedTrack,
-} from "@/services/storage/audioCache";
+} from "@/services/storage/audio-cache";
+import {
+  buildAudioFile,
+  ensureSubdir,
+  pruneDirectoryByMaxFiles,
+  safeDeleteFile,
+  sanitizeId,
+} from "@/services/storage/file-utils";
 import { settingsStorage } from "@/services/storage/settings";
 import {
   clearCachedStream,
   resolveAudioStream,
-} from "@/services/ytmusic/streamResolver";
+} from "@/services/ytmusic/stream-resolver";
 import {
   computeChunkByteRange,
   hasValidMediaHeader,
   parseContentRangeTotal,
-} from "@/services/ytmusic/streamUtils";
+} from "@/services/ytmusic/stream-utils";
 import type {
   ResolvedStream,
   StreamQualityPreference,
@@ -42,37 +49,6 @@ const STREAM_CACHE_META = new Map<
   { uri: string; mimeType: string; clientUsed: string }
 >();
 const INFLIGHT_STREAM_BUFFERS = new Map<string, Promise<ResolvedStream>>();
-function ensureSubdir(base: Directory, name: string): Directory {
-  const dir = new Directory(base, name);
-  if (!dir.exists) {
-    dir.create({ intermediates: true, idempotent: true });
-  }
-  return dir;
-}
-function getExtensionFromMime(mimeType: string): string {
-  if (mimeType.includes("webm") || mimeType.includes("opus")) {
-    return "webm";
-  }
-  if (mimeType.includes("video/mp4")) {
-    return "mp4";
-  }
-  return "m4a";
-}
-function buildAudioFile(
-  dir: Directory,
-  videoId: string,
-  mimeType: string,
-): File {
-  const ext = getExtensionFromMime(mimeType);
-  const safeId = videoId.replace(/[^a-zA-Z0-9_-]/g, "_");
-  return new File(dir, `${safeId}.${ext}`);
-}
-function safeDeleteFile(file: File): void {
-  if (!file.exists) return;
-  try {
-    file.delete();
-  } catch {}
-}
 export function evictCachedStream(videoId: string): void {
   STREAM_CACHE_META.delete(videoId);
   try {
@@ -105,7 +81,6 @@ export async function writeChunkedStreamToFile(
         credentials: "omit",
         signal,
         headers: {
-          ...stream.headers,
           Range: `bytes=${start}-${end}`,
         },
       });
@@ -214,27 +189,6 @@ async function resolveAndWriteWithRetry(
     ? lastErr
     : new Error("Download failed after client retries");
 }
-function pruneStreamCacheDir(dir: Directory): void {
-  try {
-    const files = dir
-      .list()
-      .filter((entry): entry is File => entry instanceof File);
-    if (files.length <= MAX_STREAM_CACHE_FILES) return;
-    const sorted = files
-      .map((file) => {
-        let modified = 0;
-        try {
-          modified = file.info().modificationTime ?? 0;
-        } catch {}
-        return { file, modified };
-      })
-      .sort((a, b) => a.modified - b.modified);
-    const removeCount = sorted.length - MAX_STREAM_CACHE_FILES;
-    for (let i = 0; i < removeCount; i++) {
-      safeDeleteFile(sorted[i].file);
-    }
-  } catch {}
-}
 export async function bufferStreamToCache(
   videoId: string,
   quality: StreamQualityPreference = "high",
@@ -264,7 +218,8 @@ export async function bufferStreamToCache(
     }
     STREAM_CACHE_META.delete(videoId);
   }
-  const inflight = INFLIGHT_STREAM_BUFFERS.get(videoId);
+  const inflightKey = `${videoId}:${quality}:${(excludeClients ?? []).slice().sort().join(",")}:${(excludeMimePrefixes ?? []).slice().sort().join(",")}`;
+  const inflight = INFLIGHT_STREAM_BUFFERS.get(inflightKey);
   if (inflight) {
     return inflight;
   }
@@ -288,7 +243,7 @@ export async function bufferStreamToCache(
       mimeType: resolved.mimeType,
       clientUsed: resolved.clientUsed,
     });
-    pruneStreamCacheDir(dir);
+    pruneDirectoryByMaxFiles(dir, MAX_STREAM_CACHE_FILES);
     return {
       videoId,
       url: targetFile.uri,
@@ -300,9 +255,9 @@ export async function bufferStreamToCache(
       contentLength: sizeBytes,
     };
   })().finally(() => {
-    INFLIGHT_STREAM_BUFFERS.delete(videoId);
+    INFLIGHT_STREAM_BUFFERS.delete(inflightKey);
   });
-  INFLIGHT_STREAM_BUFFERS.set(videoId, task);
+  INFLIGHT_STREAM_BUFFERS.set(inflightKey, task);
   return task;
 }
 export async function downloadTrackOffline(
@@ -409,10 +364,7 @@ export async function cacheTrackAudio(
       }
       const controller = new AbortController();
       cacheAborts.add(controller);
-      const part = new File(
-        cacheDir(),
-        `${track.videoId.replace(/[^a-zA-Z0-9_-]/g, "_")}.part`,
-      );
+      const part = new File(cacheDir(), `${sanitizeId(track.videoId)}.part`);
       try {
         const resolved = await resolveAudioStream(track.videoId, quality, {
           skipOffline: true,
@@ -447,6 +399,7 @@ export async function cacheTrackAudio(
           relPath,
           resolved.mimeType,
           sizeBytes,
+          false,
         );
       } catch {
         safeDeleteFile(part);

@@ -10,9 +10,10 @@ import {
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 import { ExpoImage } from "@/components/ui/primitives";
-import { useThemeColor } from "@/lib/use-theme-color";
-import { useLibraryStore } from "@/stores/useLibraryStore";
-import { usePlayerStore } from "@/stores/usePlayerStore";
+import { cn } from "@/lib/cn";
+import { useLibraryStore } from "@/stores/use-library-store";
+import { usePlayerStore } from "@/stores/use-player-store";
+import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 type TrackRowProps = {
   track: Track;
@@ -45,10 +46,7 @@ export function TrackRow({
         toggleLike: s.toggleLike,
       })),
     );
-  const primaryColor = useThemeColor("--color-primary", "#F0F0ED");
-  const mutedColor = useThemeColor("--color-muted", "#A3A3A3");
-  const successColor = useThemeColor("--color-success", "#70C995");
-  const onMediaColor = useThemeColor("--color-on-media", "#FFFFFF");
+  const { primary, muted, success, onMedia } = useThemeTokens();
   const isActive = currentVideoId === track.videoId;
   return (
     <Pressable
@@ -68,14 +66,16 @@ export function TrackRow({
           onMorePress(track);
         }
       }}
-      className={`flex-row items-center gap-3 rounded-2xl px-3 py-2.5 active:bg-surface-elevated ${
-        isActive ? "bg-moment-soft/60" : "bg-transparent"
-      } ${className ?? ""}`}
+      className={cn(
+        "flex-row items-center gap-3 rounded-2xl px-3 py-2.5 active:bg-surface-elevated",
+        isActive ? "bg-moment-soft/60" : "bg-transparent",
+        className,
+      )}
     >
       {showIndex && typeof index === "number" ? (
         <View className="w-6 items-center justify-center">
           {isActive ? (
-            <Play size={14} color={primaryColor} fill={primaryColor} />
+            <Play size={14} color={primary} fill={primary} />
           ) : (
             <Text className="text-xs font-medium text-muted">{index + 1}</Text>
           )}
@@ -91,7 +91,7 @@ export function TrackRow({
           />
         ) : (
           <View className="h-full w-full items-center justify-center">
-            <Music2 size={18} color={mutedColor} />
+            <Music2 size={18} color={muted} />
           </View>
         )}
         {isActive ? (
@@ -103,7 +103,7 @@ export function TrackRow({
                 <View className="h-3 w-1 rounded-full bg-primary" />
               </View>
             ) : (
-              <Play size={14} color={onMediaColor} fill={onMediaColor} />
+              <Play size={14} color={onMedia} fill={onMedia} />
             )}
           </View>
         ) : null}
@@ -111,15 +111,16 @@ export function TrackRow({
       <View className="flex-1 justify-center">
         <Text
           numberOfLines={1}
-          className={`text-[15px] font-semibold leading-5 ${
-            isActive ? "text-primary" : "text-foreground"
-          }`}
+          className={cn(
+            "text-body font-semibold leading-5",
+            isActive ? "text-primary" : "text-foreground",
+          )}
         >
           {track.title}
         </Text>
         <View className="mt-0.5 flex-row items-center gap-1.5">
           {isDownloaded ? (
-            <CheckCircle2 size={12} color={successColor} />
+            <CheckCircle2 size={12} color={success} />
           ) : typeof downloadProgress === "number" ? (
             <ActivityIndicator size="small" colorClassName="accent-primary" />
           ) : null}
@@ -133,7 +134,7 @@ export function TrackRow({
       </View>
       <View className="flex-row items-center gap-2">
         {track.durationText && track.durationText !== "0:00" ? (
-          <Text className="mr-1 font-mono text-[11px] text-muted">
+          <Text className="mr-1 font-mono text-caption text-muted">
             {track.durationText}
           </Text>
         ) : null}
@@ -154,8 +155,8 @@ export function TrackRow({
         >
           <Heart
             size={16}
-            color={isLiked ? primaryColor : mutedColor}
-            fill={isLiked ? primaryColor : "transparent"}
+            color={isLiked ? primary : muted}
+            fill={isLiked ? primary : "transparent"}
           />
         </Pressable>
         {onMorePress ? (
@@ -167,9 +168,9 @@ export function TrackRow({
             className="h-10 w-10 items-center justify-center rounded-full active:bg-surface-elevated"
           >
             {typeof downloadProgress === "number" ? (
-              <Download size={16} color={primaryColor} />
+              <Download size={16} color={primary} />
             ) : (
-              <MoreVertical size={16} color={mutedColor} />
+              <MoreVertical size={16} color={muted} />
             )}
           </Pressable>
         ) : null}

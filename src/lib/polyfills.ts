@@ -1,7 +1,5 @@
-import 'event-target-polyfill';
 import 'web-streams-polyfill/polyfill';
 import 'text-encoding-polyfill';
-import 'react-native-url-polyfill/auto';
 import { decode as base64Decode, encode as base64Encode } from 'base-64';
 import * as Crypto from 'expo-crypto';
 let polyfillsApplied = false;
@@ -16,16 +14,6 @@ function ensureYouTubePolyfills(): void {
   }
   if (typeof g.atob !== 'function') {
     g.atob = base64Decode;
-  }
-  if (typeof g.CustomEvent !== 'function') {
-    class PolyfillCustomEvent<T = unknown> extends Event {
-      readonly detail: T | null;
-      constructor(type: string, options?: CustomEventInit<T>) {
-        super(type, options);
-        this.detail = options?.detail ?? null;
-      }
-    }
-    g.CustomEvent = PolyfillCustomEvent;
   }
   const existingCrypto = (g.crypto as Record<string, unknown> | undefined) ?? {};
   const existingSubtle = (existingCrypto.subtle as Record<string, unknown> | undefined) ?? {};

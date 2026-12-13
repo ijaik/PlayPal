@@ -1,0 +1,58 @@
+import { Directory, File } from "expo-file-system";
+export function sanitizeId(id: string, allowDot = false): string {
+  return allowDot
+    ? id.replace(/[^a-zA-Z0-9._-]/g, "_")
+    : id.replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+export function extensionForMime(mimeType: string): string {
+  if (mimeType.includes("webm") || mimeType.includes("opus")) return "webm";
+  if (mimeType.includes("video/mp4")) return "mp4";
+  return "m4a";
+}
+export function ensureSubdir(base: Directory, name: string): Directory {
+  const dir = new Directory(base, name);
+  if (!dir.exists) {
+    dir.create({ intermediates: true, idempotent: true });
+  }
+  return dir;
+}
+export function buildAudioFile(
+  dir: Directory,
+  videoId: string,
+  mimeType: string,
+): File {
+  return new File(
+    dir,
+    `${sanitizeId(videoId)}.${extensionForMime(mimeType)}`,
+  );
+}
+export function safeDeleteFile(file: File): void {
+  if (!file.exists) return;
+  try {
+    file.delete();
+  } catch {}
+}
+export function pruneDirectoryByMaxFiles(
+  dir: Directory,
+  maxFiles: number,
+): void {
+  try {
+    const files = dir
+      .list()
+      .filter((entry): entry is File => entry instanceof File);
+    if (files.length <= maxFiles) return;
+    const sorted = files
+      .map((file) => {
+        let modified = 0;
+        try {
+          modified = file.lastModified ?? 0;
+        } catch {}
+        return { file, modified };
+      })
+      .sort((a, b) => a.modified - b.modified);
+    const excess = sorted.length - maxFiles;
+    for (let i = 0; i < excess; i++) {
+      safeDeleteFile(sorted[i].file);
+    }
+  } catch {}
+}

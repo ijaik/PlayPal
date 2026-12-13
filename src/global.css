@@ -7,6 +7,13 @@
   --font-bold: "PlusJakartaSans_700Bold";
   --font-extrabold: "PlusJakartaSans_800ExtraBold";
   --font-mono: "JetBrainsMono_400Regular";
+  --text-micro: 10px;
+  --text-caption: 11px;
+  --text-body-sm: 13px;
+  --text-body: 15px;
+  --text-card: 17px;
+  --text-heading: 22px;
+  --text-title: 26px;
 }
 @layer theme {
   :root {

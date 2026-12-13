@@ -1,6 +1,7 @@
-import { Text, View } from 'react-native';
-import Svg, { Ellipse, G, Path } from 'react-native-svg';
-import { useCSSVariable } from 'uniwind';
+import { Text, View } from "react-native";
+import Svg, { Ellipse, G, Path } from "react-native-svg";
+import { cn } from "@/lib/cn";
+import { useThemeTokens } from "@/theme/tokens";
 type PlayPalLogoProps = {
   size?: number;
   color?: string;
@@ -13,11 +14,11 @@ export function PlayPalLogo({
   noteColor,
   className,
 }: PlayPalLogoProps) {
-  const foreground = useCSSVariable('--color-foreground');
-  const handStroke = color ?? (typeof foreground === 'string' ? foreground : '#F5F5F2');
+  const { foreground } = useThemeTokens();
+  const handStroke = color ?? foreground;
   const noteStroke = noteColor ?? handStroke;
   return (
-    <View className={`shrink-0 items-center justify-center ${className ?? ''}`}>
+    <View className={cn("shrink-0 items-center justify-center", className)}>
       <Svg width={size} height={size} viewBox="0 0 1024 1024" fill="none">
         <G
           transform="translate(512 512) scale(0.84) translate(-512 -512)"
@@ -32,7 +33,13 @@ export function PlayPalLogo({
             <Path d="M 683 773 L 683 856" />
           </G>
           <G stroke={noteStroke}>
-            <Ellipse cx={533} cy={464} rx={92} ry={66} transform="rotate(-24 533 464)" />
+            <Ellipse
+              cx={533}
+              cy={464}
+              rx={92}
+              ry={66}
+              transform="rotate(-24 533 464)"
+            />
             <Path d="M 621.2 446.7 L 621.2 174 C 621.2 162 631 159 640 166 C 692 206 751 254 751 320 C 751 344 745 366 733 384" />
           </G>
         </G>
@@ -41,32 +48,35 @@ export function PlayPalLogo({
   );
 }
 type PlayPalWordmarkProps = {
-  size?: 'sm' | 'md' | 'lg';
+  size?: "sm" | "md" | "lg";
   showTagline?: boolean;
   className?: string;
 };
 export function PlayPalWordmark({
-  size = 'md',
+  size = "md",
   showTagline = false,
   className,
 }: PlayPalWordmarkProps) {
-  const logoSize = size === 'lg' ? 58 : size === 'sm' ? 38 : 48;
+  const logoSize = size === "lg" ? 58 : size === "sm" ? 38 : 48;
   const titleSizeClass =
-    size === 'lg' ? 'text-2xl' : size === 'sm' ? 'text-lg' : 'text-xl';
+    size === "lg" ? "text-2xl" : size === "sm" ? "text-lg" : "text-xl";
   return (
-    <View className={`min-w-0 flex-row items-center ${className ?? ''}`}>
+    <View className={cn("min-w-0 flex-row items-center", className)}>
       <PlayPalLogo size={logoSize} />
       <View className="min-w-0 shrink">
         <Text
           numberOfLines={1}
-          className={`font-extrabold leading-tight tracking-tight text-foreground ${titleSizeClass}`}
+          className={cn(
+            "font-extrabold leading-tight tracking-tight text-foreground",
+            titleSizeClass,
+          )}
         >
           Play<Text className="text-primary">Pal</Text>
         </Text>
         {showTagline ? (
           <Text
             numberOfLines={1}
-            className="text-[10px] font-semibold leading-4 tracking-wide text-muted"
+            className="text-micro font-semibold leading-4 tracking-wide text-muted"
           >
             PLAY YOUR MOMENT
           </Text>
