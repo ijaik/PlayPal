@@ -54,11 +54,11 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
               accessibilityRole="tab"
               accessibilityLabel={label}
               accessibilityState={{ selected: isFocused }}
+              collapsable={false}
               className={cn(
-                "items-center gap-1 py-2.5 active:opacity-70",
-                isFocused && "bg-moment-soft",
+                "items-center gap-1 overflow-hidden rounded-2xl py-2.5 active:opacity-70",
+                isFocused ? "bg-moment-soft" : "bg-transparent",
               )}
-              style={{ borderRadius: 16 }}
             >
               <Icon
                 size={22}
@@ -66,9 +66,8 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
                 strokeWidth={isFocused ? 2.3 : 1.8}
               />
               <Text
-                numberOfLines={1}
                 className={cn(
-                  "text-caption font-bold leading-4",
+                  "w-full text-center text-caption font-bold leading-4",
                   isFocused ? "text-primary" : "text-muted",
                 )}
               >
@@ -86,7 +85,7 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
       <MiniPlayer />
       <View
         className="flex-row items-center border-t border-border bg-surface px-1 pt-1.5"
-        style={{ paddingBottom: Math.max(insets.bottom, 6) }}
+        style={{ paddingBottom: Math.max(insets.bottom + 10, 16) }}
       >
         {routes.map(({ key, isFocused, label, Icon, onPress }) => (
           <Pressable
@@ -98,11 +97,11 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
             className="min-h-12 flex-1 items-center justify-center gap-0.5 py-1 active:opacity-70"
           >
             <View
+              collapsable={false}
               className={cn(
-                "h-7 min-w-12 items-center justify-center px-3.5",
-                isFocused && "bg-moment-soft",
+                "h-7 min-w-12 items-center justify-center overflow-hidden rounded-full px-3.5",
+                isFocused ? "bg-moment-soft" : "bg-transparent",
               )}
-              style={{ borderRadius: 999 }}
             >
               <Icon
                 size={20}
@@ -111,9 +110,8 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
               />
             </View>
             <Text
-              numberOfLines={1}
               className={cn(
-                "text-caption font-bold leading-4",
+                "w-full text-center text-caption font-bold leading-4",
                 isFocused ? "text-primary" : "text-muted",
               )}
             >

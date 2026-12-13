@@ -65,7 +65,6 @@ export function PlayPalWordmark({
       <PlayPalLogo size={logoSize} />
       <View className="min-w-0 shrink">
         <Text
-          numberOfLines={1}
           className={cn(
             "font-extrabold leading-tight tracking-tight text-foreground",
             titleSizeClass,
@@ -75,7 +74,6 @@ export function PlayPalWordmark({
         </Text>
         {showTagline ? (
           <Text
-            numberOfLines={1}
             className="text-micro font-semibold leading-4 tracking-wide text-muted"
           >
             PLAY YOUR MOMENT

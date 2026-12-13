@@ -134,10 +134,7 @@ export default function HomeScreen() {
                   className="min-h-11 flex-row items-center gap-1.5 rounded-full bg-primary px-3.5 active:opacity-80"
                 >
                   <Dices size={17} color={tokens.primaryForeground} />
-                  <Text
-                    numberOfLines={1}
-                    className="text-xs font-bold leading-4 text-primary-foreground"
-                  >
+                  <Text className="text-xs font-bold leading-4 text-primary-foreground">
                     Surprise
                   </Text>
                 </Pressable>

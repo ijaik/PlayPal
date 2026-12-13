@@ -17,6 +17,7 @@ import {
   paddingAll,
   scrollDismissesKeyboard,
   verticalScroll,
+  weight,
 } from "@expo/ui/jetpack-compose/modifiers";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
@@ -35,7 +36,7 @@ import {
   X,
 } from "lucide-react-native";
 import { type ReactNode, useState } from "react";
-import { Alert, Pressable, Text as RNText, View } from "react-native";
+import { Alert, Pressable, View } from "react-native";
 import { ComposeModalSheet } from "@/components/ui/compose-host";
 import { ExpoImage } from "@/components/ui/primitives";
 import { shareTrack } from "@/lib/navigation";
@@ -108,24 +109,39 @@ export function TrackActionSheet({
   return (
     <ComposeModalSheet visible={Boolean(track)} onDismiss={closeAll}>
       <Column modifiers={[fillMaxWidth(), padding(0, 0, 0, 12)]}>
-        <RNHostView matchContents={{ vertical: true }} modifiers={[fillMaxWidth()]}>
-          <View className="w-full flex-row items-center gap-3 px-4 pb-3.5">
-            <ExpoImage
-              source={{ uri: activeTrack.artworkThumbUrl || activeTrack.artworkUrl }}
-              className="h-12 w-12 rounded-xl bg-surface-elevated"
-              contentFit="cover"
-            />
-            <View className="flex-1">
-              <RNText
-                numberOfLines={1}
-                className="text-base font-bold text-foreground"
-              >
-                {activeTrack.title}
-              </RNText>
-              <RNText numberOfLines={1} className="text-xs text-muted">
-                {activeTrack.artistNames}
-              </RNText>
+        <Row
+          horizontalArrangement={{ spacedBy: 12 }}
+          verticalAlignment="center"
+          modifiers={[fillMaxWidth(), padding(16, 0, 16, 14)]}
+        >
+          <RNHostView matchContents>
+            <View className="h-12 w-12 overflow-hidden rounded-xl bg-surface-elevated">
+              <ExpoImage
+                source={{ uri: activeTrack.artworkThumbUrl || activeTrack.artworkUrl }}
+                className="h-full w-full"
+                contentFit="cover"
+              />
             </View>
+          </RNHostView>
+          <Column modifiers={[weight(1)]}>
+            <Text
+              color={tokens.foreground}
+              maxLines={1}
+              overflow="ellipsis"
+              style={{ typography: "titleMedium", fontWeight: "700" }}
+            >
+              {activeTrack.title}
+            </Text>
+            <Text
+              color={tokens.muted}
+              maxLines={1}
+              overflow="ellipsis"
+              style={{ typography: "bodySmall" }}
+            >
+              {activeTrack.artistNames}
+            </Text>
+          </Column>
+          <RNHostView matchContents>
             <Pressable
               onPress={closeAll}
               accessibilityRole="button"
@@ -135,8 +151,8 @@ export function TrackActionSheet({
             >
               <X size={16} color={tokens.muted} />
             </Pressable>
-          </View>
-        </RNHostView>
+          </RNHostView>
+        </Row>
         <HorizontalDivider color={tokens.border} />
         {playlistMode ? (
           <Column

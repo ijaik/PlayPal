@@ -6,7 +6,11 @@ import {
   type AudioPlayer,
   type AudioStatus,
 } from "expo-audio";
-import { isPreResolvedStreamFresh } from "@/services/audio/queue-utils";
+import {
+  isPreResolvedStreamFresh,
+  shouldRetryPlayInMixMode,
+  type PlayInterruptionMode,
+} from "@/services/audio/queue-utils";
 import { pinCachedTrack } from "@/services/storage/audio-cache";
 import {
   bufferStreamToCache,
@@ -95,10 +99,16 @@ class AudioPlaybackController {
   private preResolvedQuality: StreamQualityPreference = "high";
   private lockScreenBound = false;
   private audioModeConfigured = false;
+  private audioModeEpoch = 0;
+  private audioModeChain: Promise<void> = Promise.resolve();
+  private interruptionMode: PlayInterruptionMode = "doNotMixPersistent";
   private notificationRequested = false;
   private playEpoch = 0;
   private bufferEpoch = 0;
   private sourceEpoch = 0;
+  private pendingPlayEpoch = 0;
+  private mixRetryEpoch = 0;
+  private playVerifyTimer: ReturnType<typeof setTimeout> | null = null;
   private callbacks: PlaybackCallbacks | null = null;
   private activeTrack: Track | null = null;
   private activeQuality: StreamQualityPreference = "high";
@@ -121,23 +131,149 @@ class AudioPlaybackController {
     if (!this.player || !this.activeTrack || this.sourceEpoch === 0) {
       return false;
     }
+    try {
+      if (this.player.currentStatus?.playbackState === "idle") {
+        return false;
+      }
+    } catch {}
     return videoId ? this.activeTrack.videoId === videoId : true;
   }
-  private async ensureAudioMode(): Promise<void> {
-    if (!this.audioModeConfigured) {
-      await setAudioModeAsync({
-        playsInSilentMode: true,
-        shouldPlayInBackground: true,
-        interruptionMode: "doNotMixPersistent",
+  private clearPlayVerifyTimer(): void {
+    if (this.playVerifyTimer) {
+      clearTimeout(this.playVerifyTimer);
+      this.playVerifyTimer = null;
+    }
+  }
+  private emitStatusSnapshot(player: AudioPlayer): void {
+    try {
+      const status = player.currentStatus;
+      this.callbacks?.onStatus({
+        playing: status.playing,
+        isBuffering: status.isBuffering,
+        currentTime: status.currentTime,
+        duration: status.duration,
       });
+    } catch {}
+  }
+  private ensureAudioMode(
+    mode: PlayInterruptionMode = this.interruptionMode,
+  ): Promise<void> {
+    const modeEpoch = ++this.audioModeEpoch;
+    const prevMode = this.interruptionMode;
+    const needsUpdate = !this.audioModeConfigured || prevMode !== mode;
+    if (needsUpdate) {
+      this.interruptionMode = mode;
       this.audioModeConfigured = true;
     }
-    if (!this.notificationRequested) {
-      this.notificationRequested = true;
-      try {
-        await requestNotificationPermissionsAsync();
-      } catch {}
+    const task = this.audioModeChain.then(async () => {
+      if (needsUpdate && modeEpoch === this.audioModeEpoch) {
+        try {
+          await setAudioModeAsync({
+            playsInSilentMode: true,
+            shouldPlayInBackground: true,
+            interruptionMode: mode,
+          });
+        } catch (err) {
+          if (modeEpoch === this.audioModeEpoch) {
+            this.interruptionMode = prevMode;
+            this.audioModeConfigured = false;
+          }
+          throw err;
+        }
+      }
+      if (!this.notificationRequested) {
+        this.notificationRequested = true;
+        try {
+          await requestNotificationPermissionsAsync();
+        } catch {}
+      }
+    });
+    this.audioModeChain = task.catch(() => {});
+    return task;
+  }
+  private async retryPlayInMixMode(
+    player: AudioPlayer,
+    expectedEpoch: number,
+  ): Promise<void> {
+    if (
+      this.player !== player ||
+      this.sourceEpoch !== expectedEpoch ||
+      this.pendingPlayEpoch !== expectedEpoch ||
+      this.mixRetryEpoch === expectedEpoch
+    ) {
+      return;
     }
+    this.mixRetryEpoch = expectedEpoch;
+    this.clearPlayVerifyTimer();
+    try {
+      await this.ensureAudioMode("mixWithOthers");
+      if (
+        this.player !== player ||
+        this.sourceEpoch !== expectedEpoch ||
+        this.pendingPlayEpoch !== expectedEpoch
+      ) {
+        return;
+      }
+      player.play();
+      this.playVerifyTimer = setTimeout(() => {
+        this.playVerifyTimer = null;
+        if (
+          this.player !== player ||
+          this.sourceEpoch !== expectedEpoch ||
+          this.pendingPlayEpoch !== expectedEpoch
+        ) {
+          return;
+        }
+        const status = player.currentStatus;
+        if (status.playing || status.isBuffering) return;
+        this.pendingPlayEpoch = 0;
+        this.emitStatusSnapshot(player);
+        this.callbacks?.onError(
+          "Audio playback was blocked by the active call on this device.",
+        );
+      }, 220);
+    } catch {
+      this.pendingPlayEpoch = 0;
+      this.emitStatusSnapshot(player);
+    }
+  }
+  private scheduleMixFallbackCheck(
+    player: AudioPlayer,
+    expectedEpoch: number,
+  ): void {
+    this.clearPlayVerifyTimer();
+    this.playVerifyTimer = setTimeout(() => {
+      this.playVerifyTimer = null;
+      if (
+        this.player !== player ||
+        this.sourceEpoch !== expectedEpoch ||
+        this.pendingPlayEpoch !== expectedEpoch
+      ) {
+        return;
+      }
+      const status = player.currentStatus;
+      if (status.playing) {
+        this.pendingPlayEpoch = 0;
+        return;
+      }
+      if (
+        shouldRetryPlayInMixMode({
+          pendingPlay: true,
+          interruptionMode: this.interruptionMode,
+          playing: status.playing,
+          isBuffering: status.isBuffering,
+          isLoaded: status.isLoaded,
+          didJustFinish: status.didJustFinish,
+        })
+      ) {
+        void this.retryPlayInMixMode(player, expectedEpoch);
+        return;
+      }
+      if (!status.isBuffering && status.playbackState === "idle") {
+        this.pendingPlayEpoch = 0;
+        this.emitStatusSnapshot(player);
+      }
+    }, 180);
   }
   private cachePreResolvedStream(
     videoId: string,
@@ -199,8 +335,25 @@ class AudioPlaybackController {
         const status = rawStatus as NativeAudioStatus;
         const errMsg = extractNativeError(status);
         if (errMsg) {
+          this.pendingPlayEpoch = 0;
+          this.clearPlayVerifyTimer();
           this.handleNativePlaybackError(errMsg);
           return;
+        }
+        if (status.playing) {
+          this.pendingPlayEpoch = 0;
+          this.clearPlayVerifyTimer();
+        } else if (
+          shouldRetryPlayInMixMode({
+            pendingPlay: this.pendingPlayEpoch === this.sourceEpoch,
+            interruptionMode: this.interruptionMode,
+            playing: status.playing,
+            isBuffering: status.isBuffering,
+            isLoaded: status.isLoaded,
+            didJustFinish: status.didJustFinish,
+          })
+        ) {
+          void this.retryPlayInMixMode(player, this.sourceEpoch);
         }
         if (
           status.playing &&
@@ -273,7 +426,10 @@ class AudioPlaybackController {
       );
     }
     this.syncLockScreen(player, track);
+    this.pendingPlayEpoch = epoch;
+    this.mixRetryEpoch = 0;
     player.play();
+    this.scheduleMixFallbackCheck(player, epoch);
   }
   private handleNativePlaybackError(errorMessage: string): void {
     const track = this.activeTrack;
@@ -362,6 +518,9 @@ class AudioPlaybackController {
     this.activeQuality = quality;
     const epoch = ++this.playEpoch;
     this.sourceEpoch = 0;
+    this.pendingPlayEpoch = 0;
+    this.mixRetryEpoch = 0;
+    this.clearPlayVerifyTimer();
     this.cacheRequestedEpoch = 0;
     this.activeTrack = track;
     this.resetRetryState();
@@ -418,16 +577,32 @@ class AudioPlaybackController {
     const target = this.player;
     if (!target) return;
     const expectedEpoch = this.sourceEpoch;
+    this.pendingPlayEpoch = expectedEpoch;
+    this.mixRetryEpoch = 0;
+    this.clearPlayVerifyTimer();
     void this.ensureAudioMode()
       .then(() => {
-        if (this.player === target && this.sourceEpoch === expectedEpoch) {
+        if (
+          this.player === target &&
+          this.sourceEpoch === expectedEpoch &&
+          this.pendingPlayEpoch === expectedEpoch
+        ) {
           target.play();
+          this.scheduleMixFallbackCheck(target, expectedEpoch);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        this.pendingPlayEpoch = 0;
+      });
   }
   pause(): void {
+    this.pendingPlayEpoch = 0;
+    this.mixRetryEpoch = 0;
+    this.clearPlayVerifyTimer();
     this.player?.pause();
+    if (this.interruptionMode !== "doNotMixPersistent") {
+      void this.ensureAudioMode("doNotMixPersistent").catch(() => {});
+    }
   }
   async seekTo(seconds: number): Promise<void> {
     if (!this.player) return;
@@ -448,6 +623,9 @@ class AudioPlaybackController {
     this.playEpoch++;
     this.bufferEpoch++;
     this.sourceEpoch = 0;
+    this.pendingPlayEpoch = 0;
+    this.mixRetryEpoch = 0;
+    this.clearPlayVerifyTimer();
     this.preResolvedStreams.clear();
     if (this.pinnedVideoId) {
       void pinCachedTrack(this.pinnedVideoId, false);

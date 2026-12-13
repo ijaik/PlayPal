@@ -213,8 +213,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       } else if (playbackError || !playbackController.hasLoadedTrack(currentTrack.videoId)) {
         void activateTrack(currentTrack, queue, queueIndex);
       } else {
+        set({ playbackError: null });
         playbackController.play();
-        set({ isPlaying: true });
       }
     },
     skipNext: async () => {

@@ -1,4 +1,22 @@
 import type { RepeatMode, ResolvedStream, Track } from '@/types/music';
+export type PlayInterruptionMode = 'doNotMixPersistent' | 'mixWithOthers';
+export function shouldRetryPlayInMixMode(input: {
+  pendingPlay: boolean;
+  interruptionMode: PlayInterruptionMode;
+  playing: boolean;
+  isBuffering: boolean;
+  isLoaded: boolean;
+  didJustFinish: boolean;
+}): boolean {
+  return (
+    input.pendingPlay &&
+    input.interruptionMode === 'doNotMixPersistent' &&
+    input.isLoaded &&
+    !input.playing &&
+    !input.isBuffering &&
+    !input.didJustFinish
+  );
+}
 export function isPreResolvedStreamFresh(
   resolved: ResolvedStream | undefined,
   nowMs = Date.now(),
