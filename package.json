@@ -1,6 +1,7 @@
 {
   "name": "playpal",
   "version": "1.0.0",
+  "license": "GPL-3.0-only",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
@@ -34,6 +35,7 @@
     "react-native-screens": "~4.30.1",
     "react-native-svg": "15.16.0",
     "react-native-url-polyfill": "^4.0.0",
+    "react-native-webview": "14.0.1",
     "react-native-worklets": "0.13.0",
     "tailwindcss": "^4.3.5",
     "text-encoding-polyfill": "^0.6.7",
@@ -46,6 +48,8 @@
     "@types/base-64": "^1.0.2",
     "@types/bun": "^1.4.5",
     "@types/react": "~19.3.0",
+    "bgutils-js": "^4.0.3",
+    "esbuild": "^0.28.2",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",
     "typescript": "~6.0.3"
@@ -53,7 +57,8 @@
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "build:innertube": "node scripts/build-innertube-webview.mjs"
   },
   "private": true
 }

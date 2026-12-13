@@ -1,24 +1,27 @@
-import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, ScrollView, View } from 'react-native';
-import { MediaCard } from '@/components/media/media-card';
-import { DetailScaffold } from '@/components/ui/detail-scaffold';
-import { ErrorRetryCard, SectionHeader } from '@/components/ui/primitives';
-import { openMediaCard } from '@/lib/navigation';
-import { fetchMoodPlaylistOrBrowse } from '@/services/ytmusic/api';
-import type { HomeSection } from '@/types/music';
+import { FlashList } from "@shopify/flash-list";
+import { useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, FlatList, View } from "react-native";
+import { MediaCard } from "@/components/media/media-card";
+import { DetailScaffold } from "@/components/ui/detail-scaffold";
+import { ErrorRetryCard, SectionHeader } from "@/components/ui/primitives";
+import { openMediaCard } from "@/lib/navigation";
+import { fetchMoodPlaylistOrBrowse } from "@/services/ytmusic/api";
+import type { HomeSection } from "@/types/music";
 export default function MoodScreen() {
   const { browseId, params, title } = useLocalSearchParams<{
     browseId: string;
     params?: string;
     title?: string;
   }>();
-  const [headerTitle, setHeaderTitle] = useState(title || 'Mood & Genre');
+  const [headerTitle, setHeaderTitle] = useState(title || "Mood & Genre");
   const [sections, setSections] = useState<HomeSection[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
-  const currentKey = browseId ? `${browseId}:${params ?? ''}:${retryTick}` : null;
+  const currentKey = browseId
+    ? `${browseId}:${params ?? ""}:${retryTick}`
+    : null;
   const loading = Boolean(currentKey) && loadedKey !== currentKey;
   const reload = useCallback(() => {
     setError(null);
@@ -30,13 +33,15 @@ export default function MoodScreen() {
     void fetchMoodPlaylistOrBrowse(browseId, params || undefined)
       .then((res) => {
         if (!active) return;
-        setHeaderTitle(res.title || title || 'Mood & Genre');
+        setHeaderTitle(res.title || title || "Mood & Genre");
         setSections(res.sections);
         setError(null);
       })
       .catch((err) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'Unable to load mood section.');
+        setError(
+          err instanceof Error ? err.message : "Unable to load mood section.",
+        );
       })
       .finally(() => {
         if (active) setLoadedKey(currentKey);
@@ -53,12 +58,19 @@ export default function MoodScreen() {
         </View>
       ) : error && sections.length === 0 ? (
         <View className="flex-1 justify-center">
-          <ErrorRetryCard title="Unable to load mood mix" message={error} onRetry={reload} />
+          <ErrorRetryCard
+            title="Unable to load mood mix"
+            message={error}
+            onRetry={reload}
+          />
         </View>
       ) : (
-        <ScrollView contentContainerClassName="pb-12">
-          {sections.map((section) => (
-            <View key={section.id}>
+        <FlashList
+          data={sections}
+          keyExtractor={(section) => section.id}
+          contentContainerStyle={{ paddingBottom: 48 }}
+          renderItem={({ item: section }) => (
+            <View>
               <SectionHeader title={section.title} />
               <FlatList
                 horizontal
@@ -71,8 +83,8 @@ export default function MoodScreen() {
                 )}
               />
             </View>
-          ))}
-        </ScrollView>
+          )}
+        />
       )}
     </DetailScaffold>
   );

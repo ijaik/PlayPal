@@ -1,6 +1,5 @@
-import { Appearance } from 'react-native';
-import { Uniwind } from 'uniwind';
-import { create } from 'zustand';
+import { Uniwind } from "uniwind";
+import { create } from "zustand";
 import {
   addTrackToLocalPlaylist,
   createLocalPlaylist,
@@ -12,24 +11,30 @@ import {
   getRecentHistory,
   recordPlayHistory,
   removeTrackFromLocalPlaylist,
+  renameLocalPlaylist,
   toggleTrackLike,
-} from '@/services/storage/database';
-import { downloadTrackOffline, removeOfflineDownload } from '@/services/storage/downloads';
-import { settingsStorage } from '@/services/storage/settings';
+} from "@/services/storage/database";
+import {
+  downloadTrackOffline,
+  removeOfflineDownload,
+} from "@/services/storage/downloads";
+import { settingsStorage } from "@/services/storage/settings";
 import type {
   DownloadRecord,
   LocalPlaylist,
   StreamQualityPreference,
   ThemePreference,
   Track,
-} from '@/types/music';
+} from "@/types/music";
 type LibraryState = {
   hydrated: boolean;
   theme: ThemePreference;
   quality: StreamQualityPreference;
   autoRadio: boolean;
-  dynamicGlow: boolean;
+  cacheSongs: boolean;
+  playbackEngine: "auto" | "newpipe";
   likedIds: Set<string>;
+  downloadedIds: Set<string>;
   likedTracks: Track[];
   localPlaylists: LocalPlaylist[];
   recentHistory: Track[];
@@ -41,13 +46,15 @@ type LibraryState = {
   setTheme: (theme: ThemePreference) => void;
   setQuality: (quality: StreamQualityPreference) => void;
   setAutoRadio: (enabled: boolean) => void;
-  setDynamicGlow: (enabled: boolean) => void;
+  setCacheSongs: (enabled: boolean) => void;
+  setPlaybackEngine: (engine: "auto" | "newpipe") => void;
   toggleLike: (track: Track) => Promise<boolean>;
   isLiked: (videoId: string) => boolean;
   logHistory: (track: Track) => Promise<void>;
   refreshCollections: () => Promise<void>;
   createPlaylist: (name: string, description?: string) => Promise<number>;
   deletePlaylist: (playlistId: number) => Promise<void>;
+  renamePlaylist: (playlistId: number, name: string) => Promise<void>;
   addToPlaylist: (playlistId: number, track: Track) => Promise<void>;
   removeFromPlaylist: (playlistId: number, videoId: string) => Promise<void>;
   startDownload: (track: Track) => Promise<boolean>;
@@ -64,39 +71,49 @@ function applyUniwindTheme(theme: ThemePreference): void {
     systemThemeSyncTimer = null;
   }
   try {
-    if (theme === 'system') {
-      Appearance.setColorScheme('auto' as Parameters<typeof Appearance.setColorScheme>[0]);
-      Uniwind.setTheme('system');
+    Uniwind.setTheme(theme === "system" ? "system" : theme);
+    if (theme === "system") {
       systemThemeSyncTimer = setTimeout(() => {
         systemThemeSyncTimer = null;
-        if (settingsStorage.getTheme() === 'system') {
-          Uniwind.setTheme('system');
+        if (settingsStorage.getTheme() === "system") {
+          Uniwind.setTheme("system");
         }
       }, 120);
-    } else {
-      Uniwind.setTheme(theme);
     }
-  } catch {
-  }
+  } catch {}
 }
 async function fetchCollectionsSnapshot() {
-  const [likedIds, likedTracks, localPlaylists, recentHistory, downloadedTracks] =
-    await Promise.all([
-      getLikedTrackIds(),
-      getLikedTracks(),
-      getLocalPlaylists(),
-      getRecentHistory(25),
-      getDownloadedTracks(),
-    ]);
-  return { likedIds, likedTracks, localPlaylists, recentHistory, downloadedTracks };
+  const [
+    likedIds,
+    likedTracks,
+    localPlaylists,
+    recentHistory,
+    downloadedTracks,
+  ] = await Promise.all([
+    getLikedTrackIds(),
+    getLikedTracks(),
+    getLocalPlaylists(),
+    getRecentHistory(25),
+    getDownloadedTracks(),
+  ]);
+  return {
+    likedIds,
+    downloadedIds: new Set(downloadedTracks.map((d) => d.videoId)),
+    likedTracks,
+    localPlaylists,
+    recentHistory,
+    downloadedTracks,
+  };
 }
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,
-  theme: 'dark',
-  quality: 'high',
+  theme: "system",
+  quality: "high",
   autoRadio: true,
-  dynamicGlow: true,
+  cacheSongs: true,
+  playbackEngine: "auto",
   likedIds: new Set<string>(),
+  downloadedIds: new Set<string>(),
   likedTracks: [],
   localPlaylists: [],
   recentHistory: [],
@@ -108,10 +125,18 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const theme = settingsStorage.getTheme();
     const quality = settingsStorage.getQuality();
     const autoRadio = settingsStorage.getAutoRadio();
-    const dynamicGlow = settingsStorage.getDynamicGlow();
+    const cacheSongs = settingsStorage.getCacheSongs();
+    const playbackEngine = settingsStorage.getPlaybackEngine();
     const recentSearches = settingsStorage.getRecentSearches();
     applyUniwindTheme(theme);
-    set({ theme, quality, autoRadio, dynamicGlow, recentSearches });
+    set({
+      theme,
+      quality,
+      autoRadio,
+      cacheSongs,
+      playbackEngine,
+      recentSearches,
+    });
     try {
       const snapshot = await fetchCollectionsSnapshot();
       set({ hydrated: true, ...snapshot });
@@ -136,13 +161,20 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     settingsStorage.setAutoRadio(enabled);
     set({ autoRadio: enabled });
   },
-  setDynamicGlow: (enabled) => {
-    settingsStorage.setDynamicGlow(enabled);
-    set({ dynamicGlow: enabled });
+  setCacheSongs: (enabled) => {
+    settingsStorage.setCacheSongs(enabled);
+    set({ cacheSongs: enabled });
+  },
+  setPlaybackEngine: (engine) => {
+    settingsStorage.setPlaybackEngine(engine);
+    set({ playbackEngine: engine });
   },
   toggleLike: async (track) => {
     const liked = await toggleTrackLike(track);
-    const [likedIds, likedTracks] = await Promise.all([getLikedTrackIds(), getLikedTracks()]);
+    const [likedIds, likedTracks] = await Promise.all([
+      getLikedTrackIds(),
+      getLikedTracks(),
+    ]);
     set({ likedIds, likedTracks });
     return liked;
   },
@@ -152,8 +184,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       await recordPlayHistory(track);
       const recentHistory = await getRecentHistory(25);
       set({ recentHistory });
-    } catch {
-    }
+    } catch {}
   },
   createPlaylist: async (name, description) => {
     const id = await createLocalPlaylist(name, description);
@@ -163,6 +194,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
   deletePlaylist: async (playlistId) => {
     await deleteLocalPlaylist(playlistId);
+    const localPlaylists = await getLocalPlaylists();
+    set({ localPlaylists });
+  },
+  renamePlaylist: async (playlistId, name) => {
+    await renameLocalPlaylist(playlistId, name);
     const localPlaylists = await getLocalPlaylists();
     set({ localPlaylists });
   },
@@ -188,18 +224,26 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     try {
       await downloadTrackOffline(track, quality, (progress) => {
         set((s) => ({
-          downloadProgress: { ...s.downloadProgress, [track.videoId]: progress },
+          downloadProgress: {
+            ...s.downloadProgress,
+            [track.videoId]: progress,
+          },
         }));
       });
       const downloadedTracks = await getDownloadedTracks();
       set((s) => {
         const nextProgress = { ...s.downloadProgress };
         delete nextProgress[track.videoId];
-        return { downloadedTracks, downloadProgress: nextProgress };
+        return {
+          downloadedTracks,
+          downloadedIds: new Set(downloadedTracks.map((d) => d.videoId)),
+          downloadProgress: nextProgress,
+        };
       });
       return true;
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to download track';
+      const message =
+        err instanceof Error ? err.message : "Unable to download track";
       set((s) => {
         const nextProgress = { ...s.downloadProgress };
         delete nextProgress[track.videoId];
@@ -215,7 +259,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   deleteDownload: async (videoId, localUri) => {
     await removeOfflineDownload(videoId, localUri);
     const downloadedTracks = await getDownloadedTracks();
-    set({ downloadedTracks });
+    set({
+      downloadedTracks,
+      downloadedIds: new Set(downloadedTracks.map((d) => d.videoId)),
+    });
   },
   addSearchQuery: (query) => {
     const updated = settingsStorage.addRecentSearch(query);

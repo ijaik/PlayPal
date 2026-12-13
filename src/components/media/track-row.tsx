@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics';
+import * as Haptics from "expo-haptics";
 import {
   CheckCircle2,
   Download,
@@ -6,13 +6,14 @@ import {
   MoreVertical,
   Music2,
   Play,
-} from 'lucide-react-native';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { ExpoImage } from '@/components/ui/primitives';
-import { useThemeColor } from '@/lib/use-theme-color';
-import { useLibraryStore } from '@/stores/useLibraryStore';
-import { usePlayerStore } from '@/stores/usePlayerStore';
-import type { Track } from '@/types/music';
+} from "lucide-react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { useShallow } from "zustand/react/shallow";
+import { ExpoImage } from "@/components/ui/primitives";
+import { useThemeColor } from "@/lib/use-theme-color";
+import { useLibraryStore } from "@/stores/useLibraryStore";
+import { usePlayerStore } from "@/stores/usePlayerStore";
+import type { Track } from "@/types/music";
 type TrackRowProps = {
   track: Track;
   index?: number;
@@ -29,20 +30,34 @@ export function TrackRow({
   onMorePress,
   className,
 }: TrackRowProps) {
-  const currentVideoId = usePlayerStore((s) => s.currentTrack?.videoId);
-  const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const isLiked = useLibraryStore((s) => s.likedIds.has(track.videoId));
-  const downloadProgress = useLibraryStore((s) => s.downloadProgress[track.videoId]);
-  const isDownloaded = useLibraryStore((s) =>
-    s.downloadedTracks.some((d) => d.videoId === track.videoId)
+  const { currentVideoId, isPlaying } = usePlayerStore(
+    useShallow((s) => ({
+      currentVideoId: s.currentTrack?.videoId,
+      isPlaying: s.isPlaying,
+    })),
   );
-  const toggleLike = useLibraryStore((s) => s.toggleLike);
-  const primaryColor = useThemeColor('--color-primary', '#F59E0B');
-  const mutedColor = useThemeColor('--color-muted', '#9396A6');
-  const successColor = useThemeColor('--color-success', '#10B981');
+  const { isLiked, isDownloaded, downloadProgress, toggleLike } =
+    useLibraryStore(
+      useShallow((s) => ({
+        isLiked: s.likedIds.has(track.videoId),
+        isDownloaded: s.downloadedIds.has(track.videoId),
+        downloadProgress: s.downloadProgress[track.videoId],
+        toggleLike: s.toggleLike,
+      })),
+    );
+  const primaryColor = useThemeColor("--color-primary", "#F0F0ED");
+  const mutedColor = useThemeColor("--color-muted", "#A3A3A3");
+  const successColor = useThemeColor("--color-success", "#70C995");
+  const onMediaColor = useThemeColor("--color-on-media", "#FFFFFF");
   const isActive = currentVideoId === track.videoId;
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${track.title} by ${track.artistNames}`}
+      accessibilityState={{
+        selected: isActive,
+        busy: typeof downloadProgress === "number",
+      }}
       onPress={() => {
         void Haptics.selectionAsync();
         onPress();
@@ -54,10 +69,10 @@ export function TrackRow({
         }
       }}
       className={`flex-row items-center gap-3 rounded-2xl px-3 py-2.5 active:bg-surface-elevated ${
-        isActive ? 'bg-moment-soft/60' : 'bg-transparent'
-      } ${className ?? ''}`}
+        isActive ? "bg-moment-soft/60" : "bg-transparent"
+      } ${className ?? ""}`}
     >
-      {showIndex && typeof index === 'number' ? (
+      {showIndex && typeof index === "number" ? (
         <View className="w-6 items-center justify-center">
           {isActive ? (
             <Play size={14} color={primaryColor} fill={primaryColor} />
@@ -80,7 +95,7 @@ export function TrackRow({
           </View>
         )}
         {isActive ? (
-          <View className="absolute inset-0 items-center justify-center bg-black/45">
+          <View className="absolute inset-0 items-center justify-center bg-scrim">
             {isPlaying ? (
               <View className="flex-row items-end gap-0.5">
                 <View className="h-2.5 w-1 rounded-full bg-primary" />
@@ -88,7 +103,7 @@ export function TrackRow({
                 <View className="h-3 w-1 rounded-full bg-primary" />
               </View>
             ) : (
-              <Play size={14} color="#FFFFFF" fill="#FFFFFF" />
+              <Play size={14} color={onMediaColor} fill={onMediaColor} />
             )}
           </View>
         ) : null}
@@ -97,7 +112,7 @@ export function TrackRow({
         <Text
           numberOfLines={1}
           className={`text-[15px] font-semibold leading-5 ${
-            isActive ? 'text-primary' : 'text-foreground'
+            isActive ? "text-primary" : "text-foreground"
           }`}
         >
           {track.title}
@@ -105,39 +120,53 @@ export function TrackRow({
         <View className="mt-0.5 flex-row items-center gap-1.5">
           {isDownloaded ? (
             <CheckCircle2 size={12} color={successColor} />
-          ) : typeof downloadProgress === 'number' ? (
+          ) : typeof downloadProgress === "number" ? (
             <ActivityIndicator size="small" colorClassName="accent-primary" />
           ) : null}
-          <Text numberOfLines={1} className="flex-1 text-xs font-medium text-muted">
+          <Text
+            numberOfLines={1}
+            className="flex-1 text-xs font-medium text-muted"
+          >
             {track.artistNames}
           </Text>
         </View>
       </View>
-      <View className="flex-row items-center gap-1">
-        {track.durationText && track.durationText !== '0:00' ? (
-          <Text className="mr-1 font-mono text-[11px] text-muted">{track.durationText}</Text>
+      <View className="flex-row items-center gap-2">
+        {track.durationText && track.durationText !== "0:00" ? (
+          <Text className="mr-1 font-mono text-[11px] text-muted">
+            {track.durationText}
+          </Text>
         ) : null}
         <Pressable
-          hitSlop={8}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel={
+            isLiked
+              ? `Remove ${track.title} from liked songs`
+              : `Like ${track.title}`
+          }
+          accessibilityState={{ selected: isLiked }}
           onPress={() => {
             void Haptics.selectionAsync();
             void toggleLike(track);
           }}
-          className="h-8 w-8 items-center justify-center rounded-full active:bg-surface-elevated"
+          className="h-10 w-10 items-center justify-center rounded-full active:bg-surface-elevated"
         >
           <Heart
             size={16}
             color={isLiked ? primaryColor : mutedColor}
-            fill={isLiked ? primaryColor : 'transparent'}
+            fill={isLiked ? primaryColor : "transparent"}
           />
         </Pressable>
         {onMorePress ? (
           <Pressable
-            hitSlop={8}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel={`More options for ${track.title}`}
             onPress={() => onMorePress(track)}
-            className="h-8 w-8 items-center justify-center rounded-full active:bg-surface-elevated"
+            className="h-10 w-10 items-center justify-center rounded-full active:bg-surface-elevated"
           >
-            {typeof downloadProgress === 'number' ? (
+            {typeof downloadProgress === "number" ? (
               <Download size={16} color={primaryColor} />
             ) : (
               <MoreVertical size={16} color={mutedColor} />

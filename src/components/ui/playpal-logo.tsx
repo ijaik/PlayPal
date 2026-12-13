@@ -1,6 +1,5 @@
-import { useId } from 'react';
 import { Text, View } from 'react-native';
-import Svg, { Defs, Ellipse, G, LinearGradient, Path, Stop } from 'react-native-svg';
+import Svg, { Ellipse, G, Path } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
 type PlayPalLogoProps = {
   size?: number;
@@ -9,25 +8,17 @@ type PlayPalLogoProps = {
   className?: string;
 };
 export function PlayPalLogo({
-  size = 32,
+  size = 34,
   color,
   noteColor,
   className,
 }: PlayPalLogoProps) {
-  const gradId = `playpalNoteGrad-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const foreground = useCSSVariable('--color-foreground');
-  const handStroke = color ?? (typeof foreground === 'string' ? foreground : '#F6F3FF');
-  const noteStroke = noteColor ?? `url(#${gradId})`;
+  const handStroke = color ?? (typeof foreground === 'string' ? foreground : '#F5F5F2');
+  const noteStroke = noteColor ?? handStroke;
   return (
-    <View className={`items-center justify-center ${className ?? ''}`}>
+    <View className={`shrink-0 items-center justify-center ${className ?? ''}`}>
       <Svg width={size} height={size} viewBox="0 0 1024 1024" fill="none">
-        <Defs>
-          <LinearGradient id={gradId} x1="15%" y1="0%" x2="85%" y2="100%">
-            <Stop offset="0%" stopColor="#FFC266" />
-            <Stop offset="52%" stopColor="#FF5E7E" />
-            <Stop offset="100%" stopColor="#9B5CFF" />
-          </LinearGradient>
-        </Defs>
         <G
           transform="translate(512 512) scale(0.84) translate(-512 -512)"
           fill="none"
@@ -59,19 +50,25 @@ export function PlayPalWordmark({
   showTagline = false,
   className,
 }: PlayPalWordmarkProps) {
-  const logoSize = size === 'lg' ? 38 : size === 'sm' ? 24 : 30;
+  const logoSize = size === 'lg' ? 58 : size === 'sm' ? 38 : 48;
   const titleSizeClass =
-    size === 'lg' ? 'text-2xl' : size === 'sm' ? 'text-base' : 'text-xl';
+    size === 'lg' ? 'text-2xl' : size === 'sm' ? 'text-lg' : 'text-xl';
   return (
-    <View className={`flex-row items-center gap-2.5 ${className ?? ''}`}>
+    <View className={`min-w-0 flex-row items-center ${className ?? ''}`}>
       <PlayPalLogo size={logoSize} />
-      <View>
-        <Text className={`font-extrabold tracking-tight text-foreground ${titleSizeClass}`}>
+      <View className="min-w-0 shrink">
+        <Text
+          numberOfLines={1}
+          className={`font-extrabold leading-tight tracking-tight text-foreground ${titleSizeClass}`}
+        >
           Play<Text className="text-primary">Pal</Text>
         </Text>
         {showTagline ? (
-          <Text className="text-[11px] font-medium tracking-wide text-muted">
-            PLAY A MOMENT
+          <Text
+            numberOfLines={1}
+            className="text-[10px] font-semibold leading-4 tracking-wide text-muted"
+          >
+            PLAY YOUR MOMENT
           </Text>
         ) : null}
       </View>

@@ -1,5 +1,9 @@
-import Storage from 'expo-sqlite/kv-store';
-import type { StreamQualityPreference, ThemePreference, Track } from '@/types/music';
+import Storage from "expo-sqlite/kv-store";
+import type {
+  StreamQualityPreference,
+  ThemePreference,
+  Track,
+} from "@/types/music";
 const memoryFallback = new Map<string, string>();
 function readRaw(key: string): string | null {
   if (memoryFallback.has(key)) {
@@ -19,66 +23,73 @@ function writeRaw(key: string, value: string): void {
   memoryFallback.set(key, value);
   try {
     Storage.setItemSync(key, value);
-  } catch {
-  }
+  } catch {}
 }
 function removeRaw(key: string): void {
   memoryFallback.delete(key);
   try {
     Storage.removeItemSync(key);
-  } catch {
-  }
+  } catch {}
 }
 const KEYS = {
-  THEME: 'pref.theme',
-  QUALITY: 'pref.quality',
-  AUTO_RADIO: 'pref.autoRadio',
-  DYNAMIC_GLOW: 'pref.dynamicGlow',
-  RECENT_SEARCHES: 'search.recent',
-  LAST_QUEUE: 'player.lastQueue',
-  LAST_INDEX: 'player.lastIndex',
+  THEME: "pref.theme",
+  QUALITY: "pref.quality",
+  AUTO_RADIO: "pref.autoRadio",
+  CACHE_SONGS: "pref.cacheSongs",
+  PLAYBACK_ENGINE: "pref.playbackEngine",
+  RECENT_SEARCHES: "search.recent",
+  LAST_QUEUE: "player.lastQueue",
+  LAST_INDEX: "player.lastIndex",
 } as const;
 export const settingsStorage = {
   getTheme(): ThemePreference {
     const val = readRaw(KEYS.THEME);
-    if (val === 'dark' || val === 'amoled' || val === 'light' || val === 'system') {
+    if (val === "dark" || val === "light" || val === "system") {
       return val;
     }
-    return 'dark';
+    return "system";
   },
   setTheme(theme: ThemePreference): void {
     writeRaw(KEYS.THEME, theme);
   },
   getQuality(): StreamQualityPreference {
     const val = readRaw(KEYS.QUALITY);
-    if (val === 'high' || val === 'medium' || val === 'saver') {
+    if (val === "high" || val === "medium" || val === "saver") {
       return val;
     }
-    return 'high';
+    return "high";
   },
   setQuality(quality: StreamQualityPreference): void {
     writeRaw(KEYS.QUALITY, quality);
   },
   getAutoRadio(): boolean {
     const val = readRaw(KEYS.AUTO_RADIO);
-    return val === null ? true : val === 'true';
+    return val === null ? true : val === "true";
   },
   setAutoRadio(enabled: boolean): void {
     writeRaw(KEYS.AUTO_RADIO, String(enabled));
   },
-  getDynamicGlow(): boolean {
-    const val = readRaw(KEYS.DYNAMIC_GLOW);
-    return val === null ? true : val === 'true';
+  getCacheSongs(): boolean {
+    const val = readRaw(KEYS.CACHE_SONGS);
+    return val === null ? true : val === "true";
   },
-  setDynamicGlow(enabled: boolean): void {
-    writeRaw(KEYS.DYNAMIC_GLOW, String(enabled));
+  setCacheSongs(enabled: boolean): void {
+    writeRaw(KEYS.CACHE_SONGS, String(enabled));
+  },
+  getPlaybackEngine(): "auto" | "newpipe" {
+    return readRaw(KEYS.PLAYBACK_ENGINE) === "newpipe" ? "newpipe" : "auto";
+  },
+  setPlaybackEngine(engine: "auto" | "newpipe"): void {
+    writeRaw(KEYS.PLAYBACK_ENGINE, engine);
   },
   getRecentSearches(): string[] {
     try {
       const raw = readRaw(KEYS.RECENT_SEARCHES);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((x): x is string => typeof x === "string")
+        : [];
     } catch {
       return [];
     }
@@ -87,7 +98,7 @@ export const settingsStorage = {
     const cleaned = query.trim();
     if (!cleaned) return this.getRecentSearches();
     const existing = this.getRecentSearches().filter(
-      (q) => q.toLowerCase() !== cleaned.toLowerCase()
+      (q) => q.toLowerCase() !== cleaned.toLowerCase(),
     );
     const updated = [cleaned, ...existing].slice(0, 12);
     writeRaw(KEYS.RECENT_SEARCHES, JSON.stringify(updated));
@@ -110,7 +121,10 @@ export const settingsStorage = {
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return { queue: [], index: 0 };
       const safeIdx = Number.isFinite(index) ? index : 0;
-      return { queue: parsed as Track[], index: Math.max(0, Math.min(safeIdx, parsed.length - 1)) };
+      return {
+        queue: parsed as Track[],
+        index: Math.max(0, Math.min(safeIdx, parsed.length - 1)),
+      };
     } catch {
       return { queue: [], index: 0 };
     }
@@ -120,7 +134,6 @@ export const settingsStorage = {
       const trimmed = queue.slice(0, 50);
       writeRaw(KEYS.LAST_QUEUE, JSON.stringify(trimmed));
       writeRaw(KEYS.LAST_INDEX, String(index));
-    } catch {
-    }
+    } catch {}
   },
 };

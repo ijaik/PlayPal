@@ -4,17 +4,17 @@
     "slug": "PlayPal",
     "version": "1.0.0",
     "platforms": ["android"],
-    "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "orientation": "default",
+    "icon": "./assets/images/icon-light.png",
     "scheme": "playpal",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.playpal.music",
       "adaptiveIcon": {
-        "backgroundColor": "#1A1530",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#F5F5F2",
+        "foregroundImage": "./assets/images/icon-foreground-light.png",
+        "backgroundImage": "./assets/images/icon-background-light.png",
+        "monochromeImage": "./assets/images/icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
@@ -29,9 +29,13 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#1A1530",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200
+          "backgroundColor": "#F5F5F2",
+          "image": "./assets/images/icon-foreground-light.png",
+          "imageWidth": 200,
+          "dark": {
+            "backgroundColor": "#111111",
+            "image": "./assets/images/icon-foreground-dark.png"
+          }
         }
       ],
       [

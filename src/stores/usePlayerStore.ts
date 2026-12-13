@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { applyDynamicMomentAccent } from '@/lib/theme-glow';
 import { playbackController } from '@/services/audio/playbackController';
 import { applyQueueReorder, buildUpcomingItems } from '@/services/audio/queueUtils';
 import { fetchLyricsForTrack } from '@/services/lyrics/lrclib';
@@ -7,6 +6,7 @@ import { settingsStorage } from '@/services/storage/settings';
 import { fetchUpNextRadio } from '@/services/ytmusic/api';
 import type { LyricsResult, RepeatMode, Track } from '@/types/music';
 import { useLibraryStore } from './useLibraryStore';
+import { useProgressStore } from './useProgressStore';
 type PlayerState = {
   queue: Track[];
   originalQueue: Track[];
@@ -16,12 +16,9 @@ type PlayerState = {
   isBuffering: boolean;
   isResolving: boolean;
   playbackError: string | null;
-  currentTime: number;
-  duration: number;
   playbackRate: number;
   shuffle: boolean;
   repeatMode: RepeatMode;
-  momentAccentColor: string;
   sleepTimerEndsAt: number | null;
   lyrics: LyricsResult | null;
   lyricsLoading: boolean;
@@ -82,9 +79,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     })();
   };
   const activateTrack = async (track: Track, queue: Track[], index: number) => {
-    const { quality, dynamicGlow } = useLibraryStore.getState();
+    const { quality } = useLibraryStore.getState();
     const upcoming = buildUpcomingItems(queue, index, get().repeatMode);
-    const momentAccentColor = applyDynamicMomentAccent(track.videoId, dynamicGlow);
     settingsStorage.saveLastQueueSnapshot(queue, index);
     set({
       queue,
@@ -94,11 +90,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       isBuffering: false,
       isResolving: true,
       playbackError: null,
-      currentTime: 0,
-      duration: track.durationSec || 0,
-      momentAccentColor,
       lyrics: null,
     });
+    useProgressStore.getState().setProgress(0, track.durationSec || 0);
     void useLibraryStore.getState().logHistory(track);
     try {
       const started = await playbackController.playTrack(track, quality, upcoming);
@@ -125,24 +119,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     isBuffering: false,
     isResolving: false,
     playbackError: null,
-    currentTime: 0,
-    duration: 0,
     playbackRate: 1,
     shuffle: false,
     repeatMode: 'off',
-    momentAccentColor: '#F59E0B',
     sleepTimerEndsAt: null,
     lyrics: null,
     lyricsLoading: false,
     init: () => {
       playbackController.setCallbacks({
         onStatus: (status) => {
-          set((state) => ({
-            isPlaying: status.playing,
-            isBuffering: status.isBuffering,
-            currentTime: status.currentTime,
-            duration: status.duration > 0 ? status.duration : state.currentTrack?.durationSec ?? 0,
-          }));
+          set({ isPlaying: status.playing, isBuffering: status.isBuffering });
+          useProgressStore
+            .getState()
+            .setProgress(
+              status.currentTime,
+              status.duration > 0 ? status.duration : get().currentTrack?.durationSec ?? 0
+            );
         },
         onTrackFinished: () => {
           const state = get();
@@ -171,18 +163,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const snapshot = settingsStorage.getLastQueueSnapshot();
       if (snapshot.queue.length > 0) {
         const restored = snapshot.queue[snapshot.index] ?? snapshot.queue[0];
-        const momentAccentColor = applyDynamicMomentAccent(
-          restored.videoId,
-          useLibraryStore.getState().dynamicGlow
-        );
         set({
           queue: snapshot.queue,
           originalQueue: snapshot.queue,
           queueIndex: snapshot.index,
           currentTrack: restored,
-          duration: restored.durationSec || 0,
-          momentAccentColor,
         });
+        useProgressStore.getState().setProgress(0, restored.durationSec || 0);
       }
     },
     playTrack: async (track, newQueue, startIndex) => {
@@ -236,11 +223,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
     skipPrevious: async () => {
-      const { queue, queueIndex, currentTime, repeatMode } = get();
+      const { queue, queueIndex, repeatMode } = get();
       if (queue.length === 0) return;
-      if (currentTime > 3) {
+      if (useProgressStore.getState().currentTime > 3) {
         await playbackController.seekTo(0);
-        set({ currentTime: 0 });
+        useProgressStore.getState().setProgress(0, get().currentTrack?.durationSec ?? 0);
         return;
       }
       const prevIdx = queueIndex - 1;
@@ -251,11 +238,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         await activateTrack(queue[lastIdx], queue, lastIdx);
       } else {
         await playbackController.seekTo(0);
-        set({ currentTime: 0 });
+        useProgressStore.getState().setProgress(0, get().currentTrack?.durationSec ?? 0);
       }
     },
     seekTo: async (seconds) => {
-      set({ currentTime: seconds });
+      useProgressStore
+        .getState()
+        .setProgress(
+          seconds,
+          useProgressStore.getState().duration || get().currentTrack?.durationSec || 0
+        );
       await playbackController.seekTo(seconds);
     },
     jumpToQueueIndex: async (index) => {

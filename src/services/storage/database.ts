@@ -1,8 +1,22 @@
-import { File } from 'expo-file-system';
-import * as SQLite from 'expo-sqlite';
-import type { DownloadRecord, LocalPlaylist, Track } from '@/types/music';
+import { File, Paths } from "expo-file-system";
+import * as SQLite from "expo-sqlite";
+import type { DownloadRecord, LocalPlaylist, Track } from "@/types/music";
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 const MAX_HISTORY_ROWS = 250;
+const SCHEMA_VERSION = 1;
+const DB_BACKUP_NAME = "playpal-db-backup.sqlite";
+const AUDIO_CACHE_SQL = `
+CREATE TABLE IF NOT EXISTS audio_cache (
+  video_id TEXT PRIMARY KEY NOT NULL,
+  rel_path TEXT NOT NULL,
+  mime_type TEXT NOT NULL DEFAULT 'audio/mp4',
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  cached_at INTEGER NOT NULL,
+  last_played_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audio_cache_last_played ON audio_cache(last_played_at DESC);
+`;
 const SCHEMA_SQL = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -53,12 +67,45 @@ CREATE TABLE IF NOT EXISTS downloads (
   downloaded_at INTEGER NOT NULL,
   FOREIGN KEY (video_id) REFERENCES tracks(video_id) ON DELETE CASCADE
 );
-`;
+CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status);
+CREATE INDEX IF NOT EXISTS idx_playlist_tracks_order ON playlist_tracks(playlist_id, position);
+CREATE INDEX IF NOT EXISTS idx_tracks_liked ON tracks(is_liked, liked_at DESC);
+${AUDIO_CACHE_SQL}`;
+function deleteDbBackup(): void {
+  try {
+    const backup = new File(Paths.document, DB_BACKUP_NAME);
+    if (backup.exists) backup.delete();
+  } catch {}
+}
+async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
+  const row = await db.getFirstAsync<{ user_version: number }>(
+    "PRAGMA user_version",
+  );
+  const version = row?.user_version ?? 0;
+  if (version >= SCHEMA_VERSION) return;
+  if (version === 0) {
+    try {
+      const backup = new File(Paths.document, DB_BACKUP_NAME);
+      if (backup.exists) backup.delete();
+      await db.execAsync(`VACUUM INTO '${backup.uri.replace(/'/g, "''")}'`);
+    } catch {}
+  }
+  try {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(AUDIO_CACHE_SQL);
+      await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    });
+    deleteDbBackup();
+  } catch (err) {
+    console.warn("PlayPal DB migration failed", err);
+  }
+}
 async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
     dbPromise = (async () => {
-      const db = await SQLite.openDatabaseAsync('playpal.db');
+      const db = await SQLite.openDatabaseAsync("playpal.db");
       await db.execAsync(SCHEMA_SQL);
+      await runMigrations(db);
       return db;
     })().catch((err) => {
       dbPromise = null;
@@ -86,14 +133,15 @@ function rowToTrack(row: TrackRow): Track {
   try {
     const parsed = JSON.parse(row.artists_json);
     if (Array.isArray(parsed) && parsed.length > 0) artists = parsed;
-  } catch {
-  }
+  } catch {}
   return {
     videoId: row.video_id,
     title: row.title,
     artists,
     artistNames: row.artist_names,
-    album: row.album_name ? { id: row.album_id ?? undefined, name: row.album_name } : undefined,
+    album: row.album_name
+      ? { id: row.album_id ?? undefined, name: row.album_name }
+      : undefined,
     durationSec: row.duration_sec,
     durationText: row.duration_text,
     artworkUrl: row.artwork_url,
@@ -126,24 +174,24 @@ export async function upsertTrack(track: Track): Promise<void> {
     track.album?.id ?? null,
     track.album?.name ?? null,
     track.durationSec ?? 0,
-    track.durationText ?? '0:00',
-    track.artworkUrl ?? '',
-    track.artworkThumbUrl ?? null
+    track.durationText ?? "0:00",
+    track.artworkUrl ?? "",
+    track.artworkThumbUrl ?? null,
   );
 }
 export async function toggleTrackLike(track: Track): Promise<boolean> {
   await upsertTrack(track);
   const db = await getDatabase();
   const current = await db.getFirstAsync<{ is_liked: number }>(
-    'SELECT is_liked FROM tracks WHERE video_id = ?',
-    track.videoId
+    "SELECT is_liked FROM tracks WHERE video_id = ?",
+    track.videoId,
   );
   const nextLiked = current?.is_liked === 1 ? 0 : 1;
   await db.runAsync(
-    'UPDATE tracks SET is_liked = ?, liked_at = ? WHERE video_id = ?',
+    "UPDATE tracks SET is_liked = ?, liked_at = ? WHERE video_id = ?",
     nextLiked,
     nextLiked === 1 ? Date.now() : null,
-    track.videoId
+    track.videoId,
   );
   return nextLiked === 1;
 }
@@ -154,14 +202,14 @@ export async function getLikedTracks(): Promise<Track[]> {
      FROM tracks t
      LEFT JOIN downloads d ON d.video_id = t.video_id AND d.status = 'completed'
      WHERE t.is_liked = 1
-     ORDER BY t.liked_at DESC`
+     ORDER BY t.liked_at DESC`,
   );
   return rows.map(rowToTrack);
 }
 export async function getLikedTrackIds(): Promise<Set<string>> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{ video_id: string }>(
-    'SELECT video_id FROM tracks WHERE is_liked = 1'
+    "SELECT video_id FROM tracks WHERE is_liked = 1",
   );
   return new Set(rows.map((r) => r.video_id));
 }
@@ -169,14 +217,14 @@ export async function recordPlayHistory(track: Track): Promise<void> {
   await upsertTrack(track);
   const db = await getDatabase();
   await db.runAsync(
-    'INSERT INTO play_history (video_id, played_at) VALUES (?, ?)',
+    "INSERT INTO play_history (video_id, played_at) VALUES (?, ?)",
     track.videoId,
-    Date.now()
+    Date.now(),
   );
   await db.runAsync(
     `DELETE FROM play_history
      WHERE id NOT IN (SELECT id FROM play_history ORDER BY played_at DESC LIMIT ?)`,
-    MAX_HISTORY_ROWS
+    MAX_HISTORY_ROWS,
   );
 }
 export async function getRecentHistory(limit = 30): Promise<Track[]> {
@@ -189,23 +237,153 @@ export async function getRecentHistory(limit = 30): Promise<Track[]> {
      GROUP BY t.video_id
      ORDER BY last_played DESC
      LIMIT ?`,
-    limit
+    limit,
   );
   return rows.map(rowToTrack);
 }
-export async function createLocalPlaylist(name: string, description?: string): Promise<number> {
+export async function getHistoryPage(limit = 50, offset = 0): Promise<Track[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<TrackRow>(
+    `SELECT t.*, d.local_uri, MAX(h.played_at) AS last_played
+     FROM play_history h
+     JOIN tracks t ON t.video_id = h.video_id
+     LEFT JOIN downloads d ON d.video_id = t.video_id AND d.status = 'completed'
+     GROUP BY t.video_id
+     ORDER BY last_played DESC
+     LIMIT ? OFFSET ?`,
+    limit,
+    offset,
+  );
+  return rows.map(rowToTrack);
+}
+export async function getHistoryCount(): Promise<number> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ total: number }>(
+    "SELECT COUNT(DISTINCT video_id) AS total FROM play_history",
+  );
+  return row?.total ?? 0;
+}
+export async function renameLocalPlaylist(
+  playlistId: number,
+  name: string,
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    "UPDATE playlists SET name = ? WHERE id = ?",
+    name.trim(),
+    playlistId,
+  );
+}
+export type AudioCacheEntry = {
+  videoId: string;
+  relPath: string;
+  mimeType: string;
+  sizeBytes: number;
+  pinned: boolean;
+  cachedAt: number;
+  lastPlayedAt: number;
+};
+type AudioCacheRow = {
+  video_id: string;
+  rel_path: string;
+  mime_type: string;
+  size_bytes: number;
+  pinned: number;
+  cached_at: number;
+  last_played_at: number;
+};
+function rowToAudioCache(row: AudioCacheRow): AudioCacheEntry {
+  return {
+    videoId: row.video_id,
+    relPath: row.rel_path,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    pinned: row.pinned === 1,
+    cachedAt: row.cached_at,
+    lastPlayedAt: row.last_played_at,
+  };
+}
+export async function upsertAudioCacheEntry(
+  entry: AudioCacheEntry,
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    `INSERT INTO audio_cache (video_id, rel_path, mime_type, size_bytes, pinned, cached_at, last_played_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(video_id) DO UPDATE SET
+       rel_path = excluded.rel_path,
+       mime_type = excluded.mime_type,
+       size_bytes = excluded.size_bytes,
+       cached_at = excluded.cached_at,
+       last_played_at = excluded.last_played_at`,
+    entry.videoId,
+    entry.relPath,
+    entry.mimeType,
+    entry.sizeBytes,
+    entry.pinned ? 1 : 0,
+    entry.cachedAt,
+    entry.lastPlayedAt,
+  );
+}
+export async function getAudioCacheEntry(
+  videoId: string,
+): Promise<AudioCacheEntry | null> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<AudioCacheRow>(
+    "SELECT * FROM audio_cache WHERE video_id = ?",
+    videoId,
+  );
+  return row ? rowToAudioCache(row) : null;
+}
+export async function getAudioCacheEntries(): Promise<AudioCacheEntry[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<AudioCacheRow>(
+    "SELECT * FROM audio_cache ORDER BY last_played_at DESC",
+  );
+  return rows.map(rowToAudioCache);
+}
+export async function touchAudioCacheEntry(
+  videoId: string,
+  at = Date.now(),
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    "UPDATE audio_cache SET last_played_at = ? WHERE video_id = ?",
+    at,
+    videoId,
+  );
+}
+export async function setAudioCachePinned(
+  videoId: string,
+  pinned: boolean,
+): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    "UPDATE audio_cache SET pinned = ? WHERE video_id = ?",
+    pinned ? 1 : 0,
+    videoId,
+  );
+}
+export async function deleteAudioCacheEntry(videoId: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync("DELETE FROM audio_cache WHERE video_id = ?", videoId);
+}
+export async function createLocalPlaylist(
+  name: string,
+  description?: string,
+): Promise<number> {
   const db = await getDatabase();
   const result = await db.runAsync(
-    'INSERT INTO playlists (name, description, created_at) VALUES (?, ?, ?)',
+    "INSERT INTO playlists (name, description, created_at) VALUES (?, ?, ?)",
     name.trim(),
     description?.trim() ?? null,
-    Date.now()
+    Date.now(),
   );
   return result.lastInsertRowId;
 }
 export async function deleteLocalPlaylist(playlistId: number): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM playlists WHERE id = ?', playlistId);
+  await db.runAsync("DELETE FROM playlists WHERE id = ?", playlistId);
 }
 export async function getLocalPlaylists(): Promise<LocalPlaylist[]> {
   const db = await getDatabase();
@@ -224,7 +402,7 @@ export async function getLocalPlaylists(): Promise<LocalPlaylist[]> {
      FROM playlists p
      LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
      GROUP BY p.id
-     ORDER BY p.created_at DESC`
+     ORDER BY p.created_at DESC`,
   );
   return rows.map((r) => ({
     id: r.id,
@@ -235,12 +413,15 @@ export async function getLocalPlaylists(): Promise<LocalPlaylist[]> {
     createdAt: r.created_at,
   }));
 }
-export async function addTrackToLocalPlaylist(playlistId: number, track: Track): Promise<void> {
+export async function addTrackToLocalPlaylist(
+  playlistId: number,
+  track: Track,
+): Promise<void> {
   await upsertTrack(track);
   const db = await getDatabase();
   const posRow = await db.getFirstAsync<{ max_pos: number | null }>(
-    'SELECT MAX(position) AS max_pos FROM playlist_tracks WHERE playlist_id = ?',
-    playlistId
+    "SELECT MAX(position) AS max_pos FROM playlist_tracks WHERE playlist_id = ?",
+    playlistId,
   );
   const nextPos = (posRow?.max_pos ?? -1) + 1;
   await db.runAsync(
@@ -249,21 +430,23 @@ export async function addTrackToLocalPlaylist(playlistId: number, track: Track):
     playlistId,
     track.videoId,
     nextPos,
-    Date.now()
+    Date.now(),
   );
 }
 export async function removeTrackFromLocalPlaylist(
   playlistId: number,
-  videoId: string
+  videoId: string,
 ): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
-    'DELETE FROM playlist_tracks WHERE playlist_id = ? AND video_id = ?',
+    "DELETE FROM playlist_tracks WHERE playlist_id = ? AND video_id = ?",
     playlistId,
-    videoId
+    videoId,
   );
 }
-export async function getLocalPlaylistTracks(playlistId: number): Promise<Track[]> {
+export async function getLocalPlaylistTracks(
+  playlistId: number,
+): Promise<Track[]> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<TrackRow>(
     `SELECT t.*, d.local_uri
@@ -272,11 +455,13 @@ export async function getLocalPlaylistTracks(playlistId: number): Promise<Track[
      LEFT JOIN downloads d ON d.video_id = t.video_id AND d.status = 'completed'
      WHERE pt.playlist_id = ?
      ORDER BY pt.position ASC`,
-    playlistId
+    playlistId,
   );
   return rows.map(rowToTrack);
 }
-export async function saveDownloadRecord(record: DownloadRecord): Promise<void> {
+export async function saveDownloadRecord(
+  record: DownloadRecord,
+): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
     `INSERT INTO downloads (video_id, local_uri, mime_type, size_bytes, status, progress, downloaded_at)
@@ -294,21 +479,23 @@ export async function saveDownloadRecord(record: DownloadRecord): Promise<void> 
     record.sizeBytes,
     record.status,
     record.progress,
-    record.downloadedAt
+    record.downloadedAt,
   );
 }
 export async function deleteDownloadRecord(videoId: string): Promise<void> {
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM downloads WHERE video_id = ?', videoId);
+  await db.runAsync("DELETE FROM downloads WHERE video_id = ?", videoId);
 }
-export async function getDownloadedTracks(): Promise<(Track & { download: DownloadRecord })[]> {
+export async function getDownloadedTracks(): Promise<
+  (Track & { download: DownloadRecord })[]
+> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<
     TrackRow & {
       local_uri: string;
       mime_type: string;
       size_bytes: number;
-      status: DownloadRecord['status'];
+      status: DownloadRecord["status"];
       progress: number;
       downloaded_at: number;
     }
@@ -317,7 +504,7 @@ export async function getDownloadedTracks(): Promise<(Track & { download: Downlo
      FROM downloads d
      JOIN tracks t ON t.video_id = d.video_id
      WHERE d.status = 'completed'
-     ORDER BY d.downloaded_at DESC`
+     ORDER BY d.downloaded_at DESC`,
   );
   return rows.map((row) => ({
     ...rowToTrack(row),
@@ -332,12 +519,14 @@ export async function getDownloadedTracks(): Promise<(Track & { download: Downlo
     },
   }));
 }
-export async function getLocalDownloadUri(videoId: string): Promise<string | null> {
+export async function getLocalDownloadUri(
+  videoId: string,
+): Promise<string | null> {
   try {
     const db = await getDatabase();
     const row = await db.getFirstAsync<{ local_uri: string }>(
       "SELECT local_uri FROM downloads WHERE video_id = ? AND status = 'completed'",
-      videoId
+      videoId,
     );
     if (!row?.local_uri) return null;
     const file = new File(row.local_uri);

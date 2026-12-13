@@ -22,6 +22,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { ExpoImage } from '@/components/ui/primitives';
+import { useLayoutMetrics } from '@/lib/use-layout-metrics';
 import { useThemeColor } from '@/lib/use-theme-color';
 import type { Track } from '@/types/music';
 const ROW_HEIGHT = 64;
@@ -45,6 +46,8 @@ export function QueueList({
   onRemove,
   onReorder,
 }: QueueListProps) {
+  const { fontScale } = useLayoutMetrics();
+  const rowHeight = Math.round(ROW_HEIGHT * Math.min(Math.max(fontScale, 1), 1.6));
   const [isDragging, setIsDragging] = useState(false);
   const draggingIndexSV = useSharedValue(-1);
   const targetIndexSV = useSharedValue(-1);
@@ -82,6 +85,7 @@ export function QueueList({
             item={item}
             index={index}
             queueLength={queue.length}
+            rowHeight={rowHeight}
             isCurrent={index === queueIndex}
             draggingIndexSV={draggingIndexSV}
             targetIndexSV={targetIndexSV}
@@ -100,6 +104,7 @@ type QueueRowProps = {
   item: Track;
   index: number;
   queueLength: number;
+  rowHeight: number;
   isCurrent: boolean;
   draggingIndexSV: SharedValue<number>;
   targetIndexSV: SharedValue<number>;
@@ -113,6 +118,7 @@ function QueueRow({
   item,
   index,
   queueLength,
+  rowHeight,
   isCurrent,
   draggingIndexSV,
   targetIndexSV,
@@ -123,7 +129,8 @@ function QueueRow({
   onDragStateChange,
 }: QueueRowProps) {
   const reducedMotion = useReducedMotion();
-  const mutedColor = useThemeColor('--color-muted', '#9396A6');
+  const mutedColor = useThemeColor('--color-muted', '#A3A3A3');
+  const onMediaColor = useThemeColor('--color-on-media', '#FFFFFF');
   const swipeX = useSharedValue(0);
   const swipeContextX = useSharedValue(0);
   const rowWidthSV = useSharedValue(320);
@@ -147,13 +154,13 @@ function QueueRow({
       scheduleOnRN(triggerDragStartHaptic);
     },
     onUpdate: (e) => {
-      const minY = -index * ROW_HEIGHT;
-      const maxY = (queueLength - 1 - index) * ROW_HEIGHT;
+      const minY = -index * rowHeight;
+      const maxY = (queueLength - 1 - index) * rowHeight;
       const clamped = Math.min(maxY, Math.max(minY, e.translationY));
       dragYSV.set(clamped);
       const nextTarget = Math.min(
         queueLength - 1,
-        Math.max(0, Math.round(index + clamped / ROW_HEIGHT))
+        Math.max(0, Math.round(index + clamped / rowHeight))
       );
       if (nextTarget !== targetIndexSV.get()) {
         targetIndexSV.set(nextTarget);
@@ -177,7 +184,7 @@ function QueueRow({
         scheduleOnRN(onDragStateChange, false);
         return;
       }
-      const destOffset = (to - from) * ROW_HEIGHT;
+      const destOffset = (to - from) * rowHeight;
       dragYSV.set(
         withTiming(
           destOffset,
@@ -255,9 +262,9 @@ function QueueRow({
     let shift = 0;
     if (dragging >= 0 && target >= 0) {
       if (dragging < target && index > dragging && index <= target) {
-        shift = -ROW_HEIGHT;
+        shift = -rowHeight;
       } else if (dragging > target && index >= target && index < dragging) {
-        shift = ROW_HEIGHT;
+        shift = rowHeight;
       }
     }
     return {
@@ -272,7 +279,7 @@ function QueueRow({
         { scale: 1 },
       ],
     };
-  }, [index, reducedMotion]);
+  }, [index, reducedMotion, rowHeight]);
   const swipeStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: swipeX.get() }],
   }));
@@ -285,8 +292,8 @@ function QueueRow({
       onLayout={(e) => {
         rowWidthSV.set(e.nativeEvent.layout.width);
       }}
-      style={reorderStyle}
-      className="h-16 justify-center overflow-hidden rounded-xl"
+      style={[reorderStyle, { height: rowHeight }]}
+      className="justify-center overflow-hidden rounded-xl"
     >
       {!isCurrent ? (
         <Animated.View
@@ -294,17 +301,20 @@ function QueueRow({
           style={deleteBgStyle}
           className="absolute inset-0 flex-row items-center justify-end gap-2 rounded-xl bg-danger/90 px-4"
         >
-          <Text className="text-xs font-bold text-white">Remove</Text>
-          <Trash2 size={17} color="#FFFFFF" />
+          <Text className="text-xs font-bold text-on-media">Remove</Text>
+          <Trash2 size={17} color={onMediaColor} />
         </Animated.View>
       ) : null}
       <GestureDetector gesture={rowGesture}>
-        <Animated.View style={swipeStyle} className="h-16 justify-center">
+        <Animated.View style={[swipeStyle, { height: rowHeight }]} className="justify-center">
           <Pressable
             onPress={() => {
               void Haptics.selectionAsync();
               onSelect(index);
             }}
+            accessibilityRole="button"
+            accessibilityLabel={`${item.title} by ${item.artistNames}`}
+            accessibilityState={{ selected: isCurrent }}
             accessibilityActions={[
               ...(index > 0 ? [{ name: 'moveUp', label: 'Move up in queue' }] : []),
               ...(index < queueLength - 1
@@ -321,9 +331,9 @@ function QueueRow({
                 onRemove(index);
               }
             }}
-            className={`h-15 flex-row items-center gap-2.5 rounded-xl px-2.5 ${
-              isCurrent ? 'bg-moment-soft/90' : 'bg-surface/95 active:bg-surface-elevated'
-            }`}
+            style={{ height: Math.max(48, rowHeight - 4) }}
+            className={`flex-row items-center gap-2.5 rounded-xl px-2.5 ${isCurrent ? 'bg-moment-soft/90' : 'bg-surface/95 active:bg-surface-elevated'
+              }`}
           >
             <ExpoImage
               source={{ uri: item.artworkThumbUrl || item.artworkUrl }}
@@ -333,9 +343,8 @@ function QueueRow({
             <View className="flex-1 pr-1">
               <Text
                 numberOfLines={1}
-                className={`text-sm font-semibold ${
-                  isCurrent ? 'text-primary' : 'text-foreground'
-                }`}
+                className={`text-sm font-semibold ${isCurrent ? 'text-primary' : 'text-foreground'
+                  }`}
               >
                 {item.title}
               </Text>
@@ -344,38 +353,40 @@ function QueueRow({
               </Text>
             </View>
             {queueLength > 1 ? (
-              <View className="flex-row items-center gap-1">
+              <View className="flex-row items-center gap-3">
                 <Pressable
                   disabled={index === 0}
-                  hitSlop={6}
+                  hitSlop={4}
+                  accessibilityRole="button"
                   accessibilityLabel={`Move ${item.title} up`}
+                  accessibilityState={{ disabled: index === 0 }}
                   onPress={(e) => {
                     e.stopPropagation();
                     void Haptics.selectionAsync();
                     onReorder(index, index - 1);
                   }}
-                  className={`h-8 w-8 items-center justify-center rounded-full ${
-                    index === 0 ? 'opacity-25' : 'active:bg-surface-elevated'
-                  }`}
+                  className={`h-10 w-10 items-center justify-center rounded-full ${index === 0 ? 'opacity-25' : 'active:bg-surface-elevated'
+                    }`}
                 >
                   <ArrowUp size={15} color={mutedColor} />
                 </Pressable>
                 <Pressable
                   disabled={index === queueLength - 1}
-                  hitSlop={6}
+                  hitSlop={4}
+                  accessibilityRole="button"
                   accessibilityLabel={`Move ${item.title} down`}
+                  accessibilityState={{ disabled: index === queueLength - 1 }}
                   onPress={(e) => {
                     e.stopPropagation();
                     void Haptics.selectionAsync();
                     onReorder(index, index + 1);
                   }}
-                  className={`h-8 w-8 items-center justify-center rounded-full ${
-                    index === queueLength - 1 ? 'opacity-25' : 'active:bg-surface-elevated'
-                  }`}
+                  className={`h-10 w-10 items-center justify-center rounded-full ${index === queueLength - 1 ? 'opacity-25' : 'active:bg-surface-elevated'
+                    }`}
                 >
                   <ArrowDown size={15} color={mutedColor} />
                 </Pressable>
-                <View className="h-8 w-6 items-center justify-center opacity-60">
+                <View className="h-10 w-6 items-center justify-center opacity-60">
                   <GripVertical size={15} color={mutedColor} />
                 </View>
               </View>

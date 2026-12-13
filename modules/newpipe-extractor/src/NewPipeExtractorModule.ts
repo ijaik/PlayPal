@@ -1,5 +1,5 @@
-import { requireOptionalNativeModule, type EventSubscription } from 'expo';
-import type { NativeModule as ExpoNativeModule } from 'expo-modules-core/types';
+import { requireOptionalNativeModule, type EventSubscription } from "expo";
+import type { NativeModule as ExpoNativeModule } from "expo-modules-core/types";
 export type NativeExtractedStream = {
   url: string;
   mimeType: string;
@@ -8,7 +8,7 @@ export type NativeExtractedStream = {
   contentLength: number | null;
   isAudioOnly: boolean;
   isOriginalTrack: boolean;
-  deliveryMethod: 'PROGRESSIVE_HTTP' | 'HLS';
+  deliveryMethod: "PROGRESSIVE_HTTP" | "HLS";
   audioTrackId: string | null;
 };
 export type AudioEnvironmentEvent = {
@@ -25,7 +25,8 @@ declare class NewPipeExtractorNativeModule extends ExpoNativeModule<NewPipeExtra
   releaseTransitionWakeLock(): void;
   extractAudioStreams(videoId: string): Promise<NativeExtractedStream[]>;
 }
-const NativeModule = requireOptionalNativeModule<NewPipeExtractorNativeModule>('NewPipeExtractor');
+const NativeModule =
+  requireOptionalNativeModule<NewPipeExtractorNativeModule>("NewPipeExtractor");
 export function isNewPipeExtractorAvailable(): boolean {
   return NativeModule !== null;
 }
@@ -46,28 +47,30 @@ export function isExternalMediaActive(): boolean {
 export function acquireTransitionWakeLock(durationMs = 12_000): void {
   try {
     NativeModule?.acquireTransitionWakeLock(durationMs);
-  } catch {
-  }
+  } catch {}
 }
 export function releaseTransitionWakeLock(): void {
   try {
     NativeModule?.releaseTransitionWakeLock();
-  } catch {
-  }
+  } catch {}
 }
 export function addAudioEnvironmentListener(
-  listener: (event: AudioEnvironmentEvent) => void
+  listener: (event: AudioEnvironmentEvent) => void,
 ): EventSubscription | null {
   try {
-    return NativeModule?.addListener('onAudioEnvironmentChanged', listener) ?? null;
+    return (
+      NativeModule?.addListener("onAudioEnvironmentChanged", listener) ?? null
+    );
   } catch {
     return null;
   }
 }
-export async function extractAudioStreams(videoId: string): Promise<NativeExtractedStream[]> {
+export async function extractAudioStreams(
+  videoId: string,
+): Promise<NativeExtractedStream[]> {
   if (!NativeModule) {
     throw new Error(
-      'NewPipeExtractor native module is unavailable. Run PlayPal using an Android development or release build instead of Expo Go.'
+      "NewPipeExtractor native module is unavailable. Run PlayPal using an Android development or release build instead of Expo Go.",
     );
   }
   return NativeModule.extractAudioStreams(videoId);

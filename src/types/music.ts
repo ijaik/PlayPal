@@ -122,5 +122,5 @@ export type DownloadRecord = {
   downloadedAt: number;
 };
 export type StreamQualityPreference = 'high' | 'medium' | 'saver';
-export type ThemePreference = 'dark' | 'amoled' | 'light' | 'system';
+export type ThemePreference = 'dark' | 'light' | 'system';
 export type RepeatMode = 'off' | 'all' | 'one';
