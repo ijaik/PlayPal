@@ -8,7 +8,15 @@ import {
   Text,
 } from "@expo/ui/jetpack-compose";
 import { clickable, fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
-import { HardDrive, Moon, Palette, Radio, Trash2, Volume2 } from "lucide-react-native";
+import {
+  HardDrive,
+  Moon,
+  Palette,
+  Radio,
+  RefreshCw,
+  Trash2,
+  Volume2,
+} from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Alert, ScrollView, Text as RNText, View } from "react-native";
 import { ComposeInlineHost } from "@/components/ui/compose-host";
@@ -16,6 +24,10 @@ import { PlayPalWordmark } from "@/components/ui/playpal-logo";
 import { SafeArea } from "@/components/ui/primitives";
 import { getAudioCacheUsage } from "@/services/storage/audio-cache";
 import { clearAllCaches } from "@/services/storage/downloads";
+import {
+  checkAndPromptForUpdate,
+  getInstalledAppVersion,
+} from "@/services/updates/check-update";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { StreamQualityPreference, ThemePreference } from "@/types/music";
@@ -75,6 +87,8 @@ export default function SettingsScreen() {
   const [cacheBytes, setCacheBytes] = useState(0);
   const [cacheFiles, setCacheFiles] = useState(0);
   const [clearing, setClearing] = useState(false);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const appVersion = getInstalledAppVersion();
   const tokens = useThemeTokens();
   useEffect(() => {
     let active = true;
@@ -103,6 +117,13 @@ export default function SettingsScreen() {
           },
         },
       ],
+    );
+  };
+  const handleCheckUpdates = () => {
+    if (checkingUpdates) return;
+    setCheckingUpdates(true);
+    void checkAndPromptForUpdate({ force: true }).finally(() =>
+      setCheckingUpdates(false),
     );
   };
   return (
@@ -323,6 +344,48 @@ export default function SettingsScreen() {
                       {clearing ? "Clearing cache..." : "Clear cache"}
                     </Text>
                   </ListItem.HeadlineContent>
+                </ListItem>
+              </Column>
+            </ComposeInlineHost>
+          </View>
+        </View>
+        <View>
+          <View className="mb-2.5 flex-row items-center gap-2">
+            <RefreshCw size={16} color={tokens.primary} />
+            <RNText className="text-xs font-bold uppercase tracking-widest text-primary">
+              App Updates
+            </RNText>
+          </View>
+          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
+            <ComposeInlineHost>
+              <Column modifiers={[fillMaxWidth()]}>
+                <ListItem
+                  colors={{
+                    containerColor: tokens.surface,
+                    contentColor: tokens.foreground,
+                    supportingContentColor: tokens.muted,
+                  }}
+                  modifiers={[fillMaxWidth(), clickable(handleCheckUpdates)]}
+                >
+                  <ListItem.LeadingContent>
+                    <RNHostView matchContents>
+                      <View className="h-6 w-6 items-center justify-center">
+                        <RefreshCw size={17} color={tokens.primary} />
+                      </View>
+                    </RNHostView>
+                  </ListItem.LeadingContent>
+                  <ListItem.HeadlineContent>
+                    <Text style={{ fontWeight: "700" }}>
+                      {checkingUpdates
+                        ? "Checking for updates..."
+                        : "Check for updates"}
+                    </Text>
+                  </ListItem.HeadlineContent>
+                  <ListItem.SupportingContent>
+                    <Text color={tokens.muted}>
+                      Version v{appVersion} · GitHub Releases
+                    </Text>
+                  </ListItem.SupportingContent>
                 </ListItem>
               </Column>
             </ComposeInlineHost>

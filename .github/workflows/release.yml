@@ -1,0 +1,67 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build_and_release:
+    name: EAS Cloud APK & GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Expo and EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build production APK on EAS Cloud
+        run: |
+          eas build --platform android --profile production --non-interactive --json > build.json
+          BUILD_URL=$(jq -r '.[0].artifacts.buildUrl // .[0].buildUrl // empty' build.json)
+          if [ -z "$BUILD_URL" ]; then
+            echo "No APK buildUrl returned by EAS build" >&2
+            exit 1
+          fi
+          SAFE_REF="${GITHUB_REF_NAME//\//-}"
+          APK_NAME="PlayPal-${SAFE_REF}.apk"
+          curl -fL "$BUILD_URL" -o "$APK_NAME"
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$APK_NAME" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$APK_NAME" --title "PlayPal $GITHUB_REF_NAME" --generate-notes
+          fi
+
+      - name: Upload APK workflow artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlayPal-android-apk
+          path: ${{ env.APK_NAME }}
+          retention-days: 14

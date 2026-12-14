@@ -39,6 +39,8 @@ const KEYS = {
   RECENT_SEARCHES: "search.recent",
   LAST_QUEUE: "player.lastQueue",
   LAST_INDEX: "player.lastIndex",
+  LAST_UPDATE_CHECK_AT: "update.lastCheckAt",
+  DISMISSED_UPDATE_VERSION: "update.dismissedVersion",
 } as const;
 export const settingsStorage = {
   getTheme(): ThemePreference {
@@ -128,5 +130,19 @@ export const settingsStorage = {
       writeRaw(KEYS.LAST_QUEUE, JSON.stringify(trimmed));
       writeRaw(KEYS.LAST_INDEX, String(index));
     } catch {}
+  },
+  getLastUpdateCheckAt(): number {
+    const raw = readRaw(KEYS.LAST_UPDATE_CHECK_AT);
+    const parsed = raw !== null ? Number(raw) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  },
+  setLastUpdateCheckAt(timestampMs: number): void {
+    writeRaw(KEYS.LAST_UPDATE_CHECK_AT, String(Math.floor(timestampMs)));
+  },
+  getDismissedUpdateVersion(): string | null {
+    return readRaw(KEYS.DISMISSED_UPDATE_VERSION);
+  },
+  setDismissedUpdateVersion(version: string): void {
+    writeRaw(KEYS.DISMISSED_UPDATE_VERSION, version);
   },
 };

@@ -18,6 +18,7 @@ import { GestureHandlerRootView as RNGestureHandlerRootView } from "react-native
 import { useUniwind, withUniwind } from "uniwind";
 import { StackHeader } from "@/components/ui/stack-header";
 import { initQueryManagers, queryClient } from "@/lib/query-client";
+import { checkAndPromptForUpdate } from "@/services/updates/check-update";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { ThemeTokensProvider, useThemeTokens } from "@/theme/tokens";
@@ -37,6 +38,12 @@ function RootNavigator() {
     }),
     [tokens.background],
   );
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void checkAndPromptForUpdate({ force: false });
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <QueryClientProvider client={queryClient}>
       <GestureHandlerRootView className="flex-1 bg-background">
