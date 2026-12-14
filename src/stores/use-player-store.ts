@@ -135,12 +135,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     init: () => {
       playbackController.setCallbacks({
         onStatus: (status) => {
-          set({ isPlaying: status.playing, isBuffering: status.isBuffering });
+          const { isPlaying, isBuffering, currentTrack } = get();
+          if (isPlaying !== status.playing || isBuffering !== status.isBuffering) {
+            set({ isPlaying: status.playing, isBuffering: status.isBuffering });
+          }
           useProgressStore
             .getState()
             .setProgress(
               status.currentTime,
-              status.duration > 0 ? status.duration : get().currentTrack?.durationSec ?? 0
+              status.duration > 0 ? status.duration : currentTrack?.durationSec ?? 0
             );
         },
         onTrackFinished: () => {

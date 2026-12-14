@@ -2,7 +2,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Play, Radio } from "lucide-react-native";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -33,9 +33,13 @@ export default function ArtistScreen() {
   const playCollection = usePlayerStore((s) => s.playCollection);
   const startRadioFromTrack = usePlayerStore((s) => s.startRadioFromTrack);
   const { primary, primaryForeground } = useThemeTokens();
+  const screenOptions = useMemo(
+    () => ({ title: artist?.name ?? "Artist" }),
+    [artist?.name],
+  );
   return (
     <ScreenShell>
-      <Stack.Screen options={{ title: artist?.name ?? "Artist" }} />
+      <Stack.Screen options={screenOptions} />
       {isPending && !artist ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" colorClassName="accent-primary" />

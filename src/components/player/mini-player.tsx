@@ -1,7 +1,11 @@
-import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { Music2, Pause, Play, SkipForward } from "lucide-react-native";
+import { useEffect } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { ExpoImage } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { usePlayerStore } from "@/stores/use-player-store";
@@ -9,13 +13,37 @@ import { useProgressStore } from "@/stores/use-progress-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 function MiniPlayerProgress() {
-  const currentTime = useProgressStore((s) => s.currentTime);
-  const duration = useProgressStore((s) => s.duration);
-  const progressPct =
-    duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+  const widthSV = useSharedValue(0);
+  const progressSV = useSharedValue(0);
+  useEffect(() => {
+    const sync = (s: { currentTime: number; duration: number }) => {
+      progressSV.set(
+        s.duration > 0
+          ? Math.min(1, Math.max(0, s.currentTime / s.duration))
+          : 0,
+      );
+    };
+    sync(useProgressStore.getState());
+    return useProgressStore.subscribe(sync);
+  }, [progressSV]);
+  const barStyle = useAnimatedStyle(() => {
+    const w = widthSV.get();
+    const r = progressSV.get();
+    if (w <= 0) {
+      return { transform: [{ scaleX: 0 }] };
+    }
+    return {
+      transform: [{ translateX: -((1 - r) * w) / 2 }, { scaleX: r }],
+    };
+  });
   return (
-    <View className="h-[2.5px] w-full bg-border">
-      <View className="h-full bg-primary" style={{ width: `${progressPct}%` }} />
+    <View
+      onLayout={(e) => {
+        widthSV.set(e.nativeEvent.layout.width);
+      }}
+      className="h-[2.5px] w-full overflow-hidden bg-border"
+    >
+      <Animated.View className="h-full w-full bg-primary" style={barStyle} />
     </View>
   );
 }
@@ -61,13 +89,15 @@ function MiniPlayPauseButton({
       accessibilityState={{ busy }}
       onPress={(e) => {
         e.stopPropagation();
-        void Haptics.selectionAsync();
         onPress();
       }}
       className="h-11 w-11 items-center justify-center rounded-full bg-primary active:opacity-80"
     >
       {busy ? (
-        <ActivityIndicator size="small" colorClassName="accent-primary-foreground" />
+        <ActivityIndicator
+          size="small"
+          colorClassName="accent-primary-foreground"
+        />
       ) : isPlaying ? (
         <Pause size={18} color={primaryForeground} fill={primaryForeground} />
       ) : (
@@ -90,7 +120,6 @@ export function MiniPlayer({ compact = false }: { compact?: boolean }) {
   }
   const busy = isResolving || isBuffering;
   const openPlayer = () => {
-    void Haptics.selectionAsync();
     router.push("/player");
   };
   if (compact) {
@@ -155,7 +184,6 @@ export function MiniPlayer({ compact = false }: { compact?: boolean }) {
             accessibilityLabel="Skip to next song"
             onPress={(e) => {
               e.stopPropagation();
-              void Haptics.selectionAsync();
               void skipNext();
             }}
             className="h-11 w-11 items-center justify-center rounded-full active:bg-surface"

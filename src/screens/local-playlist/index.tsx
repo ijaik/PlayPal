@@ -1,9 +1,8 @@
 import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
-import * as Haptics from "expo-haptics";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { ListMusic, Pencil } from "lucide-react-native";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
@@ -30,9 +29,13 @@ export default function LocalPlaylistScreen() {
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
   const { foreground, muted } = useThemeTokens();
+  const screenOptions = useMemo(
+    () => ({ title: playlist?.name ?? "Local Playlist" }),
+    [playlist?.name],
+  );
   return (
     <ScreenShell>
-      <Stack.Screen options={{ title: playlist?.name ?? "Local Playlist" }} />
+      <Stack.Screen options={screenOptions} />
       <FlashList
         data={tracks}
         keyExtractor={(track, idx) => `${track.videoId}-${idx}`}
@@ -100,7 +103,6 @@ export default function LocalPlaylistScreen() {
         onSubmit={async (nextName) => {
           if (!Number.isFinite(playlistId)) return;
           await renamePlaylist(playlistId, nextName);
-          void Haptics.selectionAsync();
           setRenameOpen(false);
         }}
       />

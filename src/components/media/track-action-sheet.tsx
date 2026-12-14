@@ -19,7 +19,6 @@ import {
   verticalScroll,
   weight,
 } from "@expo/ui/jetpack-compose/modifiers";
-import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import {
   Disc3,
@@ -100,7 +99,6 @@ export function TrackActionSheet({
     try {
       const id = await createPlaylist(trimmed);
       await addToPlaylist(id, activeTrack);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       closeAll();
     } catch {
       Alert.alert("Playlist Error", "Unable to save track to playlist.");
@@ -117,7 +115,9 @@ export function TrackActionSheet({
           <RNHostView matchContents>
             <View className="h-12 w-12 overflow-hidden rounded-xl bg-surface-elevated">
               <ExpoImage
-                source={{ uri: activeTrack.artworkThumbUrl || activeTrack.artworkUrl }}
+                source={{
+                  uri: activeTrack.artworkThumbUrl || activeTrack.artworkUrl,
+                }}
                 className="h-full w-full"
                 contentFit="cover"
               />
@@ -220,9 +220,6 @@ export function TrackActionSheet({
                   clickable(async () => {
                     try {
                       await addToPlaylist(pl.id, activeTrack);
-                      void Haptics.notificationAsync(
-                        Haptics.NotificationFeedbackType.Success,
-                      );
                       closeAll();
                     } catch {
                       Alert.alert(
@@ -237,7 +234,10 @@ export function TrackActionSheet({
                   <Text style={{ fontWeight: "600" }}>{pl.name}</Text>
                 </ListItem.HeadlineContent>
                 <ListItem.TrailingContent>
-                  <Text color={tokens.muted} style={{ typography: "labelMedium" }}>
+                  <Text
+                    color={tokens.muted}
+                    style={{ typography: "labelMedium" }}
+                  >
                     {pl.trackCount} songs
                   </Text>
                 </ListItem.TrailingContent>
@@ -266,7 +266,6 @@ export function TrackActionSheet({
               surfaceColor={tokens.surface}
               onPress={() => {
                 void toggleLike(activeTrack);
-                void Haptics.selectionAsync();
                 closeAll();
               }}
             />
@@ -277,7 +276,6 @@ export function TrackActionSheet({
               surfaceColor={tokens.surface}
               onPress={() => {
                 playNext(activeTrack);
-                void Haptics.selectionAsync();
                 closeAll();
               }}
             />
@@ -288,7 +286,6 @@ export function TrackActionSheet({
               surfaceColor={tokens.surface}
               onPress={() => {
                 addToQueue(activeTrack);
-                void Haptics.selectionAsync();
                 closeAll();
               }}
             />
@@ -317,7 +314,6 @@ export function TrackActionSheet({
                 surfaceColor={tokens.surface}
                 onPress={() => {
                   void removeFromPlaylist(playlistId, activeTrack.videoId);
-                  void Haptics.selectionAsync();
                   closeAll();
                 }}
               />
@@ -328,7 +324,6 @@ export function TrackActionSheet({
               textColor={tokens.foreground}
               surfaceColor={tokens.surface}
               onPress={() => {
-                void Haptics.selectionAsync();
                 closeAll();
                 void shareTrack(activeTrack).catch(() => {});
               }}
@@ -338,10 +333,14 @@ export function TrackActionSheet({
                 icon={
                   <Moon
                     size={20}
-                    color={sleepTimerActive ? tokens.primary : tokens.foreground}
+                    color={
+                      sleepTimerActive ? tokens.primary : tokens.foreground
+                    }
                   />
                 }
-                label={sleepTimerActive ? "Sleep Timer (Active)" : "Sleep Timer"}
+                label={
+                  sleepTimerActive ? "Sleep Timer (Active)" : "Sleep Timer"
+                }
                 textColor={tokens.foreground}
                 surfaceColor={tokens.surface}
                 onPress={() => {
@@ -453,7 +452,10 @@ function SheetAction({
         </RNHostView>
       </ListItem.LeadingContent>
       <ListItem.HeadlineContent>
-        <Text color={textColor} style={{ typography: "bodyLarge", fontWeight: "500" }}>
+        <Text
+          color={textColor}
+          style={{ typography: "bodyLarge", fontWeight: "500" }}
+        >
           {label}
         </Text>
       </ListItem.HeadlineContent>

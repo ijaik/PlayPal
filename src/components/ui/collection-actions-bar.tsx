@@ -1,4 +1,3 @@
-import * as Haptics from "expo-haptics";
 import { Play, Shuffle } from "lucide-react-native";
 import { Pressable, Text, View } from "react-native";
 import { cn } from "@/lib/cn";
@@ -26,10 +25,7 @@ export function CollectionActionsBar({
     <View className={cn("flex-row gap-3", className)}>
       <Pressable
         disabled={disabled}
-        onPress={() => {
-          void Haptics.selectionAsync();
-          onPlay();
-        }}
+        onPress={onPlay}
         accessibilityRole="button"
         accessibilityLabel={playAccessibilityLabel ?? playLabel}
         className={cn(
@@ -44,10 +40,7 @@ export function CollectionActionsBar({
       </Pressable>
       <Pressable
         disabled={disabled}
-        onPress={() => {
-          void Haptics.selectionAsync();
-          onShuffle();
-        }}
+        onPress={onShuffle}
         accessibilityRole="button"
         accessibilityLabel={shuffleAccessibilityLabel}
         className={cn(

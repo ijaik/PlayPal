@@ -1,6 +1,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
+import { useMemo } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { MediaSectionCarousel } from "@/components/media/media-section-carousel";
 import { ErrorRetryCard } from "@/components/ui/primitives";
@@ -16,10 +17,11 @@ export default function MoodScreen() {
     moodBrowseQueryOptions(browseId ?? "", params || undefined),
   );
   const headerTitle = data?.title || title || "Mood & Genre";
+  const screenOptions = useMemo(() => ({ title: headerTitle }), [headerTitle]);
   const sections = data?.sections ?? [];
   return (
     <ScreenShell>
-      <Stack.Screen options={{ title: headerTitle }} />
+      <Stack.Screen options={screenOptions} />
       {isPending && sections.length === 0 ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" colorClassName="accent-primary" />

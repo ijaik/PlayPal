@@ -1,6 +1,5 @@
 import { Column, ListItem, RadioButton, Text } from "@expo/ui/jetpack-compose";
 import { clickable, fillMaxWidth, padding } from "@expo/ui/jetpack-compose/modifiers";
-import * as Haptics from "expo-haptics";
 import { ComposeModalSheet } from "@/components/ui/compose-host";
 import { useThemeTokens } from "@/theme/tokens";
 const SLEEP_OPTIONS = [
@@ -41,7 +40,6 @@ export function SleepTimerSheet({
           const isOffOption = opt.minutes === null;
           const selected = isOffOption && !active;
           const handlePress = () => {
-            void Haptics.selectionAsync();
             onSelect(opt.minutes);
             onDismiss();
           };

@@ -1,7 +1,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
 import { Stack } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
@@ -36,9 +36,11 @@ export function CollectionDetailScreen<
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
+  const title = data?.title ?? fallbackTitle;
+  const screenOptions = useMemo(() => ({ title }), [title]);
   return (
     <ScreenShell>
-      <Stack.Screen options={{ title: data?.title ?? fallbackTitle }} />
+      <Stack.Screen options={screenOptions} />
       {isPending && !data ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" colorClassName="accent-primary" />

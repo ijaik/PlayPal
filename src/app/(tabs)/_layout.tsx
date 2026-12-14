@@ -1,4 +1,3 @@
-import * as Haptics from "expo-haptics";
 import { Tabs } from "expo-router";
 import { Compass, Home, Library, Search } from "lucide-react-native";
 import type { ComponentProps } from "react";
@@ -30,7 +29,6 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
       Icon: cfg.Icon,
       onPress: () => {
         if (state.index === index) return;
-        void Haptics.selectionAsync();
         navigateToTab(route.key);
       },
     };
@@ -126,6 +124,7 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
 export default function TabsLayout() {
   return (
     <Tabs
+      activityEnabled
       screenOptions={{
         headerShown: false,
       }}

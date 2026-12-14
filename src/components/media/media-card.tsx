@@ -1,4 +1,3 @@
-import * as Haptics from "expo-haptics";
 import { Disc3, ListMusic, Play, UserRound } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -31,19 +30,16 @@ export function RailCard({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      onPress={() => {
-        void Haptics.selectionAsync();
-        onPress();
-      }}
+      onPress={onPress}
       className="w-33 overflow-hidden rounded-2xl bg-surface active:opacity-80"
     >
       <View className="h-33 w-full items-center justify-center bg-surface-elevated">
         {artworkUrl ? (
           <ExpoImage
             source={{ uri: artworkUrl }}
+            recyclingKey={artworkUrl}
             className="h-full w-full"
             contentFit="cover"
-            transition={150}
           />
         ) : (
           (fallbackIcon ?? null)
@@ -82,10 +78,7 @@ export function MediaCard({ item, onPress, widthClassName }: MediaCardProps) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${item.title}${item.subtitle ? `, ${item.subtitle}` : ""}, ${kindLabel}`}
-      onPress={() => {
-        void Haptics.selectionAsync();
-        onPress();
-      }}
+      onPress={onPress}
       style={widthClassName ? undefined : { width: cardWidth }}
       className={cn("active:opacity-85", widthClassName)}
     >
@@ -98,9 +91,9 @@ export function MediaCard({ item, onPress, widthClassName }: MediaCardProps) {
         {item.artworkUrl ? (
           <ExpoImage
             source={{ uri: item.artworkUrl }}
+            recyclingKey={item.id}
             className="h-full w-full"
             contentFit="cover"
-            transition={180}
           />
         ) : (
           <View className="h-full w-full items-center justify-center">

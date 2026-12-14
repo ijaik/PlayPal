@@ -1,5 +1,5 @@
 import { Mic2 } from "lucide-react-native";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -17,20 +17,33 @@ type LyricsPaneProps = {
   loading: boolean;
   onSeek: (seconds: number) => void;
 };
+function findActiveLyricIndex(
+  lines: { timeMs: number }[],
+  currentTimeSec: number,
+): number {
+  const posMs = currentTimeSec * 1000;
+  let lo = 0;
+  let hi = lines.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].timeMs <= posMs) {
+      found = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return found;
+}
 export function LyricsPane({ lyrics, loading, onSeek }: LyricsPaneProps) {
-  const currentTime = useProgressStore((s) => s.currentTime);
+  const activeIndex = useProgressStore((s) =>
+    lyrics?.synced && lyrics.lines.length > 0
+      ? findActiveLyricIndex(lyrics.lines, s.currentTime)
+      : -1,
+  );
   const { muted } = useThemeTokens();
   const listRef = useRef<FlatList<{ timeMs: number; text: string }>>(null);
-  const activeIndex = useMemo(() => {
-    if (!lyrics?.synced || lyrics.lines.length === 0) return -1;
-    const posMs = currentTime * 1000;
-    let found = -1;
-    for (let i = 0; i < lyrics.lines.length; i++) {
-      if (lyrics.lines[i].timeMs <= posMs) found = i;
-      else break;
-    }
-    return found;
-  }, [lyrics, currentTime]);
   useEffect(() => {
     if (activeIndex >= 0 && lyrics?.synced) {
       listRef.current?.scrollToIndex({

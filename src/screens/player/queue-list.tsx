@@ -1,104 +1,611 @@
-import * as Haptics from 'expo-haptics';
-import { ArrowDown, ArrowUp, GripVertical, Trash2 } from 'lucide-react-native';
-import { useCallback, useLayoutEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { FlashList } from "@shopify/flash-list";
+import { GripVertical, MoreVertical, Trash2 } from "lucide-react-native";
+import {
+  createContext,
+  forwardRef,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Pressable, Text, View, type ScrollViewProps } from "react-native";
 import {
   GestureDetector,
+  ScrollView as GHScrollView,
   useCompetingGestures,
   usePanGesture,
-} from 'react-native-gesture-handler';
+} from "react-native-gesture-handler";
 import Animated, {
   Easing,
   Extrapolation,
-  LinearTransition,
   ReduceMotion,
   interpolate,
+  scrollTo,
+  useAnimatedRef,
   useAnimatedStyle,
+  useFrameCallback,
   useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
+  type AnimatedRef,
   type SharedValue,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
-import { ExpoImage } from '@/components/ui/primitives';
-import { useLayoutMetrics } from '@/hooks/use-layout-metrics';
-import { cn } from '@/lib/cn';
-import { useThemeTokens } from '@/theme/tokens';
-import type { Track } from '@/types/music';
+} from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import { ExpoImage } from "@/components/ui/primitives";
+import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
+import { cn } from "@/lib/cn";
+import {
+  computeEdgeAutoScrollDelta,
+  computeTargetQueueIndex,
+} from "@/services/audio/queue-utils";
+import { useThemeTokens } from "@/theme/tokens";
+import type { Track } from "@/types/music";
 const ROW_HEIGHT = 64;
-const ROW_LAYOUT = LinearTransition.duration(180);
+const LIST_BOTTOM_PADDING = 8;
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 function project(velocity: number, decelerationRate = 0.998): number {
-  'worklet';
+  "worklet";
   return ((velocity / 1000) * decelerationRate) / (1 - decelerationRate);
 }
+type QueueScrollContextValue = {
+  animatedScrollRef: AnimatedRef<any>;
+  simultaneousGesture: ReturnType<typeof useCompetingGestures>;
+};
+const QueueScrollContext = createContext<QueueScrollContextValue | null>(null);
+const QueueScrollView = forwardRef<any, ScrollViewProps>(
+  (props, forwardedRef) => {
+    const ctx = useContext(QueueScrollContext);
+    const combinedRef = useCallback(
+      (node: any) => {
+        if (typeof forwardedRef === "function") {
+          forwardedRef(node);
+        } else if (forwardedRef) {
+          forwardedRef.current = node;
+        }
+        if (ctx) {
+          ctx.animatedScrollRef(node);
+        }
+      },
+      [forwardedRef, ctx],
+    );
+    return (
+      <GHScrollView
+        {...props}
+        ref={combinedRef}
+        simultaneousWith={ctx?.simultaneousGesture}
+      />
+    );
+  },
+);
+QueueScrollView.displayName = "QueueScrollView";
 type QueueListProps = {
   queue: Track[];
   queueIndex: number;
   onSelect: (index: number) => void;
   onRemove: (index: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
+  onMorePress: (track: Track) => void;
 };
+type QueueRowContentProps = {
+  item: Track;
+  isCurrent: boolean;
+  canDrag: boolean;
+  mutedColor: string;
+  foregroundColor: string;
+  isGhost?: boolean;
+  onPress?: () => void;
+  onMorePress?: () => void;
+  rowHeight: number;
+  index?: number;
+  queueLength?: number;
+  onRemove?: (index: number) => void;
+  onReorder?: (fromIndex: number, toIndex: number) => void;
+};
+function QueueRowCard({
+  item,
+  isCurrent,
+  canDrag,
+  mutedColor,
+  foregroundColor,
+  isGhost = false,
+  onPress,
+  onMorePress,
+  rowHeight,
+  index = 0,
+  queueLength = 1,
+  onRemove,
+  onReorder,
+}: QueueRowContentProps) {
+  return (
+    <Pressable
+      disabled={!onPress}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.title} by ${item.artistNames}`}
+      accessibilityState={{ selected: isCurrent }}
+      accessibilityActions={
+        onReorder && onRemove
+          ? [
+              ...(index > 0
+                ? [{ name: "moveUp", label: "Move up in queue" }]
+                : []),
+              ...(index < queueLength - 1
+                ? [{ name: "moveDown", label: "Move down in queue" }]
+                : []),
+              ...(!isCurrent
+                ? [{ name: "dismiss", label: "Remove from queue" }]
+                : []),
+            ]
+          : undefined
+      }
+      onAccessibilityAction={
+        onReorder && onRemove
+          ? (evt) => {
+              if (evt.nativeEvent.actionName === "moveUp" && index > 0) {
+                onReorder(index, index - 1);
+              } else if (
+                evt.nativeEvent.actionName === "moveDown" &&
+                index < queueLength - 1
+              ) {
+                onReorder(index, index + 1);
+              } else if (
+                evt.nativeEvent.actionName === "dismiss" &&
+                !isCurrent
+              ) {
+                onRemove(index);
+              }
+            }
+          : undefined
+      }
+      style={{ height: Math.max(48, rowHeight - 4) }}
+      className={cn(
+        "flex-row items-center gap-2.5 rounded-xl px-2.5",
+        isGhost
+          ? "border border-primary/40 bg-surface-elevated shadow-lg"
+          : isCurrent
+            ? "bg-moment-soft/90"
+            : "bg-surface/95 active:bg-surface-elevated",
+      )}
+    >
+      <ExpoImage
+        source={{ uri: item.artworkThumbUrl || item.artworkUrl }}
+        recyclingKey={item.videoId}
+        className="h-10 w-10 rounded-lg bg-surface-elevated"
+        contentFit="cover"
+      />
+      <View className="flex-1 pr-1">
+        <Text
+          numberOfLines={1}
+          className={cn(
+            "text-sm font-semibold",
+            isCurrent ? "text-primary" : "text-foreground",
+          )}
+        >
+          {item.title}
+        </Text>
+        <Text numberOfLines={1} className="text-xs text-muted">
+          {item.artistNames}
+        </Text>
+      </View>
+      <View className="flex-row items-center gap-1">
+        {canDrag ? (
+          <View className="h-10 w-6 items-center justify-center opacity-55">
+            <GripVertical size={15} color={mutedColor} />
+          </View>
+        ) : null}
+        <Pressable
+          disabled={!onMorePress}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel={`More options for ${item.title}`}
+          onPress={(e) => {
+            e.stopPropagation();
+            onMorePress?.();
+          }}
+          className="h-10 w-10 items-center justify-center rounded-full active:bg-surface-elevated"
+        >
+          <MoreVertical size={16} color={foregroundColor} />
+        </Pressable>
+      </View>
+    </Pressable>
+  );
+}
 export function QueueList({
   queue,
   queueIndex,
   onSelect,
   onRemove,
   onReorder,
+  onMorePress,
 }: QueueListProps) {
   const { fontScale } = useLayoutMetrics();
-  const rowHeight = Math.round(ROW_HEIGHT * Math.min(Math.max(fontScale, 1), 1.6));
-  const [isDragging, setIsDragging] = useState(false);
+  const reducedMotion = useReducedMotion();
+  const { muted, foreground, onMedia } = useThemeTokens();
+  const rowHeight = Math.round(
+    ROW_HEIGHT * Math.min(Math.max(fontScale, 1), 1.6),
+  );
+  const [dragState, setDragState] = useState<{
+    track: Track;
+    index: number;
+    queue: Track[];
+  } | null>(null);
+  const [swipedRow, setSwipedRow] = useState<{
+    index: number;
+    queue: Track[];
+  } | null>(null);
+  const [scrollLockedQueue, setScrollLockedQueue] = useState<Track[] | null>(
+    null,
+  );
+  const activeDrag = dragState?.queue === queue ? dragState : null;
+  const swipedRowIndex = swipedRow?.queue === queue ? swipedRow.index : -1;
+  const scrollLocked = scrollLockedQueue === queue;
+  const animatedScrollRef = useAnimatedRef<any>();
+  const listHeightSV = useSharedValue(0);
+  const listWidthSV = useSharedValue(320);
+  const scrollYSV = useSharedValue(0);
   const draggingIndexSV = useSharedValue(-1);
   const targetIndexSV = useSharedValue(-1);
-  const dragYSV = useSharedValue(0);
-  useLayoutEffect(() => {
+  const dragViewportYSV = useSharedValue(0);
+  const fingerYSV = useSharedValue(0);
+  const grabOffsetYSV = useSharedValue(0);
+  const swipedIndexSV = useSharedValue(-1);
+  const swipeCandidateSV = useSharedValue(-1);
+  const swipeXSV = useSharedValue(0);
+  const swipeContextXSV = useSharedValue(0);
+  const queueRef = useRef(queue);
+  const rowKeys = useMemo(() => {
+    const counts = new Map<string, number>();
+    return queue.map((item) => {
+      const seen = counts.get(item.videoId) ?? 0;
+      counts.set(item.videoId, seen + 1);
+      return `${item.videoId}#${seen}`;
+    });
+  }, [queue]);
+  const autoScrollFrameCallback = useFrameCallback((frameInfo) => {
+    "worklet";
+    const dragging = draggingIndexSV.get();
+    if (dragging < 0 || queue.length <= 1) return;
+    const listH = listHeightSV.get();
+    const maxScroll = Math.max(
+      0,
+      queue.length * rowHeight + LIST_BOTTOM_PADDING - listH,
+    );
+    if (maxScroll <= 0) return;
+    const dtSec = (frameInfo.timeSincePreviousFrame ?? 16) / 1000;
+    const currentScroll = scrollYSV.get();
+    const delta = computeEdgeAutoScrollDelta(
+      fingerYSV.get(),
+      listH,
+      currentScroll,
+      maxScroll,
+      dtSec,
+    );
+    if (Math.abs(delta) < 0.2) return;
+    const nextScroll = Math.min(maxScroll, Math.max(0, currentScroll + delta));
+    scrollYSV.set(nextScroll);
+    scrollTo(animatedScrollRef, 0, nextScroll, false);
+    const nextTarget = computeTargetQueueIndex(
+      nextScroll,
+      dragViewportYSV.get(),
+      rowHeight,
+      queue.length,
+    );
+    if (nextTarget !== targetIndexSV.get()) targetIndexSV.set(nextTarget);
+  }, false);
+  const stopAutoScroll = useCallback(() => {
+    autoScrollFrameCallback.setActive(false);
+  }, [autoScrollFrameCallback]);
+  const beginDragUI = useCallback(
+    (index: number) => {
+      const currentQueue = queueRef.current;
+      const track = currentQueue[index];
+      if (!track) return;
+      setScrollLockedQueue(currentQueue);
+      setDragState({ track, index, queue: currentQueue });
+      autoScrollFrameCallback.setActive(true);
+    },
+    [autoScrollFrameCallback],
+  );
+  const cancelDragUI = useCallback(() => {
+    stopAutoScroll();
     draggingIndexSV.set(-1);
     targetIndexSV.set(-1);
-    dragYSV.set(0);
-  }, [queue, draggingIndexSV, targetIndexSV, dragYSV]);
-  const handleDragState = useCallback((active: boolean) => {
-    setIsDragging(active);
-  }, []);
-  const handleCommitReorder = useCallback(
+    setDragState(null);
+    setScrollLockedQueue(null);
+  }, [stopAutoScroll, draggingIndexSV, targetIndexSV]);
+  const commitDragUI = useCallback(
     (from: number, to: number) => {
-      setIsDragging(false);
+      stopAutoScroll();
+      setDragState(null);
+      setScrollLockedQueue(null);
       onReorder(from, to);
     },
-    [onReorder]
+    [stopAutoScroll, onReorder],
   );
-  const counts = new Map<string, number>();
-  return (
-    <ScrollView
-      className="flex-1"
-      scrollEnabled={!isDragging}
-      showsVerticalScrollIndicator={false}
-      removeClippedSubviews={false}
-      contentContainerClassName="pb-2"
-    >
-      {queue.map((item, index) => {
-        const seen = counts.get(item.videoId) ?? 0;
-        counts.set(item.videoId, seen + 1);
-        return (
-          <QueueRow
-            key={`${item.videoId}#${seen}`}
-            item={item}
-            index={index}
-            queueLength={queue.length}
-            rowHeight={rowHeight}
-            isCurrent={index === queueIndex}
-            draggingIndexSV={draggingIndexSV}
-            targetIndexSV={targetIndexSV}
-            dragYSV={dragYSV}
-            onSelect={onSelect}
-            onRemove={onRemove}
-            onReorder={handleCommitReorder}
-            onDragStateChange={handleDragState}
-          />
+  const beginSwipeUI = useCallback((index: number) => {
+    const currentQueue = queueRef.current;
+    setScrollLockedQueue(currentQueue);
+    setSwipedRow({ index, queue: currentQueue });
+  }, []);
+  const endSwipeUI = useCallback(() => {
+    swipedIndexSV.set(-1);
+    swipeCandidateSV.set(-1);
+    setSwipedRow(null);
+    setScrollLockedQueue(null);
+  }, [swipedIndexSV, swipeCandidateSV]);
+  const commitRemoveUI = useCallback(
+    (index: number) => {
+      swipedIndexSV.set(-1);
+      swipeCandidateSV.set(-1);
+      setSwipedRow(null);
+      setScrollLockedQueue(null);
+      onRemove(index);
+    },
+    [swipedIndexSV, swipeCandidateSV, onRemove],
+  );
+  useLayoutEffect(() => {
+    queueRef.current = queue;
+    stopAutoScroll();
+    draggingIndexSV.set(-1);
+    targetIndexSV.set(-1);
+    dragViewportYSV.set(0);
+    swipedIndexSV.set(-1);
+    swipeCandidateSV.set(-1);
+    swipeXSV.set(0);
+  }, [
+    queue,
+    stopAutoScroll,
+    draggingIndexSV,
+    targetIndexSV,
+    dragViewportYSV,
+    swipedIndexSV,
+    swipeCandidateSV,
+    swipeXSV,
+  ]);
+  useEffect(() => {
+    return () => stopAutoScroll();
+  }, [stopAutoScroll]);
+  const dragPan = usePanGesture({
+    enabled: queue.length > 1,
+    maxPointers: 1,
+    activateAfterLongPress: 220,
+    failOffsetX: [-12, 12],
+    failOffsetY: [-12, 12],
+    onActivate: (e) => {
+      const clampedY = Math.min(
+        Math.max(0, e.y),
+        Math.max(0, listHeightSV.get()),
+      );
+      const contentY = scrollYSV.get() + clampedY;
+      const fromIndex = Math.min(
+        queue.length - 1,
+        Math.max(0, Math.floor(contentY / rowHeight)),
+      );
+      const grabOffset = Math.min(
+        rowHeight,
+        Math.max(0, contentY - fromIndex * rowHeight),
+      );
+      const maxViewportY = Math.max(0, listHeightSV.get() - rowHeight);
+      draggingIndexSV.set(fromIndex);
+      targetIndexSV.set(fromIndex);
+      grabOffsetYSV.set(grabOffset);
+      fingerYSV.set(clampedY);
+      dragViewportYSV.set(
+        Math.min(maxViewportY, Math.max(0, clampedY - grabOffset)),
+      );
+      scheduleOnRN(beginDragUI, fromIndex);
+    },
+    onUpdate: (e) => {
+      if (draggingIndexSV.get() < 0) return;
+      const listH = listHeightSV.get();
+      const clampedY = Math.min(Math.max(0, e.y), Math.max(0, listH));
+      const maxViewportY = Math.max(0, listH - rowHeight);
+      const nextViewportY = Math.min(
+        maxViewportY,
+        Math.max(0, clampedY - grabOffsetYSV.get()),
+      );
+      fingerYSV.set(clampedY);
+      dragViewportYSV.set(nextViewportY);
+      const nextTarget = computeTargetQueueIndex(
+        scrollYSV.get(),
+        nextViewportY,
+        rowHeight,
+        queue.length,
+      );
+      if (nextTarget !== targetIndexSV.get()) targetIndexSV.set(nextTarget);
+    },
+    onDeactivate: (e) => {
+      const from = draggingIndexSV.get();
+      const to = targetIndexSV.get();
+      if (from < 0) {
+        scheduleOnRN(cancelDragUI);
+        return;
+      }
+      scheduleOnRN(stopAutoScroll);
+      const destIndex = from === to || to < 0 || e.canceled ? from : to;
+      const destViewportY = destIndex * rowHeight - scrollYSV.get();
+      dragViewportYSV.set(
+        withTiming(
+          destViewportY,
+          { duration: reducedMotion ? 0 : 150, easing: EASE_OUT },
+          (finished) => {
+            if (finished && from !== destIndex && !e.canceled) {
+              scheduleOnRN(commitDragUI, from, destIndex);
+            } else {
+              scheduleOnRN(cancelDragUI);
+            }
+          },
+        ),
+      );
+    },
+    onFinalize: (e) => {
+      if (e.canceled && draggingIndexSV.get() >= 0) {
+        scheduleOnRN(cancelDragUI);
+      }
+    },
+  });
+  const swipePan = usePanGesture({
+    enabled: queue.length > 0,
+    maxPointers: 1,
+    activeOffsetX: [-14, 14],
+    failOffsetY: [-10, 10],
+    onBegin: (e) => {
+      if (draggingIndexSV.get() >= 0) {
+        swipeCandidateSV.set(-1);
+        return;
+      }
+      const contentY = scrollYSV.get() + e.y;
+      const idx = Math.floor(contentY / rowHeight);
+      if (
+        idx >= 0 &&
+        idx < queue.length &&
+        idx !== queueIndex &&
+        contentY < queue.length * rowHeight
+      ) {
+        swipeCandidateSV.set(idx);
+      } else {
+        swipeCandidateSV.set(-1);
+      }
+    },
+    onActivate: () => {
+      const idx = swipeCandidateSV.get();
+      if (idx < 0 || idx === queueIndex || draggingIndexSV.get() >= 0) return;
+      swipedIndexSV.set(idx);
+      swipeContextXSV.set(0);
+      swipeXSV.set(0);
+      scheduleOnRN(beginSwipeUI, idx);
+    },
+    onUpdate: (e) => {
+      if (swipedIndexSV.get() < 0) return;
+      swipeXSV.set(Math.min(0, swipeContextXSV.get() + e.translationX));
+    },
+    onDeactivate: (e) => {
+      const idx = swipedIndexSV.get();
+      if (idx < 0) return;
+      const width = Math.max(240, listWidthSV.get());
+      const projected = swipeXSV.get() + project(e.velocityX);
+      if (
+        !e.canceled &&
+        (projected < -width * 0.35 || swipeXSV.get() < -width * 0.45)
+      ) {
+        swipeXSV.set(
+          withTiming(
+            -width,
+            { duration: reducedMotion ? 0 : 180, easing: EASE_OUT },
+            (finished) => {
+              if (finished) {
+                scheduleOnRN(commitRemoveUI, idx);
+              } else {
+                scheduleOnRN(endSwipeUI);
+              }
+            },
+          ),
         );
-      })}
-    </ScrollView>
+      } else {
+        swipeXSV.set(
+          withSpring(
+            0,
+            {
+              duration: 280,
+              dampingRatio: 1,
+              velocity: e.velocityX,
+              reduceMotion: ReduceMotion.System,
+            },
+            () => {
+              scheduleOnRN(endSwipeUI);
+            },
+          ),
+        );
+      }
+    },
+  });
+  const listGesture = useCompetingGestures(dragPan, swipePan);
+  const scrollCtx = useMemo<QueueScrollContextValue>(
+    () => ({ animatedScrollRef, simultaneousGesture: listGesture }),
+    [animatedScrollRef, listGesture],
+  );
+  const ghostStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: dragViewportYSV.get() },
+      { scale: reducedMotion ? 1 : 1.02 },
+    ],
+  }));
+  const listExtraData = useMemo(
+    () => ({ queueIndex, swipedRowIndex, queueLength: queue.length }),
+    [queueIndex, swipedRowIndex, queue.length],
+  );
+  return (
+    <QueueScrollContext.Provider value={scrollCtx}>
+      <GestureDetector gesture={listGesture}>
+        <View
+          className="relative flex-1"
+          onLayout={(e) => {
+            listHeightSV.set(e.nativeEvent.layout.height);
+            listWidthSV.set(e.nativeEvent.layout.width);
+          }}
+        >
+          <FlashList
+            data={queue}
+            extraData={listExtraData}
+            keyExtractor={(_, idx) => rowKeys[idx] ?? String(idx)}
+            drawDistance={Math.max(rowHeight * 4, 260)}
+            scrollEnabled={!scrollLocked}
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={16}
+            renderScrollComponent={QueueScrollView}
+            contentContainerStyle={{ paddingBottom: LIST_BOTTOM_PADDING }}
+            onScroll={(e) => {
+              if (draggingIndexSV.get() < 0) {
+                scrollYSV.set(e.nativeEvent.contentOffset.y);
+              }
+            }}
+            renderItem={({ item, index }) => (
+              <QueueRow
+                item={item}
+                index={index}
+                queueLength={queue.length}
+                rowHeight={rowHeight}
+                isCurrent={index === queueIndex}
+                isSwiping={swipedRowIndex === index}
+                mutedColor={muted}
+                foregroundColor={foreground}
+                onMediaColor={onMedia}
+                draggingIndexSV={draggingIndexSV}
+                targetIndexSV={targetIndexSV}
+                swipedIndexSV={swipedIndexSV}
+                swipeXSV={swipeXSV}
+                reducedMotion={reducedMotion}
+                onSelect={onSelect}
+                onRemove={onRemove}
+                onReorder={onReorder}
+                onMorePress={onMorePress}
+              />
+            )}
+          />
+          {activeDrag ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[{ height: rowHeight }, ghostStyle]}
+              className="absolute left-0 right-0 top-0 z-50 justify-center overflow-hidden rounded-xl"
+            >
+              <QueueRowCard
+                item={activeDrag.track}
+                isCurrent={activeDrag.index === queueIndex}
+                canDrag={queue.length > 1}
+                mutedColor={muted}
+                foregroundColor={foreground}
+                rowHeight={rowHeight}
+                isGhost
+              />
+            </Animated.View>
+          ) : null}
+        </View>
+      </GestureDetector>
+    </QueueScrollContext.Provider>
   );
 }
 type QueueRowProps = {
@@ -107,13 +614,19 @@ type QueueRowProps = {
   queueLength: number;
   rowHeight: number;
   isCurrent: boolean;
+  isSwiping: boolean;
+  mutedColor: string;
+  foregroundColor: string;
+  onMediaColor: string;
   draggingIndexSV: SharedValue<number>;
   targetIndexSV: SharedValue<number>;
-  dragYSV: SharedValue<number>;
+  swipedIndexSV: SharedValue<number>;
+  swipeXSV: SharedValue<number>;
+  reducedMotion: boolean;
   onSelect: (index: number) => void;
   onRemove: (index: number) => void;
   onReorder: (from: number, to: number) => void;
-  onDragStateChange: (active: boolean) => void;
+  onMorePress: (track: Track) => void;
 };
 function QueueRow({
   item,
@@ -121,289 +634,95 @@ function QueueRow({
   queueLength,
   rowHeight,
   isCurrent,
+  isSwiping,
+  mutedColor,
+  foregroundColor,
+  onMediaColor,
   draggingIndexSV,
   targetIndexSV,
-  dragYSV,
+  swipedIndexSV,
+  swipeXSV,
+  reducedMotion,
   onSelect,
   onRemove,
   onReorder,
-  onDragStateChange,
+  onMorePress,
 }: QueueRowProps) {
-  const reducedMotion = useReducedMotion();
-  const { muted, onMedia } = useThemeTokens();
-  const swipeX = useSharedValue(0);
-  const swipeContextX = useSharedValue(0);
-  const rowWidthSV = useSharedValue(320);
-  const triggerRemoveHaptic = useCallback(() => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-  }, []);
-  const triggerDragStartHaptic = useCallback(() => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, []);
-  const triggerTickHaptic = useCallback(() => {
-    void Haptics.selectionAsync();
-  }, []);
-  const dragPan = usePanGesture({
-    enabled: queueLength > 1,
-    activateAfterLongPress: 220,
-    onActivate: () => {
-      draggingIndexSV.set(index);
-      targetIndexSV.set(index);
-      dragYSV.set(0);
-      scheduleOnRN(onDragStateChange, true);
-      scheduleOnRN(triggerDragStartHaptic);
-    },
-    onUpdate: (e) => {
-      const minY = -index * rowHeight;
-      const maxY = (queueLength - 1 - index) * rowHeight;
-      const clamped = Math.min(maxY, Math.max(minY, e.translationY));
-      dragYSV.set(clamped);
-      const nextTarget = Math.min(
-        queueLength - 1,
-        Math.max(0, Math.round(index + clamped / rowHeight))
-      );
-      if (nextTarget !== targetIndexSV.get()) {
-        targetIndexSV.set(nextTarget);
-        scheduleOnRN(triggerTickHaptic);
-      }
-    },
-    onDeactivate: (e) => {
-      const from = draggingIndexSV.get();
-      const to = targetIndexSV.get();
-      if (from < 0 || to < 0 || from === to || e.canceled) {
-        dragYSV.set(
-          withSpring(0, {
-            duration: 240,
-            dampingRatio: 1,
-            velocity: e.velocityY,
-            reduceMotion: ReduceMotion.System,
-          })
-        );
-        draggingIndexSV.set(-1);
-        targetIndexSV.set(-1);
-        scheduleOnRN(onDragStateChange, false);
-        return;
-      }
-      const destOffset = (to - from) * rowHeight;
-      dragYSV.set(
-        withTiming(
-          destOffset,
-          { duration: reducedMotion ? 0 : 150, easing: EASE_OUT },
-          (finished) => {
-            if (finished) {
-              scheduleOnRN(onReorder, from, to);
-            } else {
-              draggingIndexSV.set(-1);
-              targetIndexSV.set(-1);
-              dragYSV.set(0);
-              scheduleOnRN(onDragStateChange, false);
-            }
-          }
-        )
-      );
-    },
-    onFinalize: (e) => {
-      if (e.canceled && draggingIndexSV.get() === index) {
-        draggingIndexSV.set(-1);
-        targetIndexSV.set(-1);
-        dragYSV.set(0);
-        scheduleOnRN(onDragStateChange, false);
-      }
-    },
-  });
-  const swipePan = usePanGesture({
-    enabled: !isCurrent,
-    activeOffsetX: [-14, 14],
-    failOffsetY: [-10, 10],
-    onActivate: () => {
-      swipeContextX.set(swipeX.get());
-    },
-    onUpdate: (e) => {
-      swipeX.set(Math.min(0, swipeContextX.get() + e.translationX));
-    },
-    onDeactivate: (e) => {
-      const width = Math.max(240, rowWidthSV.get());
-      const projected = swipeX.get() + project(e.velocityX);
-      if (!e.canceled && (projected < -width * 0.35 || swipeX.get() < -width * 0.45)) {
-        scheduleOnRN(triggerRemoveHaptic);
-        swipeX.set(
-          withTiming(
-            -width,
-            { duration: reducedMotion ? 0 : 180, easing: EASE_OUT },
-            (finished) => {
-              if (finished) {
-                scheduleOnRN(onRemove, index);
-              }
-            }
-          )
-        );
-      } else {
-        swipeX.set(
-          withSpring(0, {
-            duration: 280,
-            dampingRatio: 1,
-            velocity: e.velocityX,
-            reduceMotion: ReduceMotion.System,
-          })
-        );
-      }
-    },
-  });
-  const rowGesture = useCompetingGestures(dragPan, swipePan);
-  const reorderStyle = useAnimatedStyle(() => {
+  const rowStyle = useAnimatedStyle(() => {
     const dragging = draggingIndexSV.get();
     const target = targetIndexSV.get();
-    if (dragging === index) {
-      return {
-        zIndex: 40,
-        transform: [{ translateY: dragYSV.get() }, { scale: reducedMotion ? 1 : 1.02 }],
-      };
-    }
     let shift = 0;
-    if (dragging >= 0 && target >= 0) {
+    if (dragging >= 0 && target >= 0 && dragging !== index) {
       if (dragging < target && index > dragging && index <= target) {
         shift = -rowHeight;
       } else if (dragging > target && index >= target && index < dragging) {
         shift = rowHeight;
       }
     }
+    const translateX = swipedIndexSV.get() === index ? swipeXSV.get() : 0;
     return {
-      zIndex: 0,
+      opacity: dragging === index ? 0 : 1,
       transform: [
         {
           translateY:
             dragging >= 0
-              ? withTiming(shift, { duration: reducedMotion ? 0 : 150, easing: EASE_OUT })
+              ? withTiming(shift, {
+                  duration: reducedMotion ? 0 : 140,
+                  easing: EASE_OUT,
+                })
               : 0,
         },
-        { scale: 1 },
+        { translateX },
       ],
     };
   }, [index, reducedMotion, rowHeight]);
-  const swipeStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: swipeX.get() }],
-  }));
-  const deleteBgStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(-swipeX.get(), [12, 72], [0, 1], Extrapolation.CLAMP),
-  }));
+  const deleteBgStyle = useAnimatedStyle(
+    () => ({
+      opacity:
+        swipedIndexSV.get() === index
+          ? interpolate(-swipeXSV.get(), [12, 72], [0, 1], Extrapolation.CLAMP)
+          : 0,
+    }),
+    [index],
+  );
   return (
-    <Animated.View
-      layout={ROW_LAYOUT}
-      onLayout={(e) => {
-        rowWidthSV.set(e.nativeEvent.layout.width);
-      }}
-      style={[reorderStyle, { height: rowHeight }]}
+    <View
+      style={{ height: rowHeight }}
       className="justify-center overflow-hidden rounded-xl"
     >
-      {!isCurrent ? (
+      {isSwiping ? (
         <Animated.View
           pointerEvents="none"
           style={deleteBgStyle}
           className="absolute inset-0 flex-row items-center justify-end gap-2 rounded-xl bg-danger/90 px-4"
         >
           <Text className="text-xs font-bold text-on-media">Remove</Text>
-          <Trash2 size={17} color={onMedia} />
+          <Trash2 size={17} color={onMediaColor} />
         </Animated.View>
       ) : null}
-      <GestureDetector gesture={rowGesture}>
-        <Animated.View style={[swipeStyle, { height: rowHeight }]} className="justify-center">
-          <Pressable
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onSelect(index);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`${item.title} by ${item.artistNames}`}
-            accessibilityState={{ selected: isCurrent }}
-            accessibilityActions={[
-              ...(index > 0 ? [{ name: 'moveUp', label: 'Move up in queue' }] : []),
-              ...(index < queueLength - 1
-                ? [{ name: 'moveDown', label: 'Move down in queue' }]
-                : []),
-              ...(!isCurrent ? [{ name: 'dismiss', label: 'Remove from queue' }] : []),
-            ]}
-            onAccessibilityAction={(evt) => {
-              if (evt.nativeEvent.actionName === 'moveUp' && index > 0) {
-                onReorder(index, index - 1);
-              } else if (evt.nativeEvent.actionName === 'moveDown' && index < queueLength - 1) {
-                onReorder(index, index + 1);
-              } else if (evt.nativeEvent.actionName === 'dismiss' && !isCurrent) {
-                onRemove(index);
-              }
-            }}
-            style={{ height: Math.max(48, rowHeight - 4) }}
-            className={cn(
-              'flex-row items-center gap-2.5 rounded-xl px-2.5',
-              isCurrent
-                ? 'bg-moment-soft/90'
-                : 'bg-surface/95 active:bg-surface-elevated',
-            )}
-          >
-            <ExpoImage
-              source={{ uri: item.artworkThumbUrl || item.artworkUrl }}
-              className="h-10 w-10 rounded-lg bg-surface-elevated"
-              contentFit="cover"
-            />
-            <View className="flex-1 pr-1">
-              <Text
-                numberOfLines={1}
-                className={cn(
-                  'text-sm font-semibold',
-                  isCurrent ? 'text-primary' : 'text-foreground',
-                )}
-              >
-                {item.title}
-              </Text>
-              <Text numberOfLines={1} className="text-xs text-muted">
-                {item.artistNames}
-              </Text>
-            </View>
-            {queueLength > 1 ? (
-              <View className="flex-row items-center gap-3">
-                <Pressable
-                  disabled={index === 0}
-                  hitSlop={4}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Move ${item.title} up`}
-                  accessibilityState={{ disabled: index === 0 }}
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    void Haptics.selectionAsync();
-                    onReorder(index, index - 1);
-                  }}
-                  className={cn(
-                    'h-10 w-10 items-center justify-center rounded-full',
-                    index === 0 ? 'opacity-25' : 'active:bg-surface-elevated',
-                  )}
-                >
-                  <ArrowUp size={15} color={muted} />
-                </Pressable>
-                <Pressable
-                  disabled={index === queueLength - 1}
-                  hitSlop={4}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Move ${item.title} down`}
-                  accessibilityState={{ disabled: index === queueLength - 1 }}
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    void Haptics.selectionAsync();
-                    onReorder(index, index + 1);
-                  }}
-                  className={cn(
-                    'h-10 w-10 items-center justify-center rounded-full',
-                    index === queueLength - 1 ? 'opacity-25' : 'active:bg-surface-elevated',
-                  )}
-                >
-                  <ArrowDown size={15} color={muted} />
-                </Pressable>
-                <View className="h-10 w-6 items-center justify-center opacity-60">
-                  <GripVertical size={15} color={muted} />
-                </View>
-              </View>
-            ) : null}
-          </Pressable>
-        </Animated.View>
-      </GestureDetector>
-    </Animated.View>
+      <Animated.View
+        style={[rowStyle, { height: rowHeight }]}
+        className="justify-center"
+      >
+        <QueueRowCard
+          item={item}
+          isCurrent={isCurrent}
+          canDrag={queueLength > 1}
+          mutedColor={mutedColor}
+          foregroundColor={foregroundColor}
+          rowHeight={rowHeight}
+          index={index}
+          queueLength={queueLength}
+          onRemove={onRemove}
+          onReorder={onReorder}
+          onPress={() => {
+            onSelect(index);
+          }}
+          onMorePress={() => {
+            onMorePress(item);
+          }}
+        />
+      </Animated.View>
+    </View>
   );
 }

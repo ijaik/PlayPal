@@ -2,14 +2,12 @@ import {
   extractAudioStreams,
   type NativeExtractedStream,
 } from "@modules/newpipe-extractor";
-import { fetchWithTimeout } from "@/lib/http";
 import { getCachedStream } from "@/services/storage/audio-cache";
 import { getLocalDownloadUri } from "@/services/storage/database";
 import type { ResolvedStream, StreamQualityPreference } from "@/types/music";
 import {
   extractUrlExpiryMs,
   isAllowedMime,
-  parseContentRangeTotal,
   pickCandidateFormats,
   type AudioCandidateFormat,
 } from "./stream-utils";
@@ -31,8 +29,6 @@ type NativeCandidateFormat = AudioCandidateFormat & {
 const STREAM_CACHE = new Map<string, ResolvedStream>();
 const INFLIGHT_RESOLUTIONS = new Map<string, Promise<ResolvedStream>>();
 const EXPIRY_SAFETY_BUFFER_MS = 5 * 60 * 1000;
-const SABR_CUTOFF_BYTES = 1_048_576;
-const PROBE_CHUNK_BYTES = 65_536;
 const HLS_MIME_TYPE = "application/x-mpegURL";
 function toClientTag(item: NativeExtractedStream): string {
   if (item.deliveryMethod === "HLS") return "NEWPIPE-HLS";
@@ -44,80 +40,6 @@ export function clearCachedStream(videoId: string): void {
       STREAM_CACHE.delete(key);
     }
   }
-}
-async function probeByteRange(
-  url: string,
-  startByte: number,
-  endByte: number,
-): Promise<{ ok: boolean; status: number; totalBytes: number }> {
-  let cleanup = () => {};
-  try {
-    const { response, controller, dispose } = await fetchWithTimeout(url, {
-      headers: { Range: `bytes=${startByte}-${endByte}` },
-    });
-    cleanup = dispose;
-    if (response.status === 200) {
-      controller.abort();
-    } else {
-      try {
-        await response.arrayBuffer();
-      } catch {}
-    }
-    const totalBytes = parseContentRangeTotal(
-      response.headers.get("content-range"),
-    );
-    return { ok: response.ok, status: response.status, totalBytes };
-  } catch {
-    return { ok: false, status: 0, totalBytes: 0 };
-  } finally {
-    cleanup();
-  }
-}
-async function probeHlsPlaylist(
-  url: string,
-): Promise<{ accessible: boolean; status: number }> {
-  let cleanup = () => {};
-  try {
-    const { response, controller, dispose } = await fetchWithTimeout(url);
-    cleanup = dispose;
-    const ok = response.ok;
-    const status = response.status;
-    controller.abort();
-    return { accessible: ok, status };
-  } catch {
-    return { accessible: false, status: 0 };
-  } finally {
-    cleanup();
-  }
-}
-async function probeStreamAccessibility(
-  url: string,
-  knownLength: number | undefined,
-): Promise<{ accessible: boolean; totalBytes: number; status: number }> {
-  const first = await probeByteRange(url, 0, 63);
-  if (!first.ok) {
-    return { accessible: false, totalBytes: 0, status: first.status };
-  }
-  const totalBytes =
-    knownLength && knownLength > 0 ? knownLength : first.totalBytes;
-  if (totalBytes > SABR_CUTOFF_BYTES + 1024) {
-    const endByte = Math.min(
-      totalBytes - 1,
-      SABR_CUTOFF_BYTES + PROBE_CHUNK_BYTES - 1,
-    );
-    const pastThreshold = await probeByteRange(url, SABR_CUTOFF_BYTES, endByte);
-    if (!pastThreshold.ok) {
-      return { accessible: false, totalBytes, status: pastThreshold.status };
-    }
-  } else if (totalBytes > 4096) {
-    const midStart = Math.floor(totalBytes / 2);
-    const endByte = Math.min(totalBytes - 1, midStart + PROBE_CHUNK_BYTES - 1);
-    const midProbe = await probeByteRange(url, midStart, endByte);
-    if (!midProbe.ok) {
-      return { accessible: false, totalBytes, status: midProbe.status };
-    }
-  }
-  return { accessible: true, totalBytes, status: first.status };
 }
 export async function resolveAudioStream(
   videoId: string,
@@ -225,45 +147,26 @@ async function resolveViaNewPipe(
       `Unable to resolve audio stream for ${videoId} (no playable NewPipe formats)`,
     );
   }
-  const errors: string[] = [];
-  for (const candidate of candidates) {
-    if (candidate.deliveryMethod === "HLS") {
-      const probe = await probeHlsPlaylist(candidate.url);
-      if (!probe.accessible) {
-        errors.push(`${candidate.clientTag}: HTTP ${probe.status}`);
-        continue;
-      }
-      return {
-        videoId,
-        url: candidate.url,
-        mimeType: candidate.mime_type,
-        bitrate: candidate.bitrate,
-        clientUsed: candidate.clientTag,
-        expiresAt: extractUrlExpiryMs(candidate.url),
-        isOffline: false,
-      };
-    }
-    const probe = await probeStreamAccessibility(
-      candidate.url,
-      candidate.content_length,
-    );
-    if (!probe.accessible) {
-      errors.push(`${candidate.clientTag}: HTTP ${probe.status}`);
-      continue;
-    }
+  const top = candidates[0];
+  if (top.deliveryMethod === "HLS") {
     return {
       videoId,
-      url: candidate.url,
-      mimeType: candidate.mime_type,
-      bitrate: candidate.bitrate,
-      clientUsed: candidate.clientTag,
-      expiresAt: extractUrlExpiryMs(candidate.url),
+      url: top.url,
+      mimeType: top.mime_type,
+      bitrate: top.bitrate,
+      clientUsed: top.clientTag,
+      expiresAt: extractUrlExpiryMs(top.url),
       isOffline: false,
-      contentLength:
-        probe.totalBytes > 0 ? probe.totalBytes : candidate.content_length,
     };
   }
-  throw new Error(
-    `Unable to resolve audio stream for ${videoId} (${errors.join(" | ")})`,
-  );
+  return {
+    videoId,
+    url: top.url,
+    mimeType: top.mime_type,
+    bitrate: top.bitrate,
+    clientUsed: top.clientTag,
+    expiresAt: extractUrlExpiryMs(top.url),
+    isOffline: false,
+    contentLength: top.content_length,
+  };
 }

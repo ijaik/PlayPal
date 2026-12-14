@@ -1,4 +1,3 @@
-import * as Haptics from "expo-haptics";
 import {
   CheckCircle2,
   Download,
@@ -56,15 +55,9 @@ export function TrackRow({
         selected: isActive,
         busy: typeof downloadProgress === "number",
       }}
-      onPress={() => {
-        void Haptics.selectionAsync();
-        onPress();
-      }}
+      onPress={onPress}
       onLongPress={() => {
-        if (onMorePress) {
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          onMorePress(track);
-        }
+        if (onMorePress) onMorePress(track);
       }}
       className={cn(
         "flex-row items-center gap-3 rounded-2xl px-3 py-2.5 active:bg-surface-elevated",
@@ -85,9 +78,9 @@ export function TrackRow({
         {track.artworkThumbUrl || track.artworkUrl ? (
           <ExpoImage
             source={{ uri: track.artworkThumbUrl || track.artworkUrl }}
+            recyclingKey={track.videoId}
             className="h-full w-full"
             contentFit="cover"
-            transition={150}
           />
         ) : (
           <View className="h-full w-full items-center justify-center">
@@ -148,7 +141,6 @@ export function TrackRow({
           }
           accessibilityState={{ selected: isLiked }}
           onPress={() => {
-            void Haptics.selectionAsync();
             void toggleLike(track);
           }}
           className="h-10 w-10 items-center justify-center rounded-full active:bg-surface-elevated"

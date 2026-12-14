@@ -1,39 +1,42 @@
-import * as Haptics from 'expo-haptics';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View, type LayoutChangeEvent } from 'react-native';
-import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
-import { formatDuration } from '@/services/ytmusic/mappers';
-import { useProgressStore } from '@/stores/use-progress-store';
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Text, View, type LayoutChangeEvent } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import { formatDuration } from "@/services/ytmusic/mappers";
+import { useProgressStore } from "@/stores/use-progress-store";
 type SeekBarProps = {
   onSeek: (seconds: number) => void;
   accentColor?: string;
 };
 export function SeekBar({ onSeek, accentColor }: SeekBarProps) {
-  const currentTime = useProgressStore((s) => s.currentTime);
+  const currentSec = useProgressStore((s) => Math.floor(s.currentTime));
   const duration = useProgressStore((s) => s.duration);
-  const safeDuration = duration > 0 ? duration : 1;
-  const currentRatio = Math.min(1, Math.max(0, currentTime / safeDuration));
   const [scrubSeconds, setScrubSeconds] = useState<number | null>(null);
   const lastSecRef = useRef(-1);
   const widthSV = useSharedValue(1);
   const isDraggingSV = useSharedValue(false);
-  const dragRatioSV = useSharedValue(currentRatio);
-  const progressRatioSV = useSharedValue(currentRatio);
+  const dragRatioSV = useSharedValue(0);
+  const progressRatioSV = useSharedValue(0);
   useEffect(() => {
-    progressRatioSV.set(currentRatio);
-  }, [currentRatio, progressRatioSV]);
-  const syncDragSecond = useCallback(
-    (ratio: number) => {
-      const sec = Math.round(ratio * safeDuration);
-      if (sec !== lastSecRef.current) {
-        lastSecRef.current = sec;
-        setScrubSeconds(sec);
-      }
-    },
-    [safeDuration]
-  );
+    const sync = (s: { currentTime: number; duration: number }) => {
+      const denom = s.duration > 0 ? s.duration : 1;
+      progressRatioSV.set(Math.min(1, Math.max(0, s.currentTime / denom)));
+    };
+    sync(useProgressStore.getState());
+    return useProgressStore.subscribe(sync);
+  }, [progressRatioSV]);
+  const syncDragSecond = useCallback((ratio: number) => {
+    const d = useProgressStore.getState().duration;
+    const sec = Math.round(ratio * (d > 0 ? d : 1));
+    if (sec !== lastSecRef.current) {
+      lastSecRef.current = sec;
+      setScrubSeconds(sec);
+    }
+  }, []);
   const clearDragState = useCallback(() => {
     lastSecRef.current = -1;
     setScrubSeconds(null);
@@ -42,10 +45,10 @@ export function SeekBar({ onSeek, accentColor }: SeekBarProps) {
     (ratio: number) => {
       lastSecRef.current = -1;
       setScrubSeconds(null);
-      void Haptics.selectionAsync();
-      onSeek(ratio * safeDuration);
+      const d = useProgressStore.getState().duration;
+      onSeek(ratio * (d > 0 ? d : 1));
     },
-    [onSeek, safeDuration]
+    [onSeek],
   );
   const pan = usePanGesture({
     minDistance: 0,
@@ -76,14 +79,18 @@ export function SeekBar({ onSeek, accentColor }: SeekBarProps) {
     },
   });
   const fillStyle = useAnimatedStyle(() => {
-    const ratio = isDraggingSV.get() ? dragRatioSV.get() : progressRatioSV.get();
+    const ratio = isDraggingSV.get()
+      ? dragRatioSV.get()
+      : progressRatioSV.get();
     return {
       width: Math.max(0, ratio * widthSV.get()),
     };
   });
   const thumbStyle = useAnimatedStyle(() => {
     const width = widthSV.get();
-    const ratio = isDraggingSV.get() ? dragRatioSV.get() : progressRatioSV.get();
+    const ratio = isDraggingSV.get()
+      ? dragRatioSV.get()
+      : progressRatioSV.get();
     return {
       transform: [
         {
@@ -95,7 +102,7 @@ export function SeekBar({ onSeek, accentColor }: SeekBarProps) {
   const handleLayout = (e: LayoutChangeEvent) => {
     widthSV.set(Math.max(1, e.nativeEvent.layout.width));
   };
-  const displayedTime = scrubSeconds ?? currentTime;
+  const displayedTime = scrubSeconds ?? currentSec;
   return (
     <View
       accessible
@@ -108,14 +115,14 @@ export function SeekBar({ onSeek, accentColor }: SeekBarProps) {
         text: `${formatDuration(displayedTime)} of ${formatDuration(duration)}`,
       }}
       accessibilityActions={[
-        { name: 'increment', label: 'Seek forward 10 seconds' },
-        { name: 'decrement', label: 'Seek back 10 seconds' },
+        { name: "increment", label: "Seek forward 10 seconds" },
+        { name: "decrement", label: "Seek back 10 seconds" },
       ]}
       onAccessibilityAction={(evt) => {
         if (duration <= 0) return;
-        const delta = evt.nativeEvent.actionName === 'increment' ? 10 : -10;
-        const nextSec = Math.min(duration, Math.max(0, currentTime + delta));
-        void Haptics.selectionAsync();
+        const liveTime = useProgressStore.getState().currentTime;
+        const delta = evt.nativeEvent.actionName === "increment" ? 10 : -10;
+        const nextSec = Math.min(duration, Math.max(0, liveTime + delta));
         onSeek(nextSec);
       }}
       className="w-full"
@@ -125,13 +132,19 @@ export function SeekBar({ onSeek, accentColor }: SeekBarProps) {
           <View className="h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
             <Animated.View
               className="h-full rounded-full bg-primary"
-              style={[fillStyle, accentColor ? { backgroundColor: accentColor } : null]}
+              style={[
+                fillStyle,
+                accentColor ? { backgroundColor: accentColor } : null,
+              ]}
             />
           </View>
           <Animated.View
             pointerEvents="none"
             className="absolute left-0 h-4 w-4 rounded-full bg-primary shadow"
-            style={[thumbStyle, accentColor ? { backgroundColor: accentColor } : null]}
+            style={[
+              thumbStyle,
+              accentColor ? { backgroundColor: accentColor } : null,
+            ]}
           />
         </View>
       </GestureDetector>

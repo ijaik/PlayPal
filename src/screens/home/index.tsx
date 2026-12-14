@@ -1,6 +1,5 @@
 import { FlashList } from "@shopify/flash-list";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import {
   Dices,
@@ -124,10 +123,7 @@ export default function HomeScreen() {
               <PlayPalWordmark className="flex-1" showTagline />
               <View className="shrink-0 flex-row items-center gap-2">
                 <Pressable
-                  onPress={() => {
-                    void Haptics.selectionAsync();
-                    playRandom();
-                  }}
+                  onPress={playRandom}
                   accessibilityRole="button"
                   accessibilityLabel="Play a random song"
                   hitSlop={4}

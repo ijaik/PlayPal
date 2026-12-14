@@ -1,8 +1,12 @@
-import { ScrollView, View } from "react-native";
+import { FlashList } from "@shopify/flash-list";
+import { View } from "react-native";
 import { MediaCard } from "@/components/media/media-card";
 import { SectionHeader } from "@/components/ui/primitives";
 import { openMediaCard } from "@/lib/navigation";
 import type { HomeSection, Track } from "@/types/music";
+function HorizontalCardGap() {
+  return <View className="w-3.5" />;
+}
 export function MediaSectionCarousel({
   section,
   subtitle,
@@ -16,19 +20,21 @@ export function MediaSectionCarousel({
   return (
     <View>
       <SectionHeader title={section.title} subtitle={subtitle} />
-      <ScrollView
+      <FlashList
         horizontal
+        data={section.items}
+        keyExtractor={(item) => item.id}
+        drawDistance={300}
         showsHorizontalScrollIndicator={false}
-        contentContainerClassName="gap-3.5 px-4 pb-1"
-      >
-        {section.items.map((item) => (
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 4 }}
+        ItemSeparatorComponent={HorizontalCardGap}
+        renderItem={({ item }) => (
           <MediaCard
-            key={item.id}
             item={item}
             onPress={() => openMediaCard(item, siblingTracks)}
           />
-        ))}
-      </ScrollView>
+        )}
+      />
     </View>
   );
 }

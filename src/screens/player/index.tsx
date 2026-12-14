@@ -1,4 +1,3 @@
-import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import {
   CheckCircle2,
@@ -28,6 +27,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useShallow } from "zustand/react/shallow";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { PlayPalLogo } from "@/components/ui/playpal-logo";
 import { ExpoImage, SafeArea } from "@/components/ui/primitives";
@@ -40,6 +40,7 @@ import { SleepTimerSheet } from "@/screens/player/sleep-timer-sheet";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useThemeTokens } from "@/theme/tokens";
+import type { Track } from "@/types/music";
 type PlayerViewMode = "artwork" | "lyrics" | "queue";
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5];
 export default function PlayerScreen() {
@@ -48,48 +49,94 @@ export default function PlayerScreen() {
   const [mode, setMode] = useState<PlayerViewMode>("artwork");
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
-  const currentTrack = usePlayerStore((s) => s.currentTrack);
-  const queue = usePlayerStore((s) => s.queue);
-  const queueIndex = usePlayerStore((s) => s.queueIndex);
-  const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const isBuffering = usePlayerStore((s) => s.isBuffering);
-  const isResolving = usePlayerStore((s) => s.isResolving);
-  const playbackError = usePlayerStore((s) => s.playbackError);
-  const playbackRate = usePlayerStore((s) => s.playbackRate);
-  const shuffle = usePlayerStore((s) => s.shuffle);
-  const repeatMode = usePlayerStore((s) => s.repeatMode);
-  const sleepTimerEndsAt = usePlayerStore((s) => s.sleepTimerEndsAt);
-  const lyrics = usePlayerStore((s) => s.lyrics);
-  const lyricsLoading = usePlayerStore((s) => s.lyricsLoading);
-  const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
-  const skipNext = usePlayerStore((s) => s.skipNext);
-  const skipPrevious = usePlayerStore((s) => s.skipPrevious);
-  const seekTo = usePlayerStore((s) => s.seekTo);
-  const jumpToQueueIndex = usePlayerStore((s) => s.jumpToQueueIndex);
-  const removeFromQueue = usePlayerStore((s) => s.removeFromQueue);
-  const reorderQueue = usePlayerStore((s) => s.reorderQueue);
-  const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
-  const cycleRepeatMode = usePlayerStore((s) => s.cycleRepeatMode);
-  const setPlaybackRate = usePlayerStore((s) => s.setPlaybackRate);
-  const setSleepTimer = usePlayerStore((s) => s.setSleepTimer);
-  const loadLyrics = usePlayerStore((s) => s.loadLyrics);
-  const startRadioFromTrack = usePlayerStore((s) => s.startRadioFromTrack);
-  const clearError = usePlayerStore((s) => s.clearError);
-  const isLiked = useLibraryStore((s) =>
-    currentTrack ? s.likedIds.has(currentTrack.videoId) : false,
+  const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
+  const {
+    currentTrack,
+    queue,
+    queueIndex,
+    isPlaying,
+    isBuffering,
+    isResolving,
+    playbackError,
+    playbackRate,
+    shuffle,
+    repeatMode,
+    sleepTimerEndsAt,
+    lyrics,
+    lyricsLoading,
+  } = usePlayerStore(
+    useShallow((s) => ({
+      currentTrack: s.currentTrack,
+      queue: s.queue,
+      queueIndex: s.queueIndex,
+      isPlaying: s.isPlaying,
+      isBuffering: s.isBuffering,
+      isResolving: s.isResolving,
+      playbackError: s.playbackError,
+      playbackRate: s.playbackRate,
+      shuffle: s.shuffle,
+      repeatMode: s.repeatMode,
+      sleepTimerEndsAt: s.sleepTimerEndsAt,
+      lyrics: s.lyrics,
+      lyricsLoading: s.lyricsLoading,
+    })),
   );
-  const isDownloaded = useLibraryStore((s) =>
-    currentTrack
-      ? s.downloadedTracks.some((d) => d.videoId === currentTrack.videoId)
-      : false,
+  const {
+    togglePlayPause,
+    skipNext,
+    skipPrevious,
+    seekTo,
+    jumpToQueueIndex,
+    removeFromQueue,
+    reorderQueue,
+    toggleShuffle,
+    cycleRepeatMode,
+    setPlaybackRate,
+    setSleepTimer,
+    loadLyrics,
+    startRadioFromTrack,
+    clearError,
+  } = usePlayerStore(
+    useShallow((s) => ({
+      togglePlayPause: s.togglePlayPause,
+      skipNext: s.skipNext,
+      skipPrevious: s.skipPrevious,
+      seekTo: s.seekTo,
+      jumpToQueueIndex: s.jumpToQueueIndex,
+      removeFromQueue: s.removeFromQueue,
+      reorderQueue: s.reorderQueue,
+      toggleShuffle: s.toggleShuffle,
+      cycleRepeatMode: s.cycleRepeatMode,
+      setPlaybackRate: s.setPlaybackRate,
+      setSleepTimer: s.setSleepTimer,
+      loadLyrics: s.loadLyrics,
+      startRadioFromTrack: s.startRadioFromTrack,
+      clearError: s.clearError,
+    })),
   );
-  const downloadProgress = useLibraryStore((s) =>
-    currentTrack ? s.downloadProgress[currentTrack.videoId] : undefined,
+  const {
+    isLiked,
+    isDownloaded,
+    downloadProgress,
+    toggleLike,
+    startDownload,
+    downloadError,
+    clearDownloadError,
+  } = useLibraryStore(
+    useShallow((s) => ({
+      isLiked: currentTrack ? s.likedIds.has(currentTrack.videoId) : false,
+      isDownloaded: currentTrack
+        ? s.downloadedIds.has(currentTrack.videoId)
+        : false,
+      downloadProgress: currentTrack
+        ? s.downloadProgress[currentTrack.videoId]
+        : undefined,
+      toggleLike: s.toggleLike,
+      startDownload: s.startDownload,
+      downloadError: s.downloadError,
+      clearDownloadError: s.clearDownloadError,
+    })),
   );
-  const toggleLike = useLibraryStore((s) => s.toggleLike);
-  const startDownload = useLibraryStore((s) => s.startDownload);
-  const downloadError = useLibraryStore((s) => s.downloadError);
-  const clearDownloadError = useLibraryStore((s) => s.clearDownloadError);
   const activeError = playbackError || downloadError;
   const tokens = useThemeTokens();
   if (!currentTrack) {
@@ -119,7 +166,6 @@ export default function PlayerScreen() {
     const idx = SPEED_OPTIONS.indexOf(playbackRate);
     const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
     setPlaybackRate(next);
-    void Haptics.selectionAsync();
   };
   return (
     <View className="flex-1 bg-background">
@@ -184,7 +230,6 @@ export default function PlayerScreen() {
             </View>
             <Pressable
               onPress={() => {
-                void Haptics.selectionAsync();
                 setActionSheetOpen(true);
               }}
               hitSlop={10}
@@ -207,13 +252,13 @@ export default function PlayerScreen() {
             <View className="flex-1">
               {mode === "artwork" ? (
                 <View className="flex-1 items-center justify-center py-4">
-                  <View className="aspect-square w-full max-w-85 overflow-hidden rounded-3xl border border-border bg-surface shadow-2xl">
+                  <View className="aspect-square w-full max-w-85 overflow-hidden rounded-3xl border border-border bg-surface">
                     {currentTrack.artworkUrl ? (
                       <ExpoImage
                         source={{ uri: currentTrack.artworkUrl }}
+                        recyclingKey={currentTrack.videoId}
                         className="h-full w-full"
                         contentFit="cover"
-                        transition={220}
                       />
                     ) : (
                       <View className="h-full w-full items-center justify-center">
@@ -254,6 +299,7 @@ export default function PlayerScreen() {
                     onSelect={(idx) => void jumpToQueueIndex(idx)}
                     onRemove={removeFromQueue}
                     onReorder={reorderQueue}
+                    onMorePress={setSheetTrack}
                   />
                 </View>
               )}
@@ -310,7 +356,6 @@ export default function PlayerScreen() {
                             accessibilityLabel={`Open artist ${artist.name}`}
                             onPress={() => {
                               if (!artist.id) return;
-                              void Haptics.selectionAsync();
                               router.back();
                               router.push({
                                 pathname: "/artist/[id]",
@@ -370,7 +415,6 @@ export default function PlayerScreen() {
                     </Pressable>
                     <Pressable
                       onPress={() => {
-                        void Haptics.selectionAsync();
                         void toggleLike(currentTrack);
                       }}
                       hitSlop={4}
@@ -396,10 +440,7 @@ export default function PlayerScreen() {
                 <View className="flex-row items-center justify-between px-2">
                   <Pressable
                     hitSlop={8}
-                    onPress={() => {
-                      void Haptics.selectionAsync();
-                      toggleShuffle();
-                    }}
+                    onPress={toggleShuffle}
                     accessibilityRole="button"
                     accessibilityLabel="Shuffle queue"
                     accessibilityState={{ selected: shuffle }}
@@ -419,7 +460,6 @@ export default function PlayerScreen() {
                   <Pressable
                     hitSlop={8}
                     onPress={() => {
-                      void Haptics.selectionAsync();
                       void skipPrevious();
                     }}
                     accessibilityRole="button"
@@ -433,12 +473,7 @@ export default function PlayerScreen() {
                     />
                   </Pressable>
                   <Pressable
-                    onPress={() => {
-                      void Haptics.impactAsync(
-                        Haptics.ImpactFeedbackStyle.Medium,
-                      );
-                      togglePlayPause();
-                    }}
+                    onPress={togglePlayPause}
                     accessibilityRole="button"
                     accessibilityLabel={isPlaying ? "Pause" : "Play"}
                     accessibilityState={{ busy: isResolving || isBuffering }}
@@ -466,7 +501,6 @@ export default function PlayerScreen() {
                   <Pressable
                     hitSlop={8}
                     onPress={() => {
-                      void Haptics.selectionAsync();
                       void skipNext();
                     }}
                     accessibilityRole="button"
@@ -481,10 +515,7 @@ export default function PlayerScreen() {
                   </Pressable>
                   <Pressable
                     hitSlop={8}
-                    onPress={() => {
-                      void Haptics.selectionAsync();
-                      cycleRepeatMode();
-                    }}
+                    onPress={cycleRepeatMode}
                     accessibilityRole="button"
                     accessibilityLabel={`Repeat mode: ${repeatMode}`}
                     accessibilityState={{ selected: repeatMode !== "off" }}
@@ -544,10 +575,15 @@ export default function PlayerScreen() {
         </SafeArea>
       </View>
       <TrackActionSheet
-        track={actionSheetOpen ? currentTrack : null}
-        onClose={() => setActionSheetOpen(false)}
-        onOpenSleepTimer={() => setSleepSheetOpen(true)}
-        sleepTimerActive={Boolean(sleepTimerEndsAt)}
+        track={sheetTrack ?? (actionSheetOpen ? currentTrack : null)}
+        onClose={() => {
+          setActionSheetOpen(false);
+          setSheetTrack(null);
+        }}
+        onOpenSleepTimer={
+          sheetTrack ? undefined : () => setSleepSheetOpen(true)
+        }
+        sleepTimerActive={!sheetTrack && Boolean(sleepTimerEndsAt)}
         onBeforeNavigate={() => router.back()}
       />
       <SleepTimerSheet

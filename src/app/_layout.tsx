@@ -1,4 +1,3 @@
-import "@/lib/polyfills";
 import "@/global.css";
 import { JetBrainsMono_400Regular } from "@expo-google-fonts/jetbrains-mono";
 import {
@@ -13,63 +12,38 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView as RNGestureHandlerRootView } from "react-native-gesture-handler";
 import { useUniwind, withUniwind } from "uniwind";
 import { initQueryManagers, queryClient } from "@/lib/query-client";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
-import { useThemeTokens } from "@/theme/tokens";
+import { ThemeTokensProvider, useThemeTokens } from "@/theme/tokens";
 const GestureHandlerRootView = withUniwind(RNGestureHandlerRootView);
 void SplashScreen.preventAutoHideAsync();
-export default function RootLayout() {
+function RootNavigator() {
   const { theme } = useUniwind();
   const tokens = useThemeTokens();
-  const [fontTimedOut, setFontTimedOut] = useState(false);
-  const [fontsLoaded, fontError] = useFonts({
-    PlusJakartaSans_400Regular,
-    PlusJakartaSans_500Medium,
-    PlusJakartaSans_600SemiBold,
-    PlusJakartaSans_700Bold,
-    PlusJakartaSans_800ExtraBold,
-    JetBrainsMono_400Regular,
-  });
-  const fontsReady = fontsLoaded || Boolean(fontError) || fontTimedOut;
-  useEffect(() => {
-    void useLibraryStore.getState().hydrate();
-    usePlayerStore.getState().init();
-    return initQueryManagers();
-  }, []);
-  useEffect(() => {
-    if (fontsReady) {
-      void SplashScreen.hideAsync();
-    }
-  }, [fontsReady]);
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setFontTimedOut(true);
-    }, 1500);
-    return () => clearTimeout(timer);
-  }, []);
-  if (!fontsReady) return null;
+  const screenOptions = useMemo(
+    () => ({
+      headerShown: true,
+      headerStyle: { backgroundColor: tokens.surface },
+      headerTintColor: tokens.foreground,
+      headerShadowVisible: false,
+      headerTitleStyle: {
+        fontFamily: "PlusJakartaSans_700Bold",
+        fontSize: 17,
+        color: tokens.foreground,
+      },
+      contentStyle: { backgroundColor: tokens.background },
+    }),
+    [tokens],
+  );
   return (
     <QueryClientProvider client={queryClient}>
       <GestureHandlerRootView className="flex-1 bg-background">
         <StatusBar style={theme === "light" ? "dark" : "light"} />
-        <Stack
-          screenOptions={{
-            headerShown: true,
-            headerStyle: { backgroundColor: tokens.surface },
-            headerTintColor: tokens.foreground,
-            headerShadowVisible: false,
-            headerTitleStyle: {
-              fontFamily: "PlusJakartaSans_700Bold",
-              fontSize: 17,
-              color: tokens.foreground,
-            },
-            contentStyle: { backgroundColor: tokens.background },
-          }}
-        >
+        <Stack activityEnabled={1} screenOptions={screenOptions}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
             name="player"
@@ -102,5 +76,39 @@ export default function RootLayout() {
         </Stack>
       </GestureHandlerRootView>
     </QueryClientProvider>
+  );
+}
+export default function RootLayout() {
+  const [fontTimedOut, setFontTimedOut] = useState(false);
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+    JetBrainsMono_400Regular,
+  });
+  const fontsReady = fontsLoaded || Boolean(fontError) || fontTimedOut;
+  useEffect(() => {
+    void useLibraryStore.getState().hydrate();
+    usePlayerStore.getState().init();
+    return initQueryManagers();
+  }, []);
+  useEffect(() => {
+    if (fontsReady) {
+      void SplashScreen.hideAsync();
+    }
+  }, [fontsReady]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setFontTimedOut(true);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!fontsReady) return null;
+  return (
+    <ThemeTokensProvider>
+      <RootNavigator />
+    </ThemeTokensProvider>
   );
 }

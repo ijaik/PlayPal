@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import {
   Download,
@@ -35,10 +34,9 @@ export default function LibraryScreen() {
   const { data: historyCount = 0 } = useQuery({
     queryKey: ["library", "history", "count", recentHistory.length],
     queryFn: getHistoryCount,
-    staleTime: 0,
+    staleTime: 60_000,
   });
   const openFolder = (folder: FolderKey) => {
-    void Haptics.selectionAsync();
     router.push({
       pathname: "/library/[collection]",
       params: { collection: folder },
@@ -194,9 +192,6 @@ export default function LibraryScreen() {
         onSubmit={async (name) => {
           try {
             await createPlaylist(name);
-            void Haptics.notificationAsync(
-              Haptics.NotificationFeedbackType.Success,
-            );
             setNewPlaylistModal(false);
           } catch {
             Alert.alert(
@@ -216,7 +211,6 @@ export default function LibraryScreen() {
         onSubmit={async (nextName) => {
           if (!renaming) return;
           await renamePlaylist(renaming.id, nextName);
-          void Haptics.selectionAsync();
           setRenaming(null);
         }}
       />

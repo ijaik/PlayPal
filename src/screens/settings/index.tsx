@@ -8,7 +8,6 @@ import {
   Text,
 } from "@expo/ui/jetpack-compose";
 import { clickable, fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
-import * as Haptics from "expo-haptics";
 import { HardDrive, Moon, Palette, Radio, Trash2, Volume2 } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Alert, ScrollView, Text as RNText, View } from "react-native";
@@ -100,7 +99,6 @@ export default function SettingsScreen() {
           style: "destructive",
           onPress: () => {
             setClearing(true);
-            void Haptics.selectionAsync();
             void clearAllCaches().finally(() => setClearing(false));
           },
         },
@@ -123,7 +121,6 @@ export default function SettingsScreen() {
                 {THEMES.map((item, idx) => {
                   const selected = theme === item.key;
                   const onPick = () => {
-                    void Haptics.selectionAsync();
                     setTheme(item.key);
                   };
                   return (
@@ -176,7 +173,6 @@ export default function SettingsScreen() {
                 {QUALITIES.map((item, idx) => {
                   const selected = quality === item.key;
                   const onPick = () => {
-                    void Haptics.selectionAsync();
                     setQuality(item.key);
                   };
                   return (

@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import {
   applyQueueReorder,
   buildUpcomingItems,
+  computeEdgeAutoScrollDelta,
+  computeTargetQueueIndex,
   isPreResolvedStreamFresh,
   shouldRetryPlayInMixMode,
 } from "./queue-utils";
@@ -120,5 +122,16 @@ describe("PlayPal Queue Helpers", () => {
         didJustFinish: false,
       }),
     ).toBe(false);
+  });
+  test("computes clamped edge auto-scroll delta and target index during queue drag", () => {
+    expect(computeEdgeAutoScrollDelta(0, 400, 120, 600, 0.016)).toBeCloseTo(
+      -520 * 0.016,
+    );
+    expect(computeEdgeAutoScrollDelta(4, 400, 3, 600, 0.05)).toBe(-3);
+    expect(computeEdgeAutoScrollDelta(200, 400, 120, 600, 0.016)).toBe(0);
+    expect(computeEdgeAutoScrollDelta(400, 400, 595, 600, 0.05)).toBe(5);
+    expect(computeTargetQueueIndex(320, 64, 64, 20)).toBe(6);
+    expect(computeTargetQueueIndex(-50, 0, 64, 20)).toBe(0);
+    expect(computeTargetQueueIndex(9999, 300, 64, 20)).toBe(19);
   });
 });

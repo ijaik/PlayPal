@@ -46,6 +46,41 @@ export function buildUpcomingItems(
   }
   return items;
 }
+export function computeEdgeAutoScrollDelta(
+  fingerY: number,
+  listHeight: number,
+  scrollY: number,
+  maxScroll: number,
+  dtSec: number
+): number {
+  'worklet';
+  if (listHeight <= 0 || maxScroll <= 0 || dtSec <= 0) return 0;
+  const maxSpeed = 520;
+  const clampedDt = Math.min(0.05, dtSec);
+  const edgeZone = Math.min(84, listHeight * 0.22);
+  if (edgeZone <= 0) return 0;
+  if (fingerY < edgeZone && scrollY > 0) {
+    const intensity = Math.min(1, Math.max(0, (edgeZone - fingerY) / edgeZone));
+    return Math.max(-scrollY, -maxSpeed * intensity * clampedDt);
+  }
+  const bottomThreshold = listHeight - edgeZone;
+  if (fingerY > bottomThreshold && scrollY < maxScroll) {
+    const intensity = Math.min(1, Math.max(0, (fingerY - bottomThreshold) / edgeZone));
+    return Math.min(maxScroll - scrollY, maxSpeed * intensity * clampedDt);
+  }
+  return 0;
+}
+export function computeTargetQueueIndex(
+  scrollY: number,
+  dragViewportY: number,
+  rowHeight: number,
+  queueLength: number
+): number {
+  'worklet';
+  if (queueLength <= 1 || rowHeight <= 0) return 0;
+  const centerY = scrollY + dragViewportY + rowHeight * 0.5;
+  return Math.min(queueLength - 1, Math.max(0, Math.floor(centerY / rowHeight)));
+}
 export function applyQueueReorder(
   queue: Track[],
   queueIndex: number,

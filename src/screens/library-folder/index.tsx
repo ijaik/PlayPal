@@ -1,6 +1,5 @@
 import { FlashList } from "@shopify/flash-list";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import * as Haptics from "expo-haptics";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { DownloadCloud, Trash2 } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
@@ -49,6 +48,7 @@ export default function LibraryFolderScreen() {
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
   const tokens = useThemeTokens();
+  const screenOptions = useMemo(() => ({ title: meta.title }), [meta.title]);
   const historyQuery = useInfiniteQuery({
     queryKey: ["library", "history"],
     enabled: collection === "history",
@@ -132,9 +132,6 @@ export default function LibraryFolderScreen() {
                 setBulk({ done: i + 1, total: missing.length });
               }
               setBulk(null);
-              void Haptics.notificationAsync(
-                Haptics.NotificationFeedbackType.Success,
-              );
             })();
           },
         },
@@ -163,7 +160,7 @@ export default function LibraryFolderScreen() {
   };
   return (
     <ScreenShell>
-      <Stack.Screen options={{ title: meta.title }} />
+      <Stack.Screen options={screenOptions} />
       <FlashList
         data={tracks}
         keyExtractor={(track, idx) => `${track.videoId}-${idx}`}

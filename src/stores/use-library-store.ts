@@ -157,8 +157,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   logHistory: async (track) => {
     try {
       await recordPlayHistory(track);
-      const recentHistory = await getRecentHistory(25);
-      set({ recentHistory });
+      set((s) => ({
+        recentHistory: [
+          track,
+          ...s.recentHistory.filter((t) => t.videoId !== track.videoId),
+        ].slice(0, 25),
+      }));
       void queryClient.invalidateQueries({ queryKey: ["library", "history"] });
     } catch {}
   },
