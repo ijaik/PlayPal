@@ -3,6 +3,7 @@ import { GripVertical, MoreVertical, Trash2 } from "lucide-react-native";
 import {
   createContext,
   forwardRef,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -538,6 +539,52 @@ export function QueueList({
     () => ({ queueIndex, swipedRowIndex, queueLength: queue.length }),
     [queueIndex, swipedRowIndex, queue.length],
   );
+  const keyExtractor = useCallback(
+    (_: Track, idx: number) => rowKeys[idx] ?? String(idx),
+    [rowKeys],
+  );
+  const renderQueueItem = useCallback(
+    ({ item, index }: { item: Track; index: number }) => (
+      <QueueRow
+        item={item}
+        index={index}
+        queueLength={queue.length}
+        rowHeight={rowHeight}
+        isCurrent={index === queueIndex}
+        isSwiping={swipedRowIndex === index}
+        mutedColor={muted}
+        foregroundColor={foreground}
+        onMediaColor={onMedia}
+        draggingIndexSV={draggingIndexSV}
+        targetIndexSV={targetIndexSV}
+        swipedIndexSV={swipedIndexSV}
+        swipeXSV={swipeXSV}
+        reducedMotion={reducedMotion}
+        onSelect={onSelect}
+        onRemove={onRemove}
+        onReorder={onReorder}
+        onMorePress={onMorePress}
+      />
+    ),
+    [
+      queue.length,
+      rowHeight,
+      queueIndex,
+      swipedRowIndex,
+      muted,
+      foreground,
+      onMedia,
+      draggingIndexSV,
+      targetIndexSV,
+      swipedIndexSV,
+      swipeXSV,
+      reducedMotion,
+      onSelect,
+      onRemove,
+      onReorder,
+      onMorePress,
+    ],
+  );
   return (
     <QueueScrollContext.Provider value={scrollCtx}>
       <GestureDetector gesture={listGesture}>
@@ -551,8 +598,9 @@ export function QueueList({
           <FlashList
             data={queue}
             extraData={listExtraData}
-            keyExtractor={(_, idx) => rowKeys[idx] ?? String(idx)}
-            drawDistance={Math.max(rowHeight * 4, 260)}
+            keyExtractor={keyExtractor}
+            drawDistance={Math.max(rowHeight * 12, 768)}
+            maintainVisibleContentPosition={{ disabled: true }}
             scrollEnabled={!scrollLocked}
             showsVerticalScrollIndicator={false}
             scrollEventThrottle={16}
@@ -563,28 +611,7 @@ export function QueueList({
                 scrollYSV.set(e.nativeEvent.contentOffset.y);
               }
             }}
-            renderItem={({ item, index }) => (
-              <QueueRow
-                item={item}
-                index={index}
-                queueLength={queue.length}
-                rowHeight={rowHeight}
-                isCurrent={index === queueIndex}
-                isSwiping={swipedRowIndex === index}
-                mutedColor={muted}
-                foregroundColor={foreground}
-                onMediaColor={onMedia}
-                draggingIndexSV={draggingIndexSV}
-                targetIndexSV={targetIndexSV}
-                swipedIndexSV={swipedIndexSV}
-                swipeXSV={swipeXSV}
-                reducedMotion={reducedMotion}
-                onSelect={onSelect}
-                onRemove={onRemove}
-                onReorder={onReorder}
-                onMorePress={onMorePress}
-              />
-            )}
+            renderItem={renderQueueItem}
           />
           {activeDrag ? (
             <Animated.View
@@ -628,7 +655,7 @@ type QueueRowProps = {
   onReorder: (from: number, to: number) => void;
   onMorePress: (track: Track) => void;
 };
-function QueueRow({
+const QueueRow = memo(function QueueRow({
   item,
   index,
   queueLength,
@@ -648,7 +675,7 @@ function QueueRow({
   onReorder,
   onMorePress,
 }: QueueRowProps) {
-  const rowStyle = useAnimatedStyle(() => {
+  const shiftStyle = useAnimatedStyle(() => {
     const dragging = draggingIndexSV.get();
     const target = targetIndexSV.get();
     let shift = 0;
@@ -659,7 +686,6 @@ function QueueRow({
         shift = rowHeight;
       }
     }
-    const translateX = swipedIndexSV.get() === index ? swipeXSV.get() : 0;
     return {
       opacity: dragging === index ? 0 : 1,
       transform: [
@@ -672,10 +698,15 @@ function QueueRow({
                 })
               : 0,
         },
-        { translateX },
       ],
     };
   }, [index, reducedMotion, rowHeight]);
+  const swipeStyle = useAnimatedStyle(() => {
+    const translateX = swipedIndexSV.get() === index ? swipeXSV.get() : 0;
+    return {
+      transform: [{ translateX }],
+    };
+  }, [index]);
   const deleteBgStyle = useAnimatedStyle(
     () => ({
       opacity:
@@ -685,44 +716,50 @@ function QueueRow({
     }),
     [index],
   );
+  const cardHeight = Math.max(48, rowHeight - 4);
   return (
-    <View
-      style={{ height: rowHeight }}
-      className="justify-center overflow-hidden rounded-xl"
+    <Animated.View
+      style={[shiftStyle, { height: rowHeight }]}
+      className="justify-center"
     >
-      {isSwiping ? (
-        <Animated.View
-          pointerEvents="none"
-          style={deleteBgStyle}
-          className="absolute inset-0 flex-row items-center justify-end gap-2 rounded-xl bg-danger/90 px-4"
-        >
-          <Text className="text-xs font-bold text-on-media">Remove</Text>
-          <Trash2 size={17} color={onMediaColor} />
-        </Animated.View>
-      ) : null}
-      <Animated.View
-        style={[rowStyle, { height: rowHeight }]}
-        className="justify-center"
+      <View
+        style={{ height: cardHeight }}
+        className="justify-center overflow-hidden rounded-xl"
       >
-        <QueueRowCard
-          item={item}
-          isCurrent={isCurrent}
-          canDrag={queueLength > 1}
-          mutedColor={mutedColor}
-          foregroundColor={foregroundColor}
-          rowHeight={rowHeight}
-          index={index}
-          queueLength={queueLength}
-          onRemove={onRemove}
-          onReorder={onReorder}
-          onPress={() => {
-            onSelect(index);
-          }}
-          onMorePress={() => {
-            onMorePress(item);
-          }}
-        />
-      </Animated.View>
-    </View>
+        {isSwiping ? (
+          <Animated.View
+            pointerEvents="none"
+            style={deleteBgStyle}
+            className="absolute inset-0 flex-row items-center justify-end gap-2 rounded-xl bg-danger/90 px-4"
+          >
+            <Text className="text-xs font-bold text-on-media">Remove</Text>
+            <Trash2 size={17} color={onMediaColor} />
+          </Animated.View>
+        ) : null}
+        <Animated.View
+          style={[swipeStyle, { height: cardHeight }]}
+          className="justify-center"
+        >
+          <QueueRowCard
+            item={item}
+            isCurrent={isCurrent}
+            canDrag={queueLength > 1}
+            mutedColor={mutedColor}
+            foregroundColor={foregroundColor}
+            rowHeight={rowHeight}
+            index={index}
+            queueLength={queueLength}
+            onRemove={onRemove}
+            onReorder={onReorder}
+            onPress={() => {
+              onSelect(index);
+            }}
+            onMorePress={() => {
+              onMorePress(item);
+            }}
+          />
+        </Animated.View>
+      </View>
+    </Animated.View>
   );
-}
+});

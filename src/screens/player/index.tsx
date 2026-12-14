@@ -33,6 +33,7 @@ import { PlayPalLogo } from "@/components/ui/playpal-logo";
 import { ExpoImage, SafeArea } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
+import { computePlayerArtworkSize } from "@/screens/player/artwork-layout";
 import { LyricsPane } from "@/screens/player/lyrics-pane";
 import { QueueList } from "@/screens/player/queue-list";
 import { SeekBar } from "@/screens/player/seek-bar";
@@ -44,8 +45,11 @@ import type { Track } from "@/types/music";
 type PlayerViewMode = "artwork" | "lyrics" | "queue";
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5];
 export default function PlayerScreen() {
-  const { isWide, width } = useLayoutMetrics();
+  const { isWide, width, height } = useLayoutMetrics();
   const compactHeader = width < 390;
+  const compactVertical = !isWide && height < 780;
+  const artVerticalPadding = compactVertical ? 16 : 32;
+  const [artBounds, setArtBounds] = useState({ width: 0, height: 0 });
   const [mode, setMode] = useState<PlayerViewMode>("artwork");
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
@@ -167,14 +171,29 @@ export default function PlayerScreen() {
     const next = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.length];
     setPlaybackRate(next);
   };
+  const artSize = computePlayerArtworkSize({
+    containerWidth: artBounds.width,
+    containerHeight: artBounds.height,
+    windowWidth: width,
+    windowHeight: height,
+    verticalPadding: artVerticalPadding,
+  });
   return (
     <View className="flex-1 bg-background">
       <View className="flex-1">
         <SafeArea
           edges={["top", "bottom"]}
-          className="flex-1 justify-between px-5 pb-5 pt-2"
+          className={cn(
+            "flex-1 justify-between px-5",
+            compactVertical ? "pb-3 pt-1" : "pb-5 pt-2",
+          )}
         >
-          <View className="flex-row items-center justify-between py-2">
+          <View
+            className={cn(
+              "flex-row items-center justify-between",
+              compactVertical ? "py-1" : "py-2",
+            )}
+          >
             <Pressable
               onPress={() => router.back()}
               hitSlop={10}
@@ -249,10 +268,29 @@ export default function PlayerScreen() {
               isWide ? "flex-1 flex-row items-stretch gap-6" : "flex-1"
             }
           >
-            <View className="flex-1">
+            <View
+              className="flex-1 overflow-hidden"
+              onLayout={(e) => {
+                const { width: nextW, height: nextH } = e.nativeEvent.layout;
+                setArtBounds((prev) =>
+                  Math.abs(prev.width - nextW) < 1 &&
+                  Math.abs(prev.height - nextH) < 1
+                    ? prev
+                    : { width: nextW, height: nextH },
+                );
+              }}
+            >
               {mode === "artwork" ? (
-                <View className="flex-1 items-center justify-center py-4">
-                  <View className="aspect-square w-full max-w-85 overflow-hidden rounded-3xl border border-border bg-surface">
+                <View
+                  className={cn(
+                    "flex-1 items-center justify-center",
+                    compactVertical ? "py-2" : "py-4",
+                  )}
+                >
+                  <View
+                    style={{ width: artSize, height: artSize }}
+                    className="overflow-hidden rounded-3xl border border-border bg-surface"
+                  >
                     {currentTrack.artworkUrl ? (
                       <ExpoImage
                         source={{ uri: currentTrack.artworkUrl }}
@@ -324,7 +362,7 @@ export default function PlayerScreen() {
                   <X size={14} color={tokens.foreground} />
                 </Pressable>
               ) : null}
-              <View className="gap-4">
+              <View className={compactVertical ? "gap-3" : "gap-4"}>
                 <View className="flex-row items-center justify-between gap-3">
                   <View className="flex-1">
                     <Text
@@ -477,7 +515,10 @@ export default function PlayerScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={isPlaying ? "Pause" : "Play"}
                     accessibilityState={{ busy: isResolving || isBuffering }}
-                    className="h-18 w-18 items-center justify-center rounded-full bg-primary shadow-xl active:scale-95"
+                    className={cn(
+                      "items-center justify-center rounded-full bg-primary shadow-xl active:scale-95",
+                      compactVertical ? "h-16 w-16" : "h-18 w-18",
+                    )}
                   >
                     {isResolving || isBuffering ? (
                       <ActivityIndicator

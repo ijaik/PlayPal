@@ -10,34 +10,32 @@ import {
 } from "@expo-google-fonts/plus-jakarta-sans";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
+import type { NativeStackHeaderProps } from "expo-router/native-stack";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import { GestureHandlerRootView as RNGestureHandlerRootView } from "react-native-gesture-handler";
 import { useUniwind, withUniwind } from "uniwind";
+import { StackHeader } from "@/components/ui/stack-header";
 import { initQueryManagers, queryClient } from "@/lib/query-client";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { ThemeTokensProvider, useThemeTokens } from "@/theme/tokens";
 const GestureHandlerRootView = withUniwind(RNGestureHandlerRootView);
 void SplashScreen.preventAutoHideAsync();
+function renderStackHeader(props: NativeStackHeaderProps) {
+  return <StackHeader {...props} />;
+}
 function RootNavigator() {
   const { theme } = useUniwind();
   const tokens = useThemeTokens();
   const screenOptions = useMemo(
     () => ({
       headerShown: true,
-      headerStyle: { backgroundColor: tokens.surface },
-      headerTintColor: tokens.foreground,
-      headerShadowVisible: false,
-      headerTitleStyle: {
-        fontFamily: "PlusJakartaSans_700Bold",
-        fontSize: 17,
-        color: tokens.foreground,
-      },
+      header: renderStackHeader,
       contentStyle: { backgroundColor: tokens.background },
     }),
-    [tokens],
+    [tokens.background],
   );
   return (
     <QueryClientProvider client={queryClient}>
@@ -56,7 +54,7 @@ function RootNavigator() {
           <Stack.Screen
             name="settings"
             options={{
-              title: "PlayPal Settings",
+              title: "Settings",
               presentation: "modal",
               animation: "slide_from_bottom",
             }}
