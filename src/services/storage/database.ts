@@ -220,19 +220,8 @@ export async function recordPlayHistory(track: Track): Promise<void> {
     MAX_HISTORY_ROWS,
   );
 }
-export async function getRecentHistory(limit = 30): Promise<Track[]> {
-  const db = await getDatabase();
-  const rows = await db.getAllAsync<TrackRow>(
-    `SELECT t.*, d.local_uri, MAX(h.played_at) AS last_played
-     FROM play_history h
-     JOIN tracks t ON t.video_id = h.video_id
-     LEFT JOIN downloads d ON d.video_id = t.video_id AND d.status = 'completed'
-     GROUP BY t.video_id
-     ORDER BY last_played DESC
-     LIMIT ?`,
-    limit,
-  );
-  return rows.map(rowToTrack);
+export function getRecentHistory(limit = 30): Promise<Track[]> {
+  return getHistoryPage(limit, 0);
 }
 export async function getHistoryPage(limit = 50, offset = 0): Promise<Track[]> {
   const db = await getDatabase();
@@ -360,6 +349,32 @@ export async function setAudioCachePinned(
 export async function deleteAudioCacheEntry(videoId: string): Promise<void> {
   const db = await getDatabase();
   await db.runAsync("DELETE FROM audio_cache WHERE video_id = ?", videoId);
+}
+export async function getCachedTracksPage(
+  limit = 50,
+  offset = 0,
+): Promise<Track[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<TrackRow>(
+    `SELECT t.*, d.local_uri
+     FROM audio_cache c
+     JOIN tracks t ON t.video_id = c.video_id
+     LEFT JOIN downloads d ON d.video_id = t.video_id AND d.status = 'completed'
+     ORDER BY c.last_played_at DESC, c.cached_at DESC
+     LIMIT ? OFFSET ?`,
+    limit,
+    offset,
+  );
+  return rows.map(rowToTrack);
+}
+export async function getCachedTracksCount(): Promise<number> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ total: number }>(
+    `SELECT COUNT(*) AS total
+     FROM audio_cache c
+     JOIN tracks t ON t.video_id = c.video_id`,
+  );
+  return row?.total ?? 0;
 }
 export async function createLocalPlaylist(
   name: string,

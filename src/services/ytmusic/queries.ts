@@ -90,5 +90,6 @@ export function localPlaylistTracksQueryOptions(playlistId: number) {
     queryFn: () => getLocalPlaylistTracks(playlistId),
     enabled: playlistId > 0,
     staleTime: 0,
+    networkMode: "always",
   });
 }

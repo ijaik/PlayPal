@@ -37,6 +37,9 @@ type PlaybackCallbacks = {
   onStatus: (status: PlaybackStatusSnapshot) => void;
   onTrackFinished: () => void;
   onError: (message: string) => void;
+  onNextTrack: () => void;
+  onPreviousTrack: () => void;
+  onToggleLike: () => void;
 };
 type GlobalAudioHolder = {
   owner: AudioPlaybackController;
@@ -87,6 +90,16 @@ function toLockScreenMetadata(track: Track): AudioMetadata {
     artworkUrl: track.artworkUrl || undefined,
   };
 }
+function buildLockScreenOptions(isLiked: boolean) {
+  return {
+    showNextTrack: true,
+    showPreviousTrack: true,
+    showSeekForward: false,
+    showSeekBackward: false,
+    showLike: true,
+    isLiked,
+  };
+}
 function extractNativeError(status: NativeAudioStatus): string | null {
   if (!status.error) return null;
   if (typeof status.error === "string") return status.error;
@@ -111,6 +124,7 @@ class AudioPlaybackController {
   private playVerifyTimer: ReturnType<typeof setTimeout> | null = null;
   private callbacks: PlaybackCallbacks | null = null;
   private activeTrack: Track | null = null;
+  private activeTrackLiked = false;
   private activeQuality: StreamQualityPreference = "high";
   private activeRepeatMode: RepeatMode = "off";
   private activePlaybackRate = 1;
@@ -376,8 +390,23 @@ class AudioPlaybackController {
         }
       },
     );
+    const nextSub = player.addListener("nextTrack", () => {
+      if (this.player === player && this.activeTrack) {
+        this.callbacks?.onNextTrack();
+      }
+    });
+    const prevSub = player.addListener("previousTrack", () => {
+      if (this.player === player && this.activeTrack) {
+        this.callbacks?.onPreviousTrack();
+      }
+    });
+    const likeSub = player.addListener("toggleLike", () => {
+      if (this.player === player && this.activeTrack) {
+        this.callbacks?.onToggleLike();
+      }
+    });
     this.player = player;
-    this.subscriptions = [statusSub];
+    this.subscriptions = [statusSub, nextSub, prevSub, likeSub];
     this.lockScreenBound = false;
     getGlobalAudioStore()[ACTIVE_PLAYER_KEY] = {
       owner: this,
@@ -388,18 +417,23 @@ class AudioPlaybackController {
   }
   private syncLockScreen(player: AudioPlayer, track: Track): void {
     const metadata = toLockScreenMetadata(track);
+    const options = buildLockScreenOptions(this.activeTrackLiked);
     try {
       if (!this.lockScreenBound) {
-        player.setActiveForLockScreen(true, metadata, {
-          showSeekForward: true,
-          showSeekBackward: true,
-          seekForwardIntervalSeconds: 10,
-          seekBackwardIntervalSeconds: 10,
-        });
+        player.setActiveForLockScreen(true, metadata, options);
         this.lockScreenBound = true;
       } else {
         player.updateLockScreenMetadata(metadata);
+        player.updateLockScreenOptions(options);
       }
+    } catch {}
+  }
+  updateTrackLiked(videoId: string, isLiked: boolean): void {
+    if (this.activeTrack?.videoId !== videoId) return;
+    this.activeTrackLiked = isLiked;
+    if (!this.player || !this.lockScreenBound) return;
+    try {
+      this.player.updateLockScreenOptions(buildLockScreenOptions(isLiked));
     } catch {}
   }
   private mountSource(
@@ -514,6 +548,7 @@ class AudioPlaybackController {
     track: Track,
     quality: StreamQualityPreference,
     upcomingTracks: { track: Track; queueIndex: number }[] = [],
+    isLiked = false,
   ): Promise<boolean> {
     this.activeQuality = quality;
     const epoch = ++this.playEpoch;
@@ -523,6 +558,7 @@ class AudioPlaybackController {
     this.clearPlayVerifyTimer();
     this.cacheRequestedEpoch = 0;
     this.activeTrack = track;
+    this.activeTrackLiked = isLiked;
     this.resetRetryState();
     this.player?.pause();
     await this.ensureAudioMode();

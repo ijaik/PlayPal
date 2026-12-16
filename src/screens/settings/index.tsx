@@ -8,6 +8,7 @@ import {
   Text,
 } from "@expo/ui/jetpack-compose";
 import { clickable, fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
+import { useQuery } from "@tanstack/react-query";
 import {
   HardDrive,
   Moon,
@@ -17,13 +18,15 @@ import {
   Trash2,
   Volume2,
 } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Alert, ScrollView, Text as RNText, View } from "react-native";
 import { ComposeInlineHost } from "@/components/ui/compose-host";
 import { PlayPalWordmark } from "@/components/ui/playpal-logo";
 import { SafeArea } from "@/components/ui/primitives";
-import { getAudioCacheUsage } from "@/services/storage/audio-cache";
-import { clearAllCaches } from "@/services/storage/downloads";
+import {
+  formatBytes,
+  getAudioCacheUsage,
+} from "@/services/storage/audio-cache";
 import {
   checkAndPromptForUpdate,
   getInstalledAppVersion,
@@ -31,12 +34,6 @@ import {
 import { useLibraryStore } from "@/stores/use-library-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { StreamQualityPreference, ThemePreference } from "@/types/music";
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return "0 MB";
-  const mb = bytes / (1024 * 1024);
-  if (mb < 1) return `${Math.round(bytes / 1024)} KB`;
-  return `${mb.toFixed(1)} MB`;
-}
 const THEMES: { key: ThemePreference; label: string; desc: string }[] = [
   {
     key: "system",
@@ -84,23 +81,19 @@ export default function SettingsScreen() {
   const setQuality = useLibraryStore((s) => s.setQuality);
   const setAutoRadio = useLibraryStore((s) => s.setAutoRadio);
   const setCacheSongs = useLibraryStore((s) => s.setCacheSongs);
-  const [cacheBytes, setCacheBytes] = useState(0);
-  const [cacheFiles, setCacheFiles] = useState(0);
+  const clearCache = useLibraryStore((s) => s.clearCache);
   const [clearing, setClearing] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const { data: cacheUsage = { bytes: 0, files: 0 } } = useQuery({
+    queryKey: ["library", "cached", "usage"],
+    queryFn: getAudioCacheUsage,
+    networkMode: "always",
+    staleTime: 0,
+  });
+  const cacheBytes = cacheUsage.bytes;
+  const cacheFiles = cacheUsage.files;
   const appVersion = getInstalledAppVersion();
   const tokens = useThemeTokens();
-  useEffect(() => {
-    let active = true;
-    void getAudioCacheUsage().then((usage) => {
-      if (!active) return;
-      setCacheBytes(usage.bytes);
-      setCacheFiles(usage.files);
-    });
-    return () => {
-      active = false;
-    };
-  }, [clearing]);
   const confirmClearCache = () => {
     if (clearing) return;
     Alert.alert(
@@ -113,7 +106,7 @@ export default function SettingsScreen() {
           style: "destructive",
           onPress: () => {
             setClearing(true);
-            void clearAllCaches().finally(() => setClearing(false));
+            void clearCache().finally(() => setClearing(false));
           },
         },
       ],

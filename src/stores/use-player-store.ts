@@ -86,7 +86,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     })();
   };
   const activateTrack = async (track: Track, queue: Track[], index: number) => {
-    const { quality } = useLibraryStore.getState();
+    const { quality, isLiked } = useLibraryStore.getState();
     const upcoming = buildUpcomingItems(queue, index, get().repeatMode);
     settingsStorage.saveLastQueueSnapshot(queue, index);
     set({
@@ -101,7 +101,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     });
     useProgressStore.getState().setProgress(0, track.durationSec || 0);
     try {
-      const started = await playbackController.playTrack(track, quality, upcoming);
+      const started = await playbackController.playTrack(
+        track,
+        quality,
+        upcoming,
+        isLiked(track.videoId),
+      );
       if (!started || get().currentTrack?.videoId !== track.videoId) {
         return;
       }
@@ -166,6 +171,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             isPlaying: false,
             isBuffering: false,
           });
+        },
+        onNextTrack: () => {
+          void get().skipNext();
+        },
+        onPreviousTrack: () => {
+          void get().skipPrevious();
+        },
+        onToggleLike: () => {
+          const current = get().currentTrack;
+          if (!current) return;
+          void useLibraryStore.getState().toggleLike(current);
         },
       });
       if (initialized) return;
@@ -235,11 +251,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     skipPrevious: async () => {
       const { queue, queueIndex, repeatMode } = get();
       if (queue.length === 0) return;
-      if (useProgressStore.getState().currentTime > 3) {
-        await playbackController.seekTo(0);
-        useProgressStore.getState().setProgress(0, get().currentTrack?.durationSec ?? 0);
-        return;
-      }
       const prevIdx = queueIndex - 1;
       if (prevIdx >= 0) {
         await activateTrack(queue[prevIdx], queue, prevIdx);

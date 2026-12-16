@@ -151,6 +151,12 @@ export async function enforceCacheLimit(): Promise<void> {
     await deleteAudioCacheEntry(entry.videoId).catch(() => undefined);
   }
 }
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 MB";
+  const mb = bytes / (1024 * 1024);
+  if (mb < 1) return `${Math.round(bytes / 1024)} KB`;
+  return `${mb.toFixed(1)} MB`;
+}
 export async function clearAudioCache(): Promise<void> {
   const entries = await getAudioCacheEntries().catch(() => []);
   for (const entry of entries) {

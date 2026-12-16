@@ -1,20 +1,29 @@
 import { FlashList } from "@shopify/flash-list";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { DownloadCloud, Trash2 } from "lucide-react-native";
-import { useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import { CollectionActionsBar } from "@/components/ui/collection-actions-bar";
 import { ScreenShell } from "@/components/ui/screen-shell";
 import { cn } from "@/lib/cn";
-import { getHistoryCount, getHistoryPage } from "@/services/storage/database";
+import {
+  formatBytes,
+  getAudioCacheUsage,
+} from "@/services/storage/audio-cache";
+import {
+  getCachedTracksCount,
+  getCachedTracksPage,
+  getHistoryCount,
+  getHistoryPage,
+} from "@/services/storage/database";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
-type Collection = "liked" | "downloads" | "history";
+type Collection = "liked" | "downloads" | "cached" | "history";
 type SortMode = "recent" | "title" | "artist";
 const PAGE_SIZE = 50;
 const META: Record<Collection, { title: string; empty: string }> = {
@@ -26,12 +35,57 @@ const META: Record<Collection, { title: string; empty: string }> = {
     title: "Downloads",
     empty: "Download songs from a song menu to play offline.",
   },
+  cached: {
+    title: "Cached",
+    empty: "Songs you stream while Audio Cache is on will show up here for offline playback.",
+  },
   history: { title: "History", empty: "Songs you play will show up here." },
 };
+function HeaderActionPill({
+  label,
+  accessibilityLabel,
+  icon,
+  onPress,
+  disabled = false,
+  danger = false,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  icon: ReactNode;
+  onPress: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+}) {
+  return (
+    <Pressable
+      disabled={disabled}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      className={cn(
+        "min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2",
+        disabled ? "opacity-40" : "active:bg-surface-elevated",
+      )}
+    >
+      {icon}
+      <Text
+        className={cn(
+          "text-xs font-semibold",
+          danger ? "text-danger" : "text-foreground",
+        )}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
 export default function LibraryFolderScreen() {
   const params = useLocalSearchParams<{ collection?: string }>();
   const collection: Collection =
-    params.collection === "downloads" || params.collection === "history"
+    params.collection === "downloads" ||
+    params.collection === "cached" ||
+    params.collection === "history"
       ? params.collection
       : "liked";
   const meta = META[collection];
@@ -40,24 +94,32 @@ export default function LibraryFolderScreen() {
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(
     null,
   );
+  const [clearingCache, setClearingCache] = useState(false);
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
   const downloadedIds = useLibraryStore((s) => s.downloadedIds);
   const startDownload = useLibraryStore((s) => s.startDownload);
   const deleteDownload = useLibraryStore((s) => s.deleteDownload);
+  const clearCache = useLibraryStore((s) => s.clearCache);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
   const tokens = useThemeTokens();
   const screenOptions = useMemo(() => ({ title: meta.title }), [meta.title]);
-  const historyQuery = useInfiniteQuery({
-    queryKey: ["library", "history"],
-    enabled: collection === "history",
+  const isPagedCollection = collection === "history" || collection === "cached";
+  const localPagedQuery = useInfiniteQuery({
+    queryKey: ["library", collection],
+    enabled: isPagedCollection,
+    networkMode: "always",
     staleTime: 0,
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
+      const fetchPage =
+        collection === "cached" ? getCachedTracksPage : getHistoryPage;
+      const fetchCount =
+        collection === "cached" ? getCachedTracksCount : getHistoryCount;
       const [tracks, total] = await Promise.all([
-        getHistoryPage(PAGE_SIZE, pageParam),
-        pageParam === 0 ? getHistoryCount() : Promise.resolve(-1),
+        fetchPage(PAGE_SIZE, pageParam),
+        pageParam === 0 ? fetchCount() : Promise.resolve(-1),
       ]);
       return { tracks, total, nextOffset: pageParam + tracks.length };
     },
@@ -70,8 +132,15 @@ export default function LibraryFolderScreen() {
       return lastPage.nextOffset;
     },
   });
-  const historyTracks = useMemo(() => {
-    const pages = historyQuery.data?.pages ?? [];
+  const { data: cachedUsage = { bytes: 0, files: 0 } } = useQuery({
+    queryKey: ["library", "cached", "usage"],
+    queryFn: getAudioCacheUsage,
+    enabled: collection === "cached",
+    networkMode: "always",
+    staleTime: 0,
+  });
+  const pagedTracks = useMemo(() => {
+    const pages = localPagedQuery.data?.pages ?? [];
     const seen = new Set<string>();
     const combined: Track[] = [];
     for (const page of pages) {
@@ -83,14 +152,14 @@ export default function LibraryFolderScreen() {
       }
     }
     return combined;
-  }, [historyQuery.data]);
+  }, [localPagedQuery.data]);
   const tracks: Track[] = useMemo(() => {
     const base =
       collection === "liked"
         ? likedTracks
         : collection === "downloads"
           ? downloadedTracks
-          : historyTracks;
+          : pagedTracks;
     const sorted = [...base];
     if (sortMode === "title") {
       sorted.sort((a, b) => a.title.localeCompare(b.title));
@@ -98,38 +167,37 @@ export default function LibraryFolderScreen() {
       sorted.sort((a, b) => a.artistNames.localeCompare(b.artistNames));
     }
     return sorted;
-  }, [collection, downloadedTracks, historyTracks, likedTracks, sortMode]);
-  const loadMoreHistory = useCallback(() => {
+  }, [collection, downloadedTracks, likedTracks, pagedTracks, sortMode]);
+  const missingDownloads = useMemo(
+    () => tracks.filter((track) => !downloadedIds.has(track.videoId)),
+    [tracks, downloadedIds],
+  );
+  const downloadAllDisabled =
+    tracks.length === 0 || missingDownloads.length === 0 || bulk !== null;
+  const loadMorePaged = useCallback(() => {
     if (
-      collection === "history" &&
-      historyQuery.hasNextPage &&
-      !historyQuery.isFetchingNextPage
+      isPagedCollection &&
+      localPagedQuery.hasNextPage &&
+      !localPagedQuery.isFetchingNextPage
     ) {
-      void historyQuery.fetchNextPage();
+      void localPagedQuery.fetchNextPage();
     }
-  }, [collection, historyQuery]);
+  }, [isPagedCollection, localPagedQuery]);
   const downloadAll = () => {
-    const missing = tracks.filter((track) => !downloadedIds.has(track.videoId));
-    if (missing.length === 0) {
-      Alert.alert(
-        "Already offline",
-        "Every song in this folder is downloaded.",
-      );
-      return;
-    }
+    if (missingDownloads.length === 0 || bulk !== null) return;
     Alert.alert(
       "Download all?",
-      `${missing.length} songs will download one at a time. Keep the app open.`,
+      `${missingDownloads.length} songs will be saved to Downloads.`,
       [
         { text: "Cancel", style: "cancel" },
         {
           text: "Download",
           onPress: () => {
             void (async () => {
-              setBulk({ done: 0, total: missing.length });
-              for (let i = 0; i < missing.length; i++) {
-                await startDownload(missing[i]);
-                setBulk({ done: i + 1, total: missing.length });
+              setBulk({ done: 0, total: missingDownloads.length });
+              for (let i = 0; i < missingDownloads.length; i++) {
+                await startDownload(missingDownloads[i]);
+                setBulk({ done: i + 1, total: missingDownloads.length });
               }
               setBulk(null);
             })();
@@ -139,6 +207,7 @@ export default function LibraryFolderScreen() {
     );
   };
   const removeAllDownloads = () => {
+    if (downloadedTracks.length === 0) return;
     Alert.alert(
       "Remove all downloads?",
       "Downloaded files will be deleted from this device.",
@@ -158,6 +227,24 @@ export default function LibraryFolderScreen() {
       ],
     );
   };
+  const confirmClearCache = () => {
+    if (tracks.length === 0 || clearingCache) return;
+    Alert.alert(
+      "Clear song cache?",
+      "Cached songs are removed. Downloads, likes and playlists stay.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Clear",
+          style: "destructive",
+          onPress: () => {
+            setClearingCache(true);
+            void clearCache().finally(() => setClearingCache(false));
+          },
+        },
+      ],
+    );
+  };
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
@@ -165,43 +252,53 @@ export default function LibraryFolderScreen() {
         data={tracks}
         keyExtractor={(track, idx) => `${track.videoId}-${idx}`}
         contentContainerStyle={{ paddingBottom: 48 }}
-        onEndReached={loadMoreHistory}
+        onEndReached={loadMorePaged}
         onEndReachedThreshold={0.4}
         ListHeaderComponent={
           <View className="px-4 pb-3 pt-2">
-            <View className="flex-row items-center justify-between">
-              <View className="flex-1">
+            <View className="flex-row flex-wrap items-center justify-between gap-2">
+              <View className="min-w-0 flex-1">
                 <Text className="text-xs font-semibold text-muted">
                   {tracks.length} songs
                   {collection === "downloads" ? " offline" : ""}
+                  {collection === "cached" && cachedUsage.bytes > 0
+                    ? ` - ${formatBytes(cachedUsage.bytes)}`
+                    : ""}
                   {bulk ? ` - downloading ${bulk.done}/${bulk.total}` : ""}
                 </Text>
               </View>
-              {collection === "downloads" ? (
-                <Pressable
-                  onPress={removeAllDownloads}
-                  accessibilityRole="button"
-                  accessibilityLabel="Remove all downloads"
-                  className="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 active:bg-surface-elevated"
-                >
-                  <Trash2 size={14} color={tokens.danger} />
-                  <Text className="text-xs font-semibold text-danger">
-                    Remove all
-                  </Text>
-                </Pressable>
-              ) : (
-                <Pressable
-                  onPress={downloadAll}
-                  accessibilityRole="button"
-                  accessibilityLabel="Download all songs in this folder"
-                  className="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 active:bg-surface-elevated"
-                >
-                  <DownloadCloud size={14} color={tokens.foreground} />
-                  <Text className="text-xs font-semibold text-foreground">
-                    Download all
-                  </Text>
-                </Pressable>
-              )}
+              <View className="flex-row flex-wrap items-center gap-2">
+                {collection === "downloads" ? (
+                  <HeaderActionPill
+                    label="Remove all"
+                    accessibilityLabel="Remove all downloads"
+                    danger
+                    disabled={downloadedTracks.length === 0}
+                    icon={<Trash2 size={14} color={tokens.danger} />}
+                    onPress={removeAllDownloads}
+                  />
+                ) : (
+                  <>
+                    {collection === "cached" ? (
+                      <HeaderActionPill
+                        label={clearingCache ? "Clearing..." : "Clear cache"}
+                        accessibilityLabel="Clear cached songs"
+                        danger
+                        disabled={tracks.length === 0 || clearingCache}
+                        icon={<Trash2 size={14} color={tokens.danger} />}
+                        onPress={confirmClearCache}
+                      />
+                    ) : null}
+                    <HeaderActionPill
+                      label="Download all"
+                      accessibilityLabel="Download all songs in this folder"
+                      disabled={downloadAllDisabled}
+                      icon={<DownloadCloud size={14} color={tokens.foreground} />}
+                      onPress={downloadAll}
+                    />
+                  </>
+                )}
+              </View>
             </View>
             <CollectionActionsBar
               className="mt-3"

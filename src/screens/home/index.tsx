@@ -11,6 +11,8 @@ import {
 } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -34,6 +36,7 @@ import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { fetchHomeFeed } from "@/services/ytmusic/api";
 import { homeFeedQueryOptions, ytmusicKeys } from "@/services/ytmusic/queries";
+import { discoverSurpriseQueue } from "@/services/ytmusic/surprise";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useThemeTokens } from "@/theme/tokens";
@@ -49,10 +52,10 @@ export default function HomeScreen() {
   const queryClient = useQueryClient();
   const [selectedFilter, setSelectedFilter] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [surpriseLoading, setSurpriseLoading] = useState(false);
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const recentHistory = useLibraryStore((s) => s.recentHistory);
   const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
-  const likedTracks = useLibraryStore((s) => s.likedTracks);
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
@@ -70,26 +73,41 @@ export default function HomeScreen() {
   );
   const sections = useMemo(() => data?.sections ?? [], [data?.sections]);
   const filters = useMemo(() => data?.filters ?? [], [data?.filters]);
-  const playRandom = useCallback(() => {
-    const pools: Track[][] = [
-      downloadedTracks,
-      recentHistory,
-      likedTracks,
-      sections.flatMap((section) =>
-        section.items
-          .map((item) => item.track)
-          .filter((track): track is Track => Boolean(track)),
-      ),
-    ];
-    const pool = pools.find((items) => items.length > 0) ?? [];
-    if (pool.length === 0) return;
-    const pick = pool[Math.floor(Math.random() * pool.length)];
-    const queue = [
-      pick,
-      ...pool.filter((track) => track.videoId !== pick.videoId),
-    ];
-    void playTrack(pick, queue, 0);
-  }, [downloadedTracks, likedTracks, playTrack, recentHistory, sections]);
+  const handleSurprise = useCallback(async () => {
+    if (surpriseLoading) return;
+    setSurpriseLoading(true);
+    try {
+      const { likedTracks } = useLibraryStore.getState();
+      const { queue, currentTrack } = usePlayerStore.getState();
+      const surpriseQueue = await discoverSurpriseQueue({
+        queryClient,
+        homeFilters: filters,
+        homeSections: sections,
+        downloadedTracks,
+        recentHistory,
+        likedTracks,
+        queue,
+        currentTrackId: currentTrack?.videoId,
+      });
+      await playTrack(surpriseQueue[0], surpriseQueue, 0);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Unable to discover a new song right now.";
+      Alert.alert("Surprise unavailable", message);
+    } finally {
+      setSurpriseLoading(false);
+    }
+  }, [
+    downloadedTracks,
+    filters,
+    playTrack,
+    queryClient,
+    recentHistory,
+    sections,
+    surpriseLoading,
+  ]);
   const reloadFeed = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -123,13 +141,22 @@ export default function HomeScreen() {
               <PlayPalWordmark className="flex-1" showTagline />
               <View className="shrink-0 flex-row items-center gap-2">
                 <Pressable
-                  onPress={playRandom}
+                  onPress={() => void handleSurprise()}
+                  disabled={surpriseLoading}
                   accessibilityRole="button"
-                  accessibilityLabel="Play a random song"
+                  accessibilityLabel="Discover a new song"
+                  accessibilityState={{ busy: surpriseLoading }}
                   hitSlop={4}
                   className="min-h-11 flex-row items-center gap-1.5 rounded-full bg-primary px-3.5 active:opacity-80"
                 >
-                  <Dices size={17} color={tokens.primaryForeground} />
+                  {surpriseLoading ? (
+                    <ActivityIndicator
+                      size="small"
+                      colorClassName="accent-primary-foreground"
+                    />
+                  ) : (
+                    <Dices size={17} color={tokens.primaryForeground} />
+                  )}
                   <Text className="text-xs font-bold leading-4 text-primary-foreground">
                     Surprise
                   </Text>

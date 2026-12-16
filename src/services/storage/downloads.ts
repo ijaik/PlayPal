@@ -6,6 +6,7 @@ import {
   type FileHandle,
   Paths,
 } from "expo-file-system";
+import { queryClient } from "@/lib/query-client";
 import {
   cacheDir,
   cacheRelPath,
@@ -394,6 +395,7 @@ export async function cacheTrackAudio(
         const target = new File(Paths.document, relPath);
         if (target.exists) target.delete();
         await part.move(target);
+        await upsertTrack(track);
         await saveCachedFile(
           track.videoId,
           relPath,
@@ -401,6 +403,7 @@ export async function cacheTrackAudio(
           sizeBytes,
           false,
         );
+        void queryClient.invalidateQueries({ queryKey: ["library", "cached"] });
       } catch {
         safeDeleteFile(part);
       } finally {

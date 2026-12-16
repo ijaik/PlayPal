@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ExpoImage } from "@/components/ui/primitives";
+import { cn } from "@/lib/cn";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 export function FolderCard({
@@ -10,12 +11,14 @@ export function FolderCard({
   tracks,
   onPress,
   icon,
+  className,
 }: {
   label: string;
   count: number;
   tracks: Track[];
   onPress: () => void;
   icon: ReactNode;
+  className?: string;
 }) {
   const { primary } = useThemeTokens();
   const covers = tracks
@@ -27,7 +30,10 @@ export function FolderCard({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`Open ${label}, ${count} songs`}
-      className="flex-1 overflow-hidden rounded-3xl bg-surface p-2.5 active:bg-surface-elevated"
+      className={cn(
+        "flex-1 overflow-hidden rounded-3xl bg-surface p-2.5 active:bg-surface-elevated",
+        className,
+      )}
     >
       <View className="h-24 w-full overflow-hidden rounded-2xl bg-surface-elevated">
         {covers.length > 0 ? (

@@ -1,7 +1,11 @@
 import { Uniwind } from "uniwind";
 import { create } from "zustand";
 import { queryClient } from "@/lib/query-client";
-import { sweepPartFiles } from "@/services/storage/audio-cache";
+import { playbackController } from "@/services/audio/playback-controller";
+import {
+  removeCachedEntry,
+  sweepPartFiles,
+} from "@/services/storage/audio-cache";
 import {
   addTrackToLocalPlaylist,
   createLocalPlaylist,
@@ -16,6 +20,7 @@ import {
   toggleTrackLike,
 } from "@/services/storage/database";
 import {
+  clearAllCaches,
   downloadTrackOffline,
   removeOfflineDownload,
 } from "@/services/storage/downloads";
@@ -59,6 +64,8 @@ type LibraryState = {
   removeFromPlaylist: (playlistId: number, videoId: string) => Promise<void>;
   startDownload: (track: Track) => Promise<boolean>;
   deleteDownload: (videoId: string, localUri?: string) => Promise<void>;
+  removeCachedTrack: (videoId: string) => Promise<void>;
+  clearCache: () => Promise<void>;
   clearDownloadError: () => void;
   addSearchQuery: (query: string) => void;
   removeSearchQuery: (query: string) => void;
@@ -146,6 +153,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
   toggleLike: async (track) => {
     const liked = await toggleTrackLike(track);
+    playbackController.updateTrackLiked(track.videoId, liked);
     const likedTracks = await getLikedTracks();
     set({
       likedIds: new Set(likedTracks.map((t) => t.videoId)),
@@ -252,6 +260,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       downloadedTracks,
       downloadedIds: new Set(downloadedTracks.map((d) => d.videoId)),
     });
+  },
+  removeCachedTrack: async (videoId) => {
+    await removeCachedEntry(videoId);
+    void queryClient.invalidateQueries({ queryKey: ["library", "cached"] });
+  },
+  clearCache: async () => {
+    await clearAllCaches();
+    void queryClient.invalidateQueries({ queryKey: ["library", "cached"] });
   },
   addSearchQuery: (query) => {
     const updated = settingsStorage.addRecentSearch(query);

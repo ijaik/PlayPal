@@ -7,6 +7,7 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { ExpoImage } from "@/components/ui/primitives";
+import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useProgressStore } from "@/stores/use-progress-store";
@@ -106,7 +107,7 @@ function MiniPlayPauseButton({
     </Pressable>
   );
 }
-export function MiniPlayer({ compact = false }: { compact?: boolean }) {
+export function MiniPlayer() {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
@@ -114,6 +115,7 @@ export function MiniPlayer({ compact = false }: { compact?: boolean }) {
   const playbackError = usePlayerStore((s) => s.playbackError);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const skipNext = usePlayerStore((s) => s.skipNext);
+  const { isWide } = useLayoutMetrics();
   const { foreground, muted, primaryForeground } = useThemeTokens();
   if (!currentTrack) {
     return null;
@@ -122,76 +124,63 @@ export function MiniPlayer({ compact = false }: { compact?: boolean }) {
   const openPlayer = () => {
     router.push("/player");
   };
-  if (compact) {
-    return (
-      <View className="items-center gap-2 px-2 pb-2">
+  return (
+    <View className="px-2.5 pb-2">
+      <View
+        className={cn(
+          "w-full overflow-hidden rounded-2xl bg-surface-elevated",
+          isWide && "max-w-3xl self-center",
+        )}
+      >
+        <MiniPlayerProgress />
         <Pressable
           onPress={openPlayer}
           accessibilityRole="button"
           accessibilityLabel={`Open player for ${currentTrack.title} by ${currentTrack.artistNames}`}
-          className="h-12 w-12 overflow-hidden rounded-xl border border-border bg-surface-elevated"
+          className="flex-row items-center gap-3 px-2.5 py-2 active:opacity-90"
         >
-          <MiniPlayerArt track={currentTrack} mutedColor={muted} />
+          <View className="h-11 w-11 overflow-hidden rounded-xl bg-surface">
+            <MiniPlayerArt track={currentTrack} mutedColor={muted} />
+          </View>
+          <View className="flex-1 justify-center">
+            <Text
+              numberOfLines={1}
+              className="text-sm font-bold tracking-tight text-foreground"
+            >
+              {currentTrack.title}
+            </Text>
+            <Text
+              numberOfLines={1}
+              className={cn(
+                "mt-0.5 text-xs font-medium",
+                playbackError ? "text-danger" : "text-muted",
+              )}
+            >
+              {playbackError || currentTrack.artistNames}
+            </Text>
+          </View>
+          <View className="flex-row items-center gap-2">
+            <MiniPlayPauseButton
+              busy={busy}
+              isPlaying={isPlaying}
+              primaryForeground={primaryForeground}
+              onPress={togglePlayPause}
+            />
+            <Pressable
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel="Skip to next song"
+              onPress={(e) => {
+                e.stopPropagation();
+                void skipNext();
+              }}
+              className="h-11 w-11 items-center justify-center rounded-full active:bg-surface"
+            >
+              <SkipForward size={18} color={foreground} />
+            </Pressable>
+          </View>
         </Pressable>
-        <MiniPlayPauseButton
-          busy={busy}
-          isPlaying={isPlaying}
-          primaryForeground={primaryForeground}
-          onPress={togglePlayPause}
-        />
       </View>
-    );
-  }
-  return (
-    <View className="mx-2.5 mb-2 overflow-hidden rounded-2xl bg-surface-elevated">
-      <MiniPlayerProgress />
-      <Pressable
-        onPress={openPlayer}
-        accessibilityRole="button"
-        accessibilityLabel={`Open player for ${currentTrack.title} by ${currentTrack.artistNames}`}
-        className="flex-row items-center gap-3 px-2.5 py-2 active:opacity-90"
-      >
-        <View className="h-11 w-11 overflow-hidden rounded-xl bg-surface">
-          <MiniPlayerArt track={currentTrack} mutedColor={muted} />
-        </View>
-        <View className="flex-1 justify-center">
-          <Text
-            numberOfLines={1}
-            className="text-sm font-bold tracking-tight text-foreground"
-          >
-            {currentTrack.title}
-          </Text>
-          <Text
-            numberOfLines={1}
-            className={cn(
-              "mt-0.5 text-xs font-medium",
-              playbackError ? "text-danger" : "text-muted",
-            )}
-          >
-            {playbackError || currentTrack.artistNames}
-          </Text>
-        </View>
-        <View className="flex-row items-center gap-2">
-          <MiniPlayPauseButton
-            busy={busy}
-            isPlaying={isPlaying}
-            primaryForeground={primaryForeground}
-            onPress={togglePlayPause}
-          />
-          <Pressable
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel="Skip to next song"
-            onPress={(e) => {
-              e.stopPropagation();
-              void skipNext();
-            }}
-            className="h-11 w-11 items-center justify-center rounded-full active:bg-surface"
-          >
-            <SkipForward size={18} color={foreground} />
-          </Pressable>
-        </View>
-      </Pressable>
     </View>
   );
 }

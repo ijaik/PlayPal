@@ -34,11 +34,12 @@ import {
   UserRound,
   X,
 } from "lucide-react-native";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { ComposeModalSheet } from "@/components/ui/compose-host";
 import { ExpoImage } from "@/components/ui/primitives";
 import { shareTrack } from "@/lib/navigation";
+import { getCachedEntry } from "@/services/storage/audio-cache";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useThemeTokens } from "@/theme/tokens";
@@ -77,6 +78,7 @@ export function TrackActionSheet({
   const toggleLike = useLibraryStore((s) => s.toggleLike);
   const startDownload = useLibraryStore((s) => s.startDownload);
   const deleteDownload = useLibraryStore((s) => s.deleteDownload);
+  const removeCachedTrack = useLibraryStore((s) => s.removeCachedTrack);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
   const addToPlaylist = useLibraryStore((s) => s.addToPlaylist);
   const removeFromPlaylist = useLibraryStore((s) => s.removeFromPlaylist);
@@ -84,6 +86,22 @@ export function TrackActionSheet({
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const startRadioFromTrack = usePlayerStore((s) => s.startRadioFromTrack);
   const tokens = useThemeTokens();
+  const [cachedVideoId, setCachedVideoId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!track) return;
+    let active = true;
+    void getCachedEntry(track.videoId)
+      .then((entry) => {
+        if (active) setCachedVideoId(entry ? track.videoId : null);
+      })
+      .catch(() => {
+        if (active) setCachedVideoId(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [track]);
+  const isCached = Boolean(track && cachedVideoId === activeTrack?.videoId);
   const closeAll = () => {
     setPlaylistMode(false);
     newPlaylistState.set("");
@@ -383,6 +401,18 @@ export function TrackActionSheet({
                 }}
               />
             )}
+            {isCached ? (
+              <SheetAction
+                icon={<Trash2 size={20} color={tokens.danger} />}
+                label="Remove from Cache"
+                textColor={tokens.danger}
+                surfaceColor={tokens.surface}
+                onPress={() => {
+                  void removeCachedTrack(activeTrack.videoId);
+                  closeAll();
+                }}
+              />
+            ) : null}
             {linkedArtists.map((artist) => (
               <SheetAction
                 key={artist.id}

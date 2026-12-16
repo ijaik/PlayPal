@@ -67,7 +67,8 @@
       "expo-sqlite",
       "expo-dev-client",
       "./plugins/with-newpipe-extractor",
-      "./plugins/with-windows-cmake"
+      "./plugins/with-windows-cmake",
+      "./plugins/with-notification-icon"
     ],
     "experiments": {
       "typedRoutes": true,

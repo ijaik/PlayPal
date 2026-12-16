@@ -1,9 +1,10 @@
 import { Tabs } from "expo-router";
 import { Compass, Home, Library, Search } from "lucide-react-native";
-import type { ComponentProps } from "react";
+import { type ComponentProps, type ReactNode, useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MiniPlayer } from "@/components/player/mini-player";
+import { SafeArea } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { useThemeTokens } from "@/theme/tokens";
@@ -38,10 +39,11 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
       <View
         className="border-r border-border bg-surface"
         style={{
-          width: 88,
+          width: 88 + insets.left,
           paddingTop: Math.max(insets.top, 10),
           paddingBottom: Math.max(insets.bottom, 10),
-          paddingHorizontal: 8,
+          paddingLeft: Math.max(insets.left, 8),
+          paddingRight: 8,
         }}
       >
         <View className="flex-1 gap-1 pt-2">
@@ -74,7 +76,6 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
             </Pressable>
           ))}
         </View>
-        <MiniPlayer compact />
       </View>
     );
   }
@@ -121,14 +122,39 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
     </View>
   );
 }
+function TabScreenFrame({ children }: { children: ReactNode }) {
+  const { isExpanded } = useLayoutMetrics();
+  return (
+    <SafeArea
+      edges={isExpanded ? ["bottom", "right"] : []}
+      className="flex-1 bg-background"
+    >
+      <View className="flex-1">{children}</View>
+      {isExpanded ? <MiniPlayer /> : null}
+    </SafeArea>
+  );
+}
+function renderTabScreenLayout({ children }: { children: ReactNode }) {
+  return <TabScreenFrame>{children}</TabScreenFrame>;
+}
+function renderTabBar(props: PlayPalTabBarProps) {
+  return <PlayPalTabBar {...props} />;
+}
 export default function TabsLayout() {
+  const { isExpanded } = useLayoutMetrics();
+  const screenOptions = useMemo(
+    () => ({
+      headerShown: false,
+      tabBarPosition: (isExpanded ? "left" : "bottom") as "left" | "bottom",
+    }),
+    [isExpanded],
+  );
   return (
     <Tabs
       activityEnabled
-      screenOptions={{
-        headerShown: false,
-      }}
-      tabBar={(props) => <PlayPalTabBar {...props} />}
+      screenOptions={screenOptions}
+      screenLayout={renderTabScreenLayout}
+      tabBar={renderTabBar}
     >
       <Tabs.Screen name="index" />
       <Tabs.Screen name="explore" />

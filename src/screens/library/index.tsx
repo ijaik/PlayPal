@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import {
   Download,
   FolderPlus,
+  HardDrive,
   Heart,
   History,
   ListMusic,
@@ -13,11 +14,16 @@ import { useState } from "react";
 import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 import { PlaylistPromptDialog } from "@/components/ui/playlist-prompt-dialog";
 import { ExpoImage, SafeArea, ScreenTitle } from "@/components/ui/primitives";
+import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { FolderCard } from "@/screens/library/folder-card";
-import { getHistoryCount } from "@/services/storage/database";
+import {
+  getCachedTracksCount,
+  getCachedTracksPage,
+  getHistoryCount,
+} from "@/services/storage/database";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { useThemeTokens } from "@/theme/tokens";
-type FolderKey = "liked" | "downloads" | "history";
+type FolderKey = "liked" | "downloads" | "cached" | "history";
 export default function LibraryScreen() {
   const [newPlaylistModal, setNewPlaylistModal] = useState(false);
   const [renaming, setRenaming] = useState<{ id: number; name: string } | null>(
@@ -31,10 +37,24 @@ export default function LibraryScreen() {
   const deletePlaylist = useLibraryStore((s) => s.deletePlaylist);
   const renamePlaylist = useLibraryStore((s) => s.renamePlaylist);
   const tokens = useThemeTokens();
+  const { isExpanded } = useLayoutMetrics();
   const { data: historyCount = 0 } = useQuery({
     queryKey: ["library", "history", "count", recentHistory.length],
     queryFn: getHistoryCount,
+    networkMode: "always",
     staleTime: 60_000,
+  });
+  const { data: cachedSummary = { count: 0, preview: [] } } = useQuery({
+    queryKey: ["library", "cached", "summary"],
+    queryFn: async () => {
+      const [count, preview] = await Promise.all([
+        getCachedTracksCount(),
+        getCachedTracksPage(4, 0),
+      ]);
+      return { count, preview };
+    },
+    networkMode: "always",
+    staleTime: 30_000,
   });
   const openFolder = (folder: FolderKey) => {
     router.push({
@@ -42,6 +62,39 @@ export default function LibraryScreen() {
       params: { collection: folder },
     });
   };
+  const folders = [
+    {
+      key: "liked" as const,
+      label: "Liked",
+      count: likedTracks.length,
+      tracks: likedTracks,
+      icon: <Heart size={30} color={tokens.primary} />,
+    },
+    {
+      key: "downloads" as const,
+      label: "Downloads",
+      count: downloadedTracks.length,
+      tracks: downloadedTracks,
+      icon: <Download size={30} color={tokens.primary} />,
+    },
+    {
+      key: "cached" as const,
+      label: "Cached",
+      count: cachedSummary.count,
+      tracks: cachedSummary.preview,
+      icon: <HardDrive size={30} color={tokens.primary} />,
+    },
+    {
+      key: "history" as const,
+      label: "History",
+      count: historyCount || recentHistory.length,
+      tracks: recentHistory,
+      icon: <History size={30} color={tokens.primary} />,
+    },
+  ];
+  const folderRows = isExpanded
+    ? [folders]
+    : [folders.slice(0, 2), folders.slice(2, 4)];
   return (
     <SafeArea edges={["top"]} className="flex-1 bg-background">
       <View className="flex-row items-center justify-between pr-3">
@@ -62,28 +115,21 @@ export default function LibraryScreen() {
         </Pressable>
       </View>
       <ScrollView contentContainerClassName="gap-5 px-4 pb-10 pt-2">
-        <View className="flex-row gap-2.5">
-          <FolderCard
-            label="Liked"
-            count={likedTracks.length}
-            tracks={likedTracks}
-            icon={<Heart size={30} color={tokens.primary} />}
-            onPress={() => openFolder("liked")}
-          />
-          <FolderCard
-            label="Downloads"
-            count={downloadedTracks.length}
-            tracks={downloadedTracks}
-            icon={<Download size={30} color={tokens.primary} />}
-            onPress={() => openFolder("downloads")}
-          />
-          <FolderCard
-            label="History"
-            count={historyCount || recentHistory.length}
-            tracks={recentHistory}
-            icon={<History size={30} color={tokens.primary} />}
-            onPress={() => openFolder("history")}
-          />
+        <View className="gap-2.5">
+          {folderRows.map((row, rowIndex) => (
+            <View key={rowIndex} className="flex-row gap-2.5">
+              {row.map((folder) => (
+                <FolderCard
+                  key={folder.key}
+                  label={folder.label}
+                  count={folder.count}
+                  tracks={folder.tracks}
+                  icon={folder.icon}
+                  onPress={() => openFolder(folder.key)}
+                />
+              ))}
+            </View>
+          ))}
         </View>
         <View>
           <View className="mb-2 flex-row items-end justify-between">
