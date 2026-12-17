@@ -11,7 +11,6 @@ import {
   pickCandidateFormats,
   type AudioCandidateFormat,
 } from "./stream-utils";
-export { extractUrlExpiryMs };
 export type StreamResolveOptions = {
   forceRefresh?: boolean;
   skipOffline?: boolean;
@@ -30,6 +29,7 @@ const STREAM_CACHE = new Map<string, ResolvedStream>();
 const INFLIGHT_RESOLUTIONS = new Map<string, Promise<ResolvedStream>>();
 const EXPIRY_SAFETY_BUFFER_MS = 5 * 60 * 1000;
 const HLS_MIME_TYPE = "application/x-mpegURL";
+const MAX_STREAM_CACHE_ENTRIES = 30;
 function toClientTag(item: NativeExtractedStream): string {
   if (item.deliveryMethod === "HLS") return "NEWPIPE-HLS";
   return item.itag > 0 ? `NEWPIPE-${item.itag}` : "NEWPIPE";
@@ -41,27 +41,29 @@ export function clearCachedStream(videoId: string): void {
     }
   }
 }
+export function clearResolvedStreamCache(): void {
+  STREAM_CACHE.clear();
+}
 export async function resolveAudioStream(
   videoId: string,
   quality: StreamQualityPreference = "high",
   options?: StreamResolveOptions,
 ): Promise<ResolvedStream> {
   if (!options?.skipOffline) {
-    if (!options?.skipCache) {
-      const cached = await getCachedStream(videoId);
-      if (cached) return cached;
-    }
     const localUri = await getLocalDownloadUri(videoId);
     if (localUri) {
       return {
         videoId,
         url: localUri,
         mimeType: "audio/mp4",
-        bitrate: 128_000,
         clientUsed: "OFFLINE",
         expiresAt: Number.MAX_SAFE_INTEGER,
         isOffline: true,
       };
+    }
+    if (!options?.skipCache) {
+      const cached = await getCachedStream(videoId);
+      if (cached) return cached;
     }
   }
   const excluded = new Set(options?.excludeClients ?? []);
@@ -91,6 +93,12 @@ export async function resolveAudioStream(
     .then((resolved) => {
       if (excluded.size === 0 && excludedMimes.size === 0) {
         STREAM_CACHE.set(cacheKey, resolved);
+        if (STREAM_CACHE.size > MAX_STREAM_CACHE_ENTRIES) {
+          const oldestKey = STREAM_CACHE.keys().next().value;
+          if (oldestKey) {
+            STREAM_CACHE.delete(oldestKey);
+          }
+        }
       }
       return resolved;
     })
@@ -148,22 +156,10 @@ async function resolveViaNewPipe(
     );
   }
   const top = candidates[0];
-  if (top.deliveryMethod === "HLS") {
-    return {
-      videoId,
-      url: top.url,
-      mimeType: top.mime_type,
-      bitrate: top.bitrate,
-      clientUsed: top.clientTag,
-      expiresAt: extractUrlExpiryMs(top.url),
-      isOffline: false,
-    };
-  }
   return {
     videoId,
     url: top.url,
     mimeType: top.mime_type,
-    bitrate: top.bitrate,
     clientUsed: top.clientTag,
     expiresAt: extractUrlExpiryMs(top.url),
     isOffline: false,

@@ -1,74 +1,25 @@
 import { Disc3, ListMusic, Play, UserRound } from "lucide-react-native";
-import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ExpoImage } from "@/components/ui/primitives";
-import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { useThemeTokens } from "@/theme/tokens";
 import type { MediaCardItem } from "@/types/music";
 type MediaCardProps = {
   item: MediaCardItem;
   onPress: () => void;
-  widthClassName?: string;
+  cardWidth: number;
 };
-export function RailCard({
-  title,
-  subtitle,
-  artworkUrl,
-  fallbackIcon,
-  accessibilityLabel,
-  onPress,
-}: {
-  title: string;
-  subtitle: string;
-  artworkUrl?: string | null;
-  fallbackIcon?: ReactNode;
-  accessibilityLabel: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      onPress={onPress}
-      className="w-33 overflow-hidden rounded-2xl bg-surface active:opacity-80"
-    >
-      <View className="h-33 w-full items-center justify-center bg-surface-elevated">
-        {artworkUrl ? (
-          <ExpoImage
-            source={{ uri: artworkUrl }}
-            recyclingKey={artworkUrl}
-            className="h-full w-full"
-            contentFit="cover"
-          />
-        ) : (
-          (fallbackIcon ?? null)
-        )}
-      </View>
-      <View className="px-2.5 py-2">
-        <Text
-          numberOfLines={1}
-          className="text-xs font-bold tracking-tight text-foreground"
-        >
-          {title}
-        </Text>
-        <Text numberOfLines={1} className="mt-0.5 text-caption text-muted">
-          {subtitle}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-export function MediaCard({ item, onPress, widthClassName }: MediaCardProps) {
-  const { muted, onMedia } = useThemeTokens();
-  const { cardWidth } = useLayoutMetrics();
+export function MediaCard({ item, onPress, cardWidth }: MediaCardProps) {
+  const { secondary, onMedia } = useThemeTokens();
   const isArtist = item.kind === "artist";
   const kindLabel =
     item.kind === "album"
       ? "Album"
       : item.kind === "artist"
         ? "Artist"
-        : "Playlist";
+        : item.kind === "playlist"
+          ? "Playlist"
+          : "Song";
   const FallbackIcon = isArtist
     ? UserRound
     : item.kind === "playlist"
@@ -79,8 +30,8 @@ export function MediaCard({ item, onPress, widthClassName }: MediaCardProps) {
       accessibilityRole="button"
       accessibilityLabel={`${item.title}${item.subtitle ? `, ${item.subtitle}` : ""}, ${kindLabel}`}
       onPress={onPress}
-      style={widthClassName ? undefined : { width: cardWidth }}
-      className={cn("active:opacity-85", widthClassName)}
+      style={{ width: cardWidth }}
+      className="active:opacity-85"
     >
       <View
         className={cn(
@@ -97,7 +48,7 @@ export function MediaCard({ item, onPress, widthClassName }: MediaCardProps) {
           />
         ) : (
           <View className="h-full w-full items-center justify-center">
-            <FallbackIcon size={32} color={muted} />
+            <FallbackIcon size={32} color={secondary} />
           </View>
         )}
         {(item.kind === "song" || item.kind === "video") && (
@@ -118,7 +69,7 @@ export function MediaCard({ item, onPress, widthClassName }: MediaCardProps) {
       {item.subtitle ? (
         <Text
           numberOfLines={1}
-          className={cn("mt-0.5 text-xs text-muted", isArtist && "text-center")}
+          className={cn("mt-0.5 font-sans text-xs text-muted", isArtist && "text-center")}
         >
           {item.subtitle}
         </Text>

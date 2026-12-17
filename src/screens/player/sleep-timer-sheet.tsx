@@ -1,6 +1,10 @@
 import { Column, ListItem, RadioButton, Text } from "@expo/ui/jetpack-compose";
 import { clickable, fillMaxWidth, padding } from "@expo/ui/jetpack-compose/modifiers";
-import { ComposeModalSheet } from "@/components/ui/compose-host";
+import {
+  ComposeModalSheet,
+  composeListColors,
+  composeRadioColors,
+} from "@/components/ui/compose-host";
 import { useThemeTokens } from "@/theme/tokens";
 const SLEEP_OPTIONS = [
   { label: "Off", minutes: null },
@@ -11,13 +15,13 @@ const SLEEP_OPTIONS = [
 ] as const;
 type SleepTimerSheetProps = {
   visible: boolean;
-  active: boolean;
+  selectedMinutes: number | null;
   onDismiss: () => void;
   onSelect: (minutes: number | null) => void;
 };
 export function SleepTimerSheet({
   visible,
-  active,
+  selectedMinutes,
   onDismiss,
   onSelect,
 }: SleepTimerSheetProps) {
@@ -37,8 +41,7 @@ export function SleepTimerSheet({
           </Text>
         </Column>
         {SLEEP_OPTIONS.map((opt) => {
-          const isOffOption = opt.minutes === null;
-          const selected = isOffOption && !active;
+          const selected = selectedMinutes === opt.minutes;
           const handlePress = () => {
             onSelect(opt.minutes);
             onDismiss();
@@ -46,20 +49,14 @@ export function SleepTimerSheet({
           return (
             <ListItem
               key={opt.label}
-              colors={{
-                containerColor: tokens.surface,
-                contentColor: tokens.foreground,
-              }}
+              colors={composeListColors(tokens)}
               modifiers={[fillMaxWidth(), clickable(handlePress)]}
             >
               <ListItem.LeadingContent>
                 <RadioButton
                   selected={selected}
                   onClick={handlePress}
-                  colors={{
-                    selectedColor: tokens.primary,
-                    unselectedColor: tokens.muted,
-                  }}
+                  colors={composeRadioColors(tokens)}
                 />
               </ListItem.LeadingContent>
               <ListItem.HeadlineContent>

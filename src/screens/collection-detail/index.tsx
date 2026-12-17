@@ -1,16 +1,20 @@
 import { FlashList } from "@shopify/flash-list";
-import { useQuery, type QueryKey, type UseQueryOptions } from "@tanstack/react-query";
+import {
+  useQuery,
+  type QueryKey,
+  type UseQueryOptions,
+} from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { useMemo, useState } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import { CollectionActionsBar } from "@/components/ui/collection-actions-bar";
-import { ErrorRetryCard, ExpoImage } from "@/components/ui/primitives";
+import { AsyncContentState, ExpoImage } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
 import { usePlayerStore } from "@/stores/use-player-store";
 import type { Track } from "@/types/music";
-export type CollectionDetailData = {
+type CollectionDetailData = {
   title: string;
   subtitle: string;
   artworkUrl: string;
@@ -41,18 +45,13 @@ export function CollectionDetailScreen<
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
-      {isPending && !data ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" colorClassName="accent-primary" />
-        </View>
-      ) : error && !data ? (
-        <View className="flex-1 justify-center">
-          <ErrorRetryCard
-            title={unavailableText}
-            message={error.message || unavailableText}
-            onRetry={() => void refetch()}
-          />
-        </View>
+      {!data && (isPending || error) ? (
+        <AsyncContentState
+          loading={isPending}
+          error={error ?? null}
+          title={unavailableText}
+          onRetry={() => void refetch()}
+        />
       ) : data ? (
         <FlashList
           data={data.tracks}
@@ -93,7 +92,7 @@ export function CollectionDetailScreen<
         />
       ) : (
         <View className="flex-1 items-center justify-center">
-          <Text className="text-sm text-muted">{unavailableText}</Text>
+          <Text className="font-sans text-sm text-muted">{unavailableText}</Text>
         </View>
       )}
       <TrackActionSheet

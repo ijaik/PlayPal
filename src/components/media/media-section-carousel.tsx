@@ -2,6 +2,7 @@ import { FlashList } from "@shopify/flash-list";
 import { View } from "react-native";
 import { MediaCard } from "@/components/media/media-card";
 import { SectionHeader } from "@/components/ui/primitives";
+import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { openMediaCard } from "@/lib/navigation";
 import type { HomeSection, Track } from "@/types/music";
 function HorizontalCardGap() {
@@ -14,6 +15,7 @@ export function MediaSectionCarousel({
   section: HomeSection;
   subtitle?: string;
 }) {
+  const { cardWidth } = useLayoutMetrics();
   const siblingTracks = section.items
     .map((item) => item.track)
     .filter((t): t is Track => Boolean(t));
@@ -31,6 +33,7 @@ export function MediaSectionCarousel({
         renderItem={({ item }) => (
           <MediaCard
             item={item}
+            cardWidth={cardWidth}
             onPress={() => openMediaCard(item, siblingTracks)}
           />
         )}

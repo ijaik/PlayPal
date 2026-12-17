@@ -3,18 +3,14 @@ import {
   ModalBottomSheet,
   type MaterialColors,
   type ModalBottomSheetRef,
-  type PaddingValuesRecord,
 } from "@expo/ui/jetpack-compose";
-import { type ModifierConfig } from "@expo/ui/jetpack-compose/modifiers";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 import { useUniwind } from "uniwind";
 import { useThemeTokens } from "@/theme/tokens";
 type HexColor = `#${string}`;
-function asRgbaHex(color: string, fallback: HexColor): HexColor {
-  return color.startsWith("#") ? (color as HexColor) : fallback;
-}
-export function useComposeTheme(): {
+type ThemeTokens = ReturnType<typeof useThemeTokens>;
+function useComposeTheme(): {
   colorScheme: "light" | "dark";
   colorOverrides: Partial<MaterialColors>;
 } {
@@ -23,31 +19,66 @@ export function useComposeTheme(): {
   const colorScheme = theme === "light" ? "light" : "dark";
   const colorOverrides = useMemo<Partial<MaterialColors>>(
     () => ({
-      background: asRgbaHex(tokens.background, "#111111"),
-      onBackground: asRgbaHex(tokens.foreground, "#F5F5F2"),
-      surface: asRgbaHex(tokens.surface, "#1C1C1C"),
-      onSurface: asRgbaHex(tokens.foreground, "#F5F5F2"),
-      surfaceVariant: asRgbaHex(tokens.surfaceElevated, "#282828"),
-      onSurfaceVariant: asRgbaHex(tokens.muted, "#A3A3A3"),
-      surfaceContainer: asRgbaHex(tokens.surface, "#1C1C1C"),
-      surfaceContainerLow: asRgbaHex(tokens.surface, "#1C1C1C"),
-      surfaceContainerLowest: asRgbaHex(tokens.background, "#111111"),
-      surfaceContainerHigh: asRgbaHex(tokens.surfaceElevated, "#282828"),
-      surfaceContainerHighest: asRgbaHex(tokens.surfaceElevated, "#282828"),
-      primary: asRgbaHex(tokens.primary, "#F0F0ED"),
-      onPrimary: asRgbaHex(tokens.primaryForeground, "#111111"),
-      secondary: asRgbaHex(tokens.muted, "#A3A3A3"),
-      onSecondary: asRgbaHex(tokens.primaryForeground, "#111111"),
-      secondaryContainer: asRgbaHex(tokens.momentSoft, "#282828"),
-      onSecondaryContainer: asRgbaHex(tokens.foreground, "#F5F5F2"),
-      outline: asRgbaHex(tokens.border, "#343434"),
-      outlineVariant: asRgbaHex(tokens.border, "#343434"),
-      error: asRgbaHex(tokens.danger, "#F07878"),
-      onError: asRgbaHex(tokens.primaryForeground, "#111111"),
+      background: tokens.background as HexColor,
+      onBackground: tokens.foreground as HexColor,
+      surface: tokens.surface as HexColor,
+      onSurface: tokens.foreground as HexColor,
+      surfaceVariant: tokens.surfaceElevated as HexColor,
+      onSurfaceVariant: tokens.muted as HexColor,
+      surfaceContainer: tokens.surface as HexColor,
+      surfaceContainerLow: tokens.surface as HexColor,
+      surfaceContainerLowest: tokens.background as HexColor,
+      surfaceContainerHigh: tokens.surfaceElevated as HexColor,
+      surfaceContainerHighest: tokens.surfaceElevated as HexColor,
+      primary: tokens.primary as HexColor,
+      onPrimary: tokens.primaryForeground as HexColor,
+      secondary: tokens.secondary as HexColor,
+      onSecondary: tokens.onPrimary as HexColor,
+      secondaryContainer: tokens.momentSoft as HexColor,
+      onSecondaryContainer: tokens.foreground as HexColor,
+      outline: tokens.borderStrong as HexColor,
+      outlineVariant: tokens.border as HexColor,
+      error: tokens.error as HexColor,
+      onError: tokens.onPrimary as HexColor,
     }),
     [tokens],
   );
   return { colorScheme, colorOverrides };
+}
+export function composeFieldColors(tokens: ThemeTokens) {
+  return {
+    focusedTextColor: tokens.foreground,
+    unfocusedTextColor: tokens.foreground,
+    cursorColor: tokens.primary,
+    focusedIndicatorColor: tokens.primary,
+    unfocusedIndicatorColor: tokens.borderStrong,
+    focusedContainerColor: tokens.surfaceElevated,
+    unfocusedContainerColor: tokens.surfaceElevated,
+    focusedPlaceholderColor: tokens.muted,
+    unfocusedPlaceholderColor: tokens.muted,
+  };
+}
+export function composeListColors(tokens: ThemeTokens, selected = false) {
+  return {
+    containerColor: selected ? tokens.momentSoft : tokens.surface,
+    contentColor: tokens.foreground,
+    supportingContentColor: tokens.muted,
+  };
+}
+export function composeRadioColors(tokens: ThemeTokens) {
+  return {
+    selectedColor: tokens.primary,
+    unselectedColor: tokens.muted,
+  };
+}
+export function composeSwitchColors(tokens: ThemeTokens) {
+  return {
+    checkedThumbColor: tokens.primaryForeground,
+    checkedTrackColor: tokens.primary,
+    uncheckedThumbColor: tokens.muted,
+    uncheckedTrackColor: tokens.surfaceElevated,
+    uncheckedBorderColor: tokens.border,
+  };
 }
 export function ComposeOverlayHost({ children }: { children: ReactNode }) {
   const { colorScheme, colorOverrides } = useComposeTheme();
@@ -78,62 +109,64 @@ export function ComposeInlineHost({ children }: { children: ReactNode }) {
 export function ComposeModalSheet({
   visible,
   onDismiss,
-  skipPartiallyExpanded = true,
-  showDragHandle = true,
-  contentWindowInsets,
-  modifiers,
   children,
 }: {
   visible: boolean;
   onDismiss: () => void;
-  skipPartiallyExpanded?: boolean;
-  showDragHandle?: boolean;
-  contentWindowInsets?: PaddingValuesRecord;
-  modifiers?: ModifierConfig[];
   children: ReactNode;
 }) {
   const tokens = useThemeTokens();
   const sheetRef = useRef<ModalBottomSheetRef>(null);
-  const [mounted, setMounted] = useState(visible);
-  if (visible && !mounted) {
-    setMounted(true);
+  const [sheetState, setSheetState] = useState({
+    mounted: visible,
+    generation: 0,
+  });
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setSheetState((prev) => ({
+        mounted: true,
+        generation: prev.mounted ? prev.generation + 1 : prev.generation,
+      }));
+    }
   }
   useEffect(() => {
-    if (visible || !mounted) {
+    if (visible || !sheetState.mounted) {
       return;
     }
     let cancelled = false;
+    const finish = () => {
+      if (!cancelled) {
+        setSheetState((prev) => ({ ...prev, mounted: false }));
+      }
+    };
     if (!sheetRef.current) {
-      const t = setTimeout(() => {
-        if (!cancelled) setMounted(false);
-      }, 0);
+      const t = setTimeout(finish, 0);
       return () => {
         cancelled = true;
         clearTimeout(t);
       };
     }
-    void sheetRef.current.hide().then(() => {
-      if (!cancelled) setMounted(false);
-    });
+    void sheetRef.current.hide().then(finish, finish);
     return () => {
       cancelled = true;
     };
-  }, [visible, mounted]);
-  if (!mounted) {
+  }, [visible, sheetState.mounted]);
+  if (!sheetState.mounted) {
     return null;
   }
   return (
     <ComposeOverlayHost>
       <ModalBottomSheet
+        key={sheetState.generation}
         ref={sheetRef}
         onDismissRequest={onDismiss}
-        skipPartiallyExpanded={skipPartiallyExpanded}
-        showDragHandle={showDragHandle}
+        skipPartiallyExpanded
+        showDragHandle
         containerColor={tokens.surface}
         contentColor={tokens.foreground}
         scrimColor={tokens.scrim}
-        contentWindowInsets={contentWindowInsets}
-        modifiers={modifiers}
       >
         {children}
       </ModalBottomSheet>

@@ -2,9 +2,8 @@ import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
-import { ActivityIndicator, View } from "react-native";
 import { MediaSectionCarousel } from "@/components/media/media-section-carousel";
-import { ErrorRetryCard } from "@/components/ui/primitives";
+import { AsyncContentState } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
 import { moodBrowseQueryOptions } from "@/services/ytmusic/queries";
 export default function MoodScreen() {
@@ -22,18 +21,14 @@ export default function MoodScreen() {
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
-      {isPending && sections.length === 0 ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" colorClassName="accent-primary" />
-        </View>
-      ) : error && sections.length === 0 ? (
-        <View className="flex-1 justify-center">
-          <ErrorRetryCard
-            title="Unable to load mood mix"
-            message={error.message || "Unable to load mood section."}
-            onRetry={() => void refetch()}
-          />
-        </View>
+      {sections.length === 0 && (isPending || error) ? (
+        <AsyncContentState
+          loading={isPending}
+          error={error ?? null}
+          title="Unable to load mood mix"
+          fallbackMessage="Unable to load mood section."
+          onRetry={() => void refetch()}
+        />
       ) : (
         <FlashList
           data={sections}

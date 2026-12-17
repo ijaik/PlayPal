@@ -122,13 +122,7 @@ export function pickCandidateFormats<T extends AudioCandidateFormat>(
     ),
     quality
   );
-  const combined = preferProgressive
+  return preferProgressive
     ? [...playableProgressive, ...adaptiveOrdered]
     : [...adaptiveOrdered, ...playableProgressive];
-  const seen = new Set<T>();
-  return combined.filter((item) => {
-    if (seen.has(item)) return false;
-    seen.add(item);
-    return true;
-  });
 }

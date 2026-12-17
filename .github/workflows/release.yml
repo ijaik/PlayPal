@@ -34,6 +34,16 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Verify tag matches app.json version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          APP_VERSION=$(jq -r '.expo.version' app.json)
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$APP_VERSION" != "$TAG_VERSION" ]; then
+            echo "Tag v$TAG_VERSION does not match app.json version $APP_VERSION" >&2
+            exit 1
+          fi
+
       - name: Build production APK on EAS Cloud
         run: |
           eas build --platform android --profile production --non-interactive --json > build.json

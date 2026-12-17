@@ -116,7 +116,7 @@ export function MiniPlayer() {
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const skipNext = usePlayerStore((s) => s.skipNext);
   const { isWide } = useLayoutMetrics();
-  const { foreground, muted, primaryForeground } = useThemeTokens();
+  const { foreground, secondary, primaryForeground } = useThemeTokens();
   if (!currentTrack) {
     return null;
   }
@@ -128,7 +128,7 @@ export function MiniPlayer() {
     <View className="px-2.5 pb-2">
       <View
         className={cn(
-          "w-full overflow-hidden rounded-2xl bg-surface-elevated",
+          "w-full overflow-hidden rounded-2xl border border-border bg-surface-elevated",
           isWide && "max-w-3xl self-center",
         )}
       >
@@ -140,7 +140,7 @@ export function MiniPlayer() {
           className="flex-row items-center gap-3 px-2.5 py-2 active:opacity-90"
         >
           <View className="h-11 w-11 overflow-hidden rounded-xl bg-surface">
-            <MiniPlayerArt track={currentTrack} mutedColor={muted} />
+            <MiniPlayerArt track={currentTrack} mutedColor={secondary} />
           </View>
           <View className="flex-1 justify-center">
             <Text

@@ -17,10 +17,87 @@ const TAB_CONFIG = [
   { name: "search", label: "Search", Icon: Search },
   { name: "library", label: "Library", Icon: Library },
 ] as const;
+function TabBarButton({
+  label,
+  focused,
+  onPress,
+  Icon,
+  primary,
+  secondary,
+  expanded,
+}: {
+  label: string;
+  focused: boolean;
+  onPress: () => void;
+  Icon: (typeof TAB_CONFIG)[number]["Icon"];
+  primary: string;
+  secondary: string;
+  expanded: boolean;
+}) {
+  const icon = (
+    <Icon
+      size={expanded ? 22 : 20}
+      color={focused ? primary : secondary}
+      strokeWidth={focused ? 2.3 : 1.8}
+    />
+  );
+  if (expanded) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="tab"
+        accessibilityLabel={label}
+        accessibilityState={{ selected: focused }}
+        collapsable={false}
+        className={cn(
+          "items-center gap-1 overflow-hidden rounded-2xl py-2.5 active:opacity-70",
+          focused ? "bg-moment-soft" : "bg-transparent",
+        )}
+      >
+        {icon}
+        <Text
+          className={cn(
+            "w-full text-center text-caption font-bold leading-4",
+            focused ? "text-primary" : "text-secondary",
+          )}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    );
+  }
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="tab"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: focused }}
+      className="min-h-12 flex-1 items-center justify-center gap-0.5 py-1 active:opacity-70"
+    >
+      <View
+        collapsable={false}
+        className={cn(
+          "h-7 min-w-12 items-center justify-center overflow-hidden rounded-full px-3.5",
+          focused ? "bg-moment-soft" : "bg-transparent",
+        )}
+      >
+        {icon}
+      </View>
+      <Text
+        className={cn(
+          "w-full text-center text-caption font-bold leading-4",
+          focused ? "text-primary" : "text-secondary",
+        )}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
 function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
   const insets = useSafeAreaInsets();
   const { isExpanded } = useLayoutMetrics();
-  const { primary, muted } = useThemeTokens();
+  const { primary, secondary } = useThemeTokens();
   const routes = state.routes.map((route, index) => {
     const cfg = TAB_CONFIG.find((t) => t.name === route.name) ?? TAB_CONFIG[0];
     return {
@@ -48,32 +125,16 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
       >
         <View className="flex-1 gap-1 pt-2">
           {routes.map(({ key, isFocused, label, Icon, onPress }) => (
-            <Pressable
+            <TabBarButton
               key={key}
+              label={label}
+              focused={isFocused}
               onPress={onPress}
-              accessibilityRole="tab"
-              accessibilityLabel={label}
-              accessibilityState={{ selected: isFocused }}
-              collapsable={false}
-              className={cn(
-                "items-center gap-1 overflow-hidden rounded-2xl py-2.5 active:opacity-70",
-                isFocused ? "bg-moment-soft" : "bg-transparent",
-              )}
-            >
-              <Icon
-                size={22}
-                color={isFocused ? primary : muted}
-                strokeWidth={isFocused ? 2.3 : 1.8}
-              />
-              <Text
-                className={cn(
-                  "w-full text-center text-caption font-bold leading-4",
-                  isFocused ? "text-primary" : "text-muted",
-                )}
-              >
-                {label}
-              </Text>
-            </Pressable>
+              Icon={Icon}
+              primary={primary}
+              secondary={secondary}
+              expanded
+            />
           ))}
         </View>
       </View>
@@ -87,36 +148,16 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
         style={{ paddingBottom: Math.max(insets.bottom + 10, 16) }}
       >
         {routes.map(({ key, isFocused, label, Icon, onPress }) => (
-          <Pressable
+          <TabBarButton
             key={key}
+            label={label}
+            focused={isFocused}
             onPress={onPress}
-            accessibilityRole="tab"
-            accessibilityLabel={label}
-            accessibilityState={{ selected: isFocused }}
-            className="min-h-12 flex-1 items-center justify-center gap-0.5 py-1 active:opacity-70"
-          >
-            <View
-              collapsable={false}
-              className={cn(
-                "h-7 min-w-12 items-center justify-center overflow-hidden rounded-full px-3.5",
-                isFocused ? "bg-moment-soft" : "bg-transparent",
-              )}
-            >
-              <Icon
-                size={20}
-                color={isFocused ? primary : muted}
-                strokeWidth={isFocused ? 2.3 : 1.8}
-              />
-            </View>
-            <Text
-              className={cn(
-                "w-full text-center text-caption font-bold leading-4",
-                isFocused ? "text-primary" : "text-muted",
-              )}
-            >
-              {label}
-            </Text>
-          </Pressable>
+            Icon={Icon}
+            primary={primary}
+            secondary={secondary}
+            expanded={false}
+          />
         ))}
       </View>
     </View>

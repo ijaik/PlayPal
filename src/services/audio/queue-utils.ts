@@ -30,17 +30,17 @@ export function buildUpcomingItems(
   index: number,
   repeatMode: RepeatMode,
   count = 2
-): { track: Track; queueIndex: number }[] {
+): Track[] {
   if (queue.length === 0 || count <= 0) return [];
-  const items: { track: Track; queueIndex: number }[] = [];
+  const items: Track[] = [];
   for (let step = 1; step <= count; step++) {
     const rawIdx = index + step;
     if (rawIdx < queue.length) {
-      items.push({ track: queue[rawIdx], queueIndex: rawIdx });
+      items.push(queue[rawIdx]);
     } else if (repeatMode === 'all' && queue.length > 1) {
       const wrapped = rawIdx % queue.length;
       if (wrapped !== index) {
-        items.push({ track: queue[wrapped], queueIndex: wrapped });
+        items.push(queue[wrapped]);
       }
     }
   }

@@ -9,17 +9,14 @@ const MAX_CACHED_PLAYER_FILES = 2;
 export class PlayPalInnertubeCache implements Types.ICache {
   readonly cache_dir: string;
   private readonly dir: Directory;
-  private dirReady = false;
   constructor(folderName = "playpal-innertube") {
     this.dir = new Directory(Paths.cache, folderName);
     this.cache_dir = this.dir.uri;
   }
   private ensureDir(): void {
-    if (this.dirReady) return;
     if (!this.dir.exists) {
       this.dir.create({ intermediates: true, idempotent: true });
     }
-    this.dirReady = true;
   }
   private safeFile(key: string): File {
     return new File(this.dir, sanitizeId(key, true));

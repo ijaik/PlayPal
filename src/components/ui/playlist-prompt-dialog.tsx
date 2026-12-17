@@ -7,8 +7,12 @@ import {
   useNativeState,
 } from "@expo/ui/jetpack-compose";
 import { fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
-import { useRef } from "react";
-import { ComposeOverlayHost } from "@/components/ui/compose-host";
+import { useRef, useState } from "react";
+import { Alert } from "react-native";
+import {
+  ComposeOverlayHost,
+  composeFieldColors,
+} from "@/components/ui/compose-host";
 import { useThemeTokens } from "@/theme/tokens";
 type PlaylistPromptDialogProps = {
   visible: boolean;
@@ -32,10 +36,22 @@ function PromptDialogBody({
   const tokens = useThemeTokens();
   const valueState = useNativeState(initialValue);
   const latestRef = useRef(initialValue);
-  const handleSave = (raw = latestRef.current) => {
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const handleSave = async (raw = latestRef.current) => {
+    if (submittingRef.current) return;
     const cleaned = raw.trim();
     if (!cleaned) return;
-    void onSubmit(cleaned);
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await onSubmit(cleaned);
+    } catch {
+      Alert.alert("Playlist Error", "Unable to save playlist right now.");
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
   return (
     <ComposeOverlayHost>
@@ -68,21 +84,15 @@ function PromptDialogBody({
               singleLine
               autoFocus
               keyboardOptions={{ imeAction: "done" }}
-              keyboardActions={{ onDone: (val) => handleSave(val) }}
+              keyboardActions={{
+                onDone: (val) => {
+                  void handleSave(val);
+                },
+              }}
               onValueChange={(val) => {
                 latestRef.current = val;
               }}
-              colors={{
-                focusedTextColor: tokens.foreground,
-                unfocusedTextColor: tokens.foreground,
-                cursorColor: tokens.primary,
-                focusedIndicatorColor: tokens.primary,
-                unfocusedIndicatorColor: tokens.border,
-                focusedContainerColor: tokens.surfaceElevated,
-                unfocusedContainerColor: tokens.surfaceElevated,
-                focusedPlaceholderColor: tokens.muted,
-                unfocusedPlaceholderColor: tokens.muted,
-              }}
+              colors={composeFieldColors(tokens)}
               modifiers={[fillMaxWidth()]}
             >
               {placeholder ? (
@@ -95,6 +105,7 @@ function PromptDialogBody({
         </AlertDialog.Text>
         <AlertDialog.DismissButton>
           <TextButton
+            enabled={!submitting}
             onClick={onDismiss}
             colors={{ contentColor: tokens.muted }}
           >
@@ -103,7 +114,10 @@ function PromptDialogBody({
         </AlertDialog.DismissButton>
         <AlertDialog.ConfirmButton>
           <TextButton
-            onClick={() => handleSave()}
+            enabled={!submitting}
+            onClick={() => {
+              void handleSave();
+            }}
             colors={{ contentColor: tokens.primary }}
           >
             <Text style={{ fontWeight: "700" }}>{submitLabel}</Text>

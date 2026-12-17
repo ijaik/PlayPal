@@ -141,7 +141,7 @@ export default function LibraryScreen() {
                 Playlists
               </Text>
             </View>
-            <Text className="text-xs text-muted">{localPlaylists.length}</Text>
+            <Text className="font-sans text-xs text-muted">{localPlaylists.length}</Text>
           </View>
           <View className="gap-2">
             {localPlaylists.map((pl) => (
@@ -177,7 +177,7 @@ export default function LibraryScreen() {
                   >
                     {pl.name}
                   </Text>
-                  <Text className="text-xs text-muted">
+                  <Text className="font-sans text-xs text-muted">
                     {pl.trackCount} tracks
                   </Text>
                 </View>
@@ -188,7 +188,7 @@ export default function LibraryScreen() {
                   onPress={() => setRenaming({ id: pl.id, name: pl.name })}
                   className="h-11 w-11 items-center justify-center rounded-full active:bg-surface-elevated"
                 >
-                  <Pencil size={15} color={tokens.muted} />
+                  <Pencil size={15} color={tokens.secondary} />
                 </Pressable>
                 <Pressable
                   hitSlop={8}
@@ -216,11 +216,11 @@ export default function LibraryScreen() {
             ))}
             {localPlaylists.length === 0 ? (
               <View className="items-center rounded-3xl border border-dashed border-border py-10">
-                <ListMusic size={30} color={tokens.muted} />
+                <ListMusic size={30} color={tokens.secondary} />
                 <Text className="mt-2 text-sm font-bold text-foreground">
                   No playlists yet
                 </Text>
-                <Text className="mt-1 px-8 text-center text-xs text-muted">
+                <Text className="mt-1 px-8 text-center font-sans text-xs text-muted">
                   Make a playlist for a drive, a mood, or a late night.
                 </Text>
               </View>
@@ -236,15 +236,8 @@ export default function LibraryScreen() {
         submitLabel="Create"
         onDismiss={() => setNewPlaylistModal(false)}
         onSubmit={async (name) => {
-          try {
-            await createPlaylist(name);
-            setNewPlaylistModal(false);
-          } catch {
-            Alert.alert(
-              "Playlist Error",
-              "Unable to create playlist right now.",
-            );
-          }
+          await createPlaylist(name);
+          setNewPlaylistModal(false);
         }}
       />
       <PlaylistPromptDialog

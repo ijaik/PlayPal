@@ -2,6 +2,7 @@ import Constants from "expo-constants";
 import * as Linking from "expo-linking";
 import * as Network from "expo-network";
 import { Alert } from "react-native";
+import { fetchWithTimeout } from "@/lib/http";
 import { settingsStorage } from "@/services/storage/settings";
 import {
   buildUpdateMessage,
@@ -13,7 +14,7 @@ import {
   UPDATE_CHECK_COOLDOWN_MS,
   type GitHubReleasePayload,
 } from "./release-utils";
-export type UpdateCheckOutcome =
+type UpdateCheckOutcome =
   | { status: "skipped" }
   | { status: "none" }
   | { status: "up-to-date"; version: string }
@@ -48,13 +49,14 @@ async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
       return { status: "skipped" };
     }
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  let dispose = () => {};
   try {
-    const res = await fetch(GITHUB_RELEASES_API_URL, {
+    const result = await fetchWithTimeout(GITHUB_RELEASES_API_URL, {
       headers: { Accept: "application/vnd.github+json" },
-      signal: controller.signal,
+      timeoutMs: 8000,
     });
+    dispose = result.dispose;
+    const res = result.response;
     settingsStorage.setLastUpdateCheckAt(Date.now());
     if (res.status === 404) {
       if (force) {
@@ -134,7 +136,7 @@ async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
     }
     return { status: "error", message };
   } finally {
-    clearTimeout(timer);
+    dispose();
   }
 }
 export function checkAndPromptForUpdate(

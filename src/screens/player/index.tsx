@@ -19,7 +19,7 @@ import {
   SkipForward,
   X,
 } from "lucide-react-native";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -54,6 +54,15 @@ export default function PlayerScreen() {
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
+  const sleepOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (sleepOpenTimerRef.current) {
+        clearTimeout(sleepOpenTimerRef.current);
+        sleepOpenTimerRef.current = null;
+      }
+    };
+  }, []);
   const {
     currentTrack,
     queue,
@@ -66,6 +75,7 @@ export default function PlayerScreen() {
     shuffle,
     repeatMode,
     sleepTimerEndsAt,
+    sleepTimerMinutes,
     lyrics,
     lyricsLoading,
   } = usePlayerStore(
@@ -81,6 +91,7 @@ export default function PlayerScreen() {
       shuffle: s.shuffle,
       repeatMode: s.repeatMode,
       sleepTimerEndsAt: s.sleepTimerEndsAt,
+      sleepTimerMinutes: s.sleepTimerMinutes,
       lyrics: s.lyrics,
       lyricsLoading: s.lyricsLoading,
     })),
@@ -150,7 +161,7 @@ export default function PlayerScreen() {
         <Text className="mt-4 text-lg font-bold text-foreground">
           No moment playing
         </Text>
-        <Text className="mt-1 text-center text-xs text-muted">
+        <Text className="mt-1 text-center font-sans text-xs text-muted">
           Pick any song from Home, Explore, or Search to start listening.
         </Text>
         <Pressable
@@ -182,7 +193,7 @@ export default function PlayerScreen() {
     <View className="flex-1 bg-background">
       <View className="flex-1">
         <SafeArea
-          edges={["top", "bottom"]}
+          edges={["top", "bottom", "left", "right"]}
           className={cn(
             "flex-1 justify-between px-5",
             compactVertical ? "pb-3 pt-1" : "pb-5 pt-2",
@@ -199,11 +210,11 @@ export default function PlayerScreen() {
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel="Close player"
-              className="h-11 w-11 items-center justify-center rounded-full bg-surface/70 active:opacity-80"
+              className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface-elevated active:opacity-80"
             >
               <ChevronDown size={22} color={tokens.foreground} />
             </Pressable>
-            <View className="flex-row rounded-full bg-surface/80 p-1">
+            <View className="flex-row rounded-full border border-border bg-surface-elevated p-1">
               {(
                 [
                   { key: "artwork", label: "Player", Icon: Disc3 },
@@ -231,13 +242,15 @@ export default function PlayerScreen() {
                   >
                     <Icon
                       size={14}
-                      color={active ? tokens.primaryForeground : tokens.muted}
+                      color={
+                        active ? tokens.primaryForeground : tokens.secondary
+                      }
                     />
                     {compactHeader ? null : (
                       <Text
                         className={cn(
                           "text-xs font-bold",
-                          active ? "text-primary-foreground" : "text-muted",
+                          active ? "text-primary-foreground" : "text-secondary",
                         )}
                       >
                         {label}
@@ -254,7 +267,7 @@ export default function PlayerScreen() {
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel="More song options"
-              className="relative h-11 w-11 items-center justify-center rounded-full bg-surface/70 active:opacity-80"
+              className="relative h-11 w-11 items-center justify-center rounded-full border border-border bg-surface-elevated active:opacity-80"
             >
               <MoreVertical size={19} color={tokens.foreground} />
               {sleepTimerEndsAt ? (
@@ -306,7 +319,7 @@ export default function PlayerScreen() {
                   </View>
                 </View>
               ) : mode === "lyrics" ? (
-                <View className="my-3 flex-1 overflow-hidden rounded-3xl border border-border/70 bg-surface/55 p-4">
+                <View className="my-3 flex-1 overflow-hidden rounded-3xl border border-border bg-surface p-4">
                   <LyricsPane
                     lyrics={lyrics}
                     loading={lyricsLoading}
@@ -314,7 +327,7 @@ export default function PlayerScreen() {
                   />
                 </View>
               ) : (
-                <View className="my-3 flex-1 overflow-hidden rounded-3xl border border-border/70 bg-surface/65 p-3">
+                <View className="my-3 flex-1 overflow-hidden rounded-3xl border border-border bg-surface p-3">
                   <View className="mb-2 flex-row items-center justify-between px-2 pt-1">
                     <Text className="text-sm font-bold text-foreground">
                       Up Next ({queue.length})
@@ -438,7 +451,7 @@ export default function PlayerScreen() {
                         selected: isDownloaded,
                         busy: typeof downloadProgress === "number",
                       }}
-                      className="h-11 w-11 items-center justify-center rounded-full bg-surface/80 active:opacity-80"
+                      className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface-elevated active:opacity-80"
                     >
                       {isDownloaded ? (
                         <CheckCircle2 size={20} color={tokens.success} />
@@ -461,7 +474,7 @@ export default function PlayerScreen() {
                         isLiked ? "Remove from liked songs" : "Like song"
                       }
                       accessibilityState={{ selected: isLiked }}
-                      className="h-11 w-11 items-center justify-center rounded-full bg-surface/80 active:opacity-80"
+                      className="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface-elevated active:opacity-80"
                     >
                       <Heart
                         size={21}
@@ -471,10 +484,7 @@ export default function PlayerScreen() {
                     </Pressable>
                   </View>
                 </View>
-                <SeekBar
-                  onSeek={(sec) => void seekTo(sec)}
-                  accentColor={tokens.primary}
-                />
+                <SeekBar onSeek={(sec) => void seekTo(sec)} />
                 <View className="flex-row items-center justify-between px-2">
                   <Pressable
                     hitSlop={8}
@@ -485,13 +495,13 @@ export default function PlayerScreen() {
                     className={cn(
                       "h-11 w-11 items-center justify-center rounded-full",
                       shuffle
-                        ? "border border-primary/40 bg-moment-soft"
+                        ? "border border-border-strong bg-moment-soft"
                         : "active:bg-surface",
                     )}
                   >
                     <Shuffle
                       size={20}
-                      color={shuffle ? tokens.primary : tokens.muted}
+                      color={shuffle ? tokens.primary : tokens.secondary}
                       fill={shuffle ? tokens.primary : "transparent"}
                     />
                   </Pressable>
@@ -563,7 +573,7 @@ export default function PlayerScreen() {
                     className={cn(
                       "h-11 w-11 items-center justify-center rounded-full",
                       repeatMode !== "off"
-                        ? "border border-primary/40 bg-moment-soft"
+                        ? "border border-border-strong bg-moment-soft"
                         : "active:bg-surface",
                     )}
                   >
@@ -577,7 +587,9 @@ export default function PlayerScreen() {
                       <Repeat
                         size={20}
                         color={
-                          repeatMode === "all" ? tokens.primary : tokens.muted
+                          repeatMode === "all"
+                            ? tokens.primary
+                            : tokens.secondary
                         }
                         fill={
                           repeatMode === "all" ? tokens.primary : "transparent"
@@ -591,9 +603,9 @@ export default function PlayerScreen() {
                     onPress={cycleSpeed}
                     accessibilityRole="button"
                     accessibilityLabel={`Playback speed ${playbackRate}x. Tap to change.`}
-                    className="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface/70 px-3 py-1.5"
+                    className="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-3 py-1.5"
                   >
-                    <Gauge size={13} color={tokens.muted} />
+                    <Gauge size={13} color={tokens.secondary} />
                     <Text className="font-mono text-xs text-foreground">
                       {playbackRate}x
                     </Text>
@@ -602,7 +614,7 @@ export default function PlayerScreen() {
                     onPress={() => void startRadioFromTrack(currentTrack)}
                     accessibilityRole="button"
                     accessibilityLabel="Start moment radio"
-                    className="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface/70 px-3 py-1.5"
+                    className="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-3 py-1.5"
                   >
                     <Radio size={13} color={tokens.primary} />
                     <Text className="text-xs font-semibold text-foreground">
@@ -622,14 +634,24 @@ export default function PlayerScreen() {
           setSheetTrack(null);
         }}
         onOpenSleepTimer={
-          sheetTrack ? undefined : () => setSleepSheetOpen(true)
+          sheetTrack
+            ? undefined
+            : () => {
+                if (sleepOpenTimerRef.current) {
+                  clearTimeout(sleepOpenTimerRef.current);
+                }
+                sleepOpenTimerRef.current = setTimeout(() => {
+                  sleepOpenTimerRef.current = null;
+                  setSleepSheetOpen(true);
+                }, 260);
+              }
         }
         sleepTimerActive={!sheetTrack && Boolean(sleepTimerEndsAt)}
         onBeforeNavigate={() => router.back()}
       />
       <SleepTimerSheet
         visible={sleepSheetOpen}
-        active={Boolean(sleepTimerEndsAt)}
+        selectedMinutes={sleepTimerMinutes}
         onDismiss={() => setSleepSheetOpen(false)}
         onSelect={setSleepTimer}
       />

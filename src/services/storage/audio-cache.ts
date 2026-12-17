@@ -4,7 +4,6 @@ import {
   deleteAudioCacheEntry,
   getAudioCacheEntries,
   getAudioCacheEntry,
-  setAudioCachePinned,
   touchAudioCacheEntry,
   upsertAudioCacheEntry,
   type AudioCacheEntry,
@@ -18,6 +17,10 @@ import {
 export const AUDIO_CACHE_DIR = "audio-cache";
 export const MAX_AUDIO_CACHE_BYTES = 2 * 1024 * 1024 * 1024;
 const MIN_VALID_BYTES = 1024;
+let pinnedVideoId: string | null = null;
+export function setPinnedCachedTrack(videoId: string | null): void {
+  pinnedVideoId = videoId;
+}
 export function cacheDir(): Directory {
   return ensureSubdir(Paths.document, AUDIO_CACHE_DIR);
 }
@@ -55,11 +58,11 @@ export async function getCachedStream(
 ): Promise<ResolvedStream | null> {
   const entry = await getCachedEntry(videoId);
   if (!entry) return null;
+  void touchAudioCacheEntry(videoId).catch(() => {});
   return {
     videoId,
     url: fileForRelPath(entry.relPath).uri,
     mimeType: entry.mimeType,
-    bitrate: 128_000,
     clientUsed: "CACHE",
     expiresAt: Number.MAX_SAFE_INTEGER,
     isOffline: false,
@@ -71,7 +74,6 @@ export async function saveCachedFile(
   relPath: string,
   mimeType: string,
   sizeBytes: number,
-  pinned = false,
 ): Promise<void> {
   const now = Date.now();
   await upsertAudioCacheEntry({
@@ -79,24 +81,10 @@ export async function saveCachedFile(
     relPath,
     mimeType,
     sizeBytes,
-    pinned,
     cachedAt: now,
     lastPlayedAt: now,
   });
   await enforceCacheLimit();
-}
-export async function touchCachedTrack(videoId: string): Promise<void> {
-  try {
-    await touchAudioCacheEntry(videoId);
-  } catch {}
-}
-export async function pinCachedTrack(
-  videoId: string,
-  pinned: boolean,
-): Promise<void> {
-  try {
-    await setAudioCachePinned(videoId, pinned);
-  } catch {}
 }
 export async function removeCachedEntry(videoId: string): Promise<void> {
   const entry = await getAudioCacheEntry(videoId).catch(() => null);
@@ -136,12 +124,10 @@ export async function enforceCacheLimit(): Promise<void> {
     0,
   );
   if (total <= MAX_AUDIO_CACHE_BYTES) return;
-  const oldestFirst = [...entries].sort(
-    (a, b) => a.lastPlayedAt - b.lastPlayedAt,
-  );
-  for (const entry of oldestFirst) {
+  for (let i = entries.length - 1; i >= 0; i--) {
     if (total <= MAX_AUDIO_CACHE_BYTES) break;
-    if (entry.pinned) continue;
+    const entry = entries[i];
+    if (entry.videoId === pinnedVideoId) continue;
     if (!fileIsValid(entry)) {
       await deleteAudioCacheEntry(entry.videoId).catch(() => undefined);
       continue;
@@ -160,8 +146,15 @@ export function formatBytes(bytes: number): string {
 export async function clearAudioCache(): Promise<void> {
   const entries = await getAudioCacheEntries().catch(() => []);
   for (const entry of entries) {
-    if (entry.pinned) continue;
     safeDeleteFile(fileForRelPath(entry.relPath));
     await deleteAudioCacheEntry(entry.videoId).catch(() => undefined);
   }
+  try {
+    const dir = cacheDir();
+    for (const item of dir.list()) {
+      if (item instanceof File) {
+        safeDeleteFile(item);
+      }
+    }
+  } catch {}
 }

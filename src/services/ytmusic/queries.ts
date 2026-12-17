@@ -9,6 +9,7 @@ import {
   fetchPlaylist,
   fetchSearchSuggestions,
   searchMusic,
+  stripPlaylistPrefix,
 } from "@/services/ytmusic/api";
 import type { SearchFilter } from "@/types/music";
 export const ytmusicKeys = {
@@ -22,7 +23,7 @@ export const ytmusicKeys = {
     ["ytmusic", "search", query, filter] as const,
   album: (browseId: string) => ["ytmusic", "album", browseId] as const,
   playlist: (playlistId: string) =>
-    ["ytmusic", "playlist", playlistId] as const,
+    ["ytmusic", "playlist", stripPlaylistPrefix(playlistId)] as const,
   artist: (artistId: string) => ["ytmusic", "artist", artistId] as const,
   localPlaylist: (playlistId: number) =>
     ["library", "local-playlist", playlistId] as const,

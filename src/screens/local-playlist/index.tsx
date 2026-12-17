@@ -38,12 +38,12 @@ export default function LocalPlaylistScreen() {
       <Stack.Screen options={screenOptions} />
       <FlashList
         data={tracks}
-        keyExtractor={(track, idx) => `${track.videoId}-${idx}`}
+        keyExtractor={(track) => track.videoId}
         contentContainerStyle={{ paddingBottom: 48 }}
         ListHeaderComponent={
           <View className="px-4 pb-4 pt-2">
             <View className="flex-row items-center gap-2">
-              <Text className="text-xs text-muted">
+              <Text className="font-sans text-xs text-muted">
                 {tracks.length} songs saved on device
               </Text>
               <Pressable
@@ -74,7 +74,7 @@ export default function LocalPlaylistScreen() {
             <Text className="mt-3 text-base font-bold text-foreground">
               Playlist is empty
             </Text>
-            <Text className="mt-1 text-center text-xs text-muted">
+            <Text className="mt-1 text-center font-sans text-xs text-muted">
               Use the menu on any song to add it to this playlist.
             </Text>
           </View>

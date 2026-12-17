@@ -14,7 +14,14 @@ export function StackHeader({
   const { foreground } = useThemeTokens();
   const title = typeof options.title === "string" ? options.title : route.name;
   return (
-    <View className="bg-surface" style={{ paddingTop: insets.top }}>
+    <View
+      className="border-b border-border bg-surface"
+      style={{
+        paddingTop: insets.top,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
+      }}
+    >
       <View className="h-14 flex-row items-center gap-2 px-2">
         {back ? (
           <Pressable

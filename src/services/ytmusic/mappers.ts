@@ -49,7 +49,6 @@ interface ListItemLike {
   album?: AlbumLike;
   thumbnail?: { contents?: ThumbnailLike[] } | ThumbnailLike[] | null;
   thumbnails?: ThumbnailLike[];
-  badges?: { type?: string }[];
   endpoint?: EndpointLike;
   video_id?: string;
   views?: string;
@@ -75,16 +74,26 @@ export function enhanceArtworkUrl(url: string | undefined, size = 544): string {
 export function buildYouTubeMusicUrl(videoId: string): string {
   return `https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
 }
-export function pickBestThumbnail(
+function pickBestRawThumbnailUrl(
   thumbs: ThumbnailLike[] | { contents?: ThumbnailLike[] } | null | undefined,
-  targetSize = 544
 ): string {
   const list = Array.isArray(thumbs) ? thumbs : thumbs?.contents ?? [];
   if (list.length === 0) {
     return '';
   }
-  const sorted = [...list].sort((a, b) => (b.width ?? 0) - (a.width ?? 0));
-  return enhanceArtworkUrl(sorted[0]?.url, targetSize);
+  let best: ThumbnailLike | undefined;
+  for (const thumb of list) {
+    if (!best || (thumb.width ?? 0) > (best.width ?? 0)) {
+      best = thumb;
+    }
+  }
+  return best?.url ?? '';
+}
+export function pickBestThumbnail(
+  thumbs: ThumbnailLike[] | { contents?: ThumbnailLike[] } | null | undefined,
+  targetSize = 544
+): string {
+  return enhanceArtworkUrl(pickBestRawThumbnailUrl(thumbs), targetSize);
 }
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) {
@@ -147,8 +156,9 @@ export function mapToTrack(raw: unknown): Track | null {
   const durationSec = item.duration?.seconds ?? parseDurationText(item.duration?.text);
   const durationText = item.duration?.text ?? formatDuration(durationSec);
   const rawThumbs = item.thumbnails ?? item.thumbnail;
-  const artworkUrl = pickBestThumbnail(rawThumbs, 544);
-  const artworkThumbUrl = pickBestThumbnail(rawThumbs, 180) || artworkUrl;
+  const bestThumbUrl = pickBestRawThumbnailUrl(rawThumbs);
+  const artworkUrl = enhanceArtworkUrl(bestThumbUrl, 544);
+  const artworkThumbUrl = enhanceArtworkUrl(bestThumbUrl, 180) || artworkUrl;
   return {
     videoId,
     title: title.trim(),
@@ -159,7 +169,6 @@ export function mapToTrack(raw: unknown): Track | null {
     durationText,
     artworkUrl,
     artworkThumbUrl,
-    isExplicit: Boolean(item.badges?.some((b) => b?.type?.includes('Explicit'))),
   };
 }
 export function mapToMediaCard(raw: unknown): MediaCardItem | null {
@@ -204,15 +213,27 @@ export function mapHomeSections(rawSections: unknown[] | undefined): HomeSection
   for (let i = 0; i < rawSections.length; i++) {
     const sec = rawSections[i] as {
       type?: string;
-      header?: { title?: TextLike; strapline?: TextLike };
+      header?: { title?: TextLike | string; strapline?: TextLike };
+      title?: TextLike | string;
       contents?: unknown[];
-    };
-    if (!sec || !Array.isArray(sec.contents) || sec.contents.length === 0) {
+      items?: unknown[];
+    } | null;
+    if (!sec) continue;
+    const contents = Array.isArray(sec.contents)
+      ? sec.contents
+      : Array.isArray(sec.items)
+        ? sec.items
+        : [];
+    if (contents.length === 0) {
       continue;
     }
-    const title = sec.header?.title?.toString()?.trim();
+    const rawTitle = sec.header?.title ?? sec.title;
+    const title =
+      typeof rawTitle === 'string'
+        ? rawTitle.trim()
+        : rawTitle?.toString()?.trim();
     if (!title) continue;
-    const items = sec.contents
+    const items = contents
       .map(mapToMediaCard)
       .filter((x): x is MediaCardItem => x !== null);
     if (items.length === 0) continue;
@@ -288,18 +309,36 @@ export function mapSearch(rawSearch: {
     subtitle?: TextLike;
     thumbnail?: { contents?: ThumbnailLike[] } | null;
   }[];
-  did_you_mean?: { text?: TextLike };
 }): SearchResults {
   const tracks: Track[] = [];
   const albums: MediaCardItem[] = [];
   const artists: MediaCardItem[] = [];
   const playlists: MediaCardItem[] = [];
   const seenTrackIds = new Set<string>();
+  const seenAlbumIds = new Set<string>();
+  const seenArtistIds = new Set<string>();
+  const seenPlaylistIds = new Set<string>();
   const pushTrack = (t: Track | null) => {
     if (t && !seenTrackIds.has(t.videoId)) {
       seenTrackIds.add(t.videoId);
       tracks.push(t);
     }
+  };
+  const pushCard = (
+    card: MediaCardItem | null,
+    list: MediaCardItem[],
+    seen: Set<string>,
+    prepend = false,
+  ) => {
+    if (!card) return;
+    if (card.track) {
+      pushTrack(card.track);
+      return;
+    }
+    if (seen.has(card.id)) return;
+    seen.add(card.id);
+    if (prepend) list.unshift(card);
+    else list.push(card);
   };
   for (const item of rawSearch.songs?.contents ?? []) {
     pushTrack(mapToTrack(item));
@@ -308,16 +347,13 @@ export function mapSearch(rawSearch: {
     pushTrack(mapToTrack(item));
   }
   for (const item of rawSearch.albums?.contents ?? []) {
-    const card = mapToMediaCard(item);
-    if (card) albums.push(card);
+    pushCard(mapToMediaCard(item), albums, seenAlbumIds);
   }
   for (const item of rawSearch.artists?.contents ?? []) {
-    const card = mapToMediaCard(item);
-    if (card) artists.push(card);
+    pushCard(mapToMediaCard(item), artists, seenArtistIds);
   }
   for (const item of rawSearch.playlists?.contents ?? []) {
-    const card = mapToMediaCard(item);
-    if (card) playlists.push(card);
+    pushCard(mapToMediaCard(item), playlists, seenPlaylistIds);
   }
   for (const shelf of rawSearch.contents ?? []) {
     if (shelf.type === 'MusicCardShelf') {
@@ -328,17 +364,17 @@ export function mapSearch(rawSearch: {
         endpoint: shelf.on_tap,
       });
       if (topCard?.track) pushTrack(topCard.track);
-      else if (topCard?.kind === 'artist') artists.unshift(topCard);
-      else if (topCard?.kind === 'album') albums.unshift(topCard);
-      else if (topCard?.kind === 'playlist') playlists.unshift(topCard);
+      else if (topCard?.kind === 'artist') pushCard(topCard, artists, seenArtistIds, true);
+      else if (topCard?.kind === 'album') pushCard(topCard, albums, seenAlbumIds, true);
+      else if (topCard?.kind === 'playlist') pushCard(topCard, playlists, seenPlaylistIds, true);
     }
     for (const item of shelf.contents ?? []) {
       const card = mapToMediaCard(item);
       if (!card) continue;
       if (card.track) pushTrack(card.track);
-      else if (card.kind === 'album' && !albums.some((a) => a.id === card.id)) albums.push(card);
-      else if (card.kind === 'artist' && !artists.some((a) => a.id === card.id)) artists.push(card);
-      else if (card.kind === 'playlist' && !playlists.some((p) => p.id === card.id)) playlists.push(card);
+      else if (card.kind === 'album') pushCard(card, albums, seenAlbumIds);
+      else if (card.kind === 'artist') pushCard(card, artists, seenArtistIds);
+      else if (card.kind === 'playlist') pushCard(card, playlists, seenPlaylistIds);
     }
   }
   return {
@@ -346,7 +382,6 @@ export function mapSearch(rawSearch: {
     albums,
     artists,
     playlists,
-    didYouMean: rawSearch.did_you_mean?.text?.toString(),
   };
 }
 export function mapAlbumDetails(browseId: string, raw: {
@@ -354,8 +389,6 @@ export function mapAlbumDetails(browseId: string, raw: {
     title?: TextLike;
     subtitle?: TextLike;
     second_subtitle?: TextLike;
-    description?: TextLike;
-    year?: string;
     thumbnail?: { contents?: ThumbnailLike[] } | null;
     thumbnails?: ThumbnailLike[];
     author?: ArtistLike;
@@ -391,12 +424,7 @@ export function mapAlbumDetails(browseId: string, raw: {
     browseId,
     title: albumTitle,
     subtitle: subtitleParts.join(' • '),
-    year: raw.header?.year,
-    description: raw.header?.description?.toString(),
     artworkUrl,
-    artist: raw.header?.author?.name
-      ? { id: raw.header.author.channel_id, name: raw.header.author.name }
-      : undefined,
     tracks,
   };
 }
@@ -405,7 +433,6 @@ export function mapPlaylistDetails(playlistId: string, raw: {
     title?: TextLike;
     subtitle?: TextLike;
     second_subtitle?: TextLike;
-    description?: TextLike;
     thumbnail?: { contents?: ThumbnailLike[] } | null;
     thumbnails?: ThumbnailLike[];
   };
@@ -425,7 +452,6 @@ export function mapPlaylistDetails(playlistId: string, raw: {
     playlistId,
     title: raw.header?.title?.toString()?.trim() || 'Playlist',
     subtitle: subtitleParts.join(' • '),
-    description: raw.header?.description?.toString(),
     artworkUrl: artworkUrl || tracks[0]?.artworkUrl || '',
     tracks,
   };
@@ -433,7 +459,6 @@ export function mapPlaylistDetails(playlistId: string, raw: {
 export function mapArtistDetails(artistId: string, raw: {
   header?: {
     title?: TextLike;
-    description?: TextLike;
     thumbnail?: { contents?: ThumbnailLike[] } | ThumbnailLike[] | null;
     thumbnails?: ThumbnailLike[];
     foreground_thumbnail?: ThumbnailLike[];
@@ -478,7 +503,6 @@ export function mapArtistDetails(artistId: string, raw: {
     artistId,
     name: raw.header?.title?.toString()?.trim() || 'Artist',
     subscribers: raw.header?.subscription_button?.subscriber_count?.toString(),
-    description: raw.header?.description?.toString(),
     artworkUrl,
     topTracks,
     sections,

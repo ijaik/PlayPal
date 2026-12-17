@@ -6,9 +6,9 @@ import {
   cleanTrackTitleForLyrics,
   parseLrc,
 } from './lrc-parser';
-export { cleanArtistForLyrics, cleanTrackTitleForLyrics, parseLrc };
-const LYRICS_USER_AGENT = 'PlayPal/1.0.0 (https://github.com/playpal-music)';
+const LYRICS_USER_AGENT = 'PlayPal/1.0.0 (https://github.com/ijaik/PlayPal)';
 const MAX_LYRICS_CACHE_ENTRIES = 60;
+const DURATION_TOLERANCE_SEC = 10;
 type LrcLibApiItem = {
   id: number;
   trackName?: string;
@@ -19,6 +19,11 @@ type LrcLibApiItem = {
   syncedLyrics?: string | null;
 };
 const LYRICS_CACHE = new Map<string, LyricsResult>();
+function abortError(): Error {
+  const err = new Error('Aborted');
+  err.name = 'AbortError';
+  return err;
+}
 function saveLyricsCache(videoId: string, result: LyricsResult): void {
   if (LYRICS_CACHE.has(videoId)) {
     LYRICS_CACHE.delete(videoId);
@@ -36,67 +41,92 @@ async function fetchLrcJson<T>(
 ): Promise<T | null> {
   let cleanup = () => {};
   try {
+    if (signal?.aborted) throw abortError();
     const { response, dispose } = await fetchWithTimeout(url, {
       headers: { 'User-Agent': LYRICS_USER_AGENT },
       signal,
     });
     cleanup = dispose;
     if (!response.ok) return null;
-    return (await response.json()) as T;
+    const json = (await response.json()) as T;
+    if (signal?.aborted) throw abortError();
+    return json;
   } catch {
+    if (signal?.aborted) throw abortError();
     return null;
   } finally {
     cleanup();
   }
 }
+function selectBestSearchItem(
+  items: LrcLibApiItem[],
+  durationSec: number,
+): LrcLibApiItem | undefined {
+  const synced = items.filter((item) => Boolean(item.syncedLyrics));
+  const withinTolerance = (arr: LrcLibApiItem[]) =>
+    durationSec > 0
+      ? arr.find(
+          (item) =>
+            typeof item.duration === 'number' &&
+            Math.abs(item.duration - durationSec) <= DURATION_TOLERANCE_SEC,
+        )
+      : undefined;
+  return (
+    withinTolerance(synced) ??
+    synced[0] ??
+    withinTolerance(items) ??
+    items[0]
+  );
+}
 export async function fetchLyricsForTrack(
   track: Track,
   signal?: AbortSignal,
 ): Promise<LyricsResult> {
+  if (signal?.aborted) throw abortError();
   const cached = LYRICS_CACHE.get(track.videoId);
   if (cached) return cached;
   const cleanTitle = cleanTrackTitleForLyrics(track.title);
-  const cleanArtist = cleanArtistForLyrics(track.artistNames);
-  const exactParams = new URLSearchParams({
-    track_name: cleanTitle,
-    artist_name: cleanArtist,
-  });
-  if (track.durationSec > 0) {
-    exactParams.set('duration', String(Math.round(track.durationSec)));
-  }
-  const exactData = await fetchLrcJson<LrcLibApiItem>(
-    `https://lrclib.net/api/get?${exactParams.toString()}`,
-    signal,
-  );
-  if (exactData) {
-    const mapped = mapLrcResponse(track.videoId, exactData);
-    if (mapped) {
-      saveLyricsCache(track.videoId, mapped);
-      return mapped;
+  const rawArtist = cleanArtistForLyrics(track.artistNames).trim();
+  const cleanArtist = /^unknown artist$/i.test(rawArtist) ? '' : rawArtist;
+  if (cleanArtist) {
+    const exactParams = new URLSearchParams({
+      track_name: cleanTitle,
+      artist_name: cleanArtist,
+    });
+    if (track.durationSec > 0) {
+      exactParams.set('duration', String(Math.round(track.durationSec)));
     }
-  }
-  if (signal?.aborted) {
-    throw new Error('Aborted');
-  }
-  const query = `${cleanTitle} ${cleanArtist}`.trim();
-  const searchItems = await fetchLrcJson<LrcLibApiItem[]>(
-    `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`,
-    signal,
-  );
-  if (Array.isArray(searchItems) && searchItems.length > 0) {
-    const syncedFirst = searchItems.find((i) => Boolean(i.syncedLyrics)) ?? searchItems[0];
-    if (syncedFirst) {
-      const mapped = mapLrcResponse(track.videoId, syncedFirst);
+    const exactData = await fetchLrcJson<LrcLibApiItem>(
+      `https://lrclib.net/api/get?${exactParams.toString()}`,
+      signal,
+    );
+    if (exactData) {
+      const mapped = mapLrcResponse(track.videoId, exactData);
       if (mapped) {
         saveLyricsCache(track.videoId, mapped);
         return mapped;
       }
     }
   }
-  if (signal?.aborted) {
-    throw new Error('Aborted');
+  if (signal?.aborted) throw abortError();
+  const query = [cleanTitle, cleanArtist].filter(Boolean).join(' ').trim();
+  const searchItems = await fetchLrcJson<LrcLibApiItem[]>(
+    `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`,
+    signal,
+  );
+  if (Array.isArray(searchItems) && searchItems.length > 0) {
+    const best = selectBestSearchItem(searchItems, track.durationSec);
+    if (best) {
+      const mapped = mapLrcResponse(track.videoId, best);
+      if (mapped) {
+        saveLyricsCache(track.videoId, mapped);
+        return mapped;
+      }
+    }
   }
-  const ytmText = await fetchYtmLyrics(track.videoId);
+  if (signal?.aborted) throw abortError();
+  const ytmText = await fetchYtmLyrics(track.videoId, signal);
+  if (signal?.aborted) throw abortError();
   if (ytmText) {
     const result: LyricsResult = {
       videoId: track.videoId,

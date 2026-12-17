@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, View, type LayoutChangeEvent } from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import {
+  GestureDetector,
+  useCompetingGestures,
+  usePanGesture,
+  useTapGesture,
+} from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -10,9 +15,8 @@ import { formatDuration } from "@/services/ytmusic/mappers";
 import { useProgressStore } from "@/stores/use-progress-store";
 type SeekBarProps = {
   onSeek: (seconds: number) => void;
-  accentColor?: string;
 };
-export function SeekBar({ onSeek, accentColor }: SeekBarProps) {
+export function SeekBar({ onSeek }: SeekBarProps) {
   const currentSec = useProgressStore((s) => Math.floor(s.currentTime));
   const duration = useProgressStore((s) => s.duration);
   const [scrubSeconds, setScrubSeconds] = useState<number | null>(null);
@@ -78,6 +82,15 @@ export function SeekBar({ onSeek, accentColor }: SeekBarProps) {
       scheduleOnRN(clearDragState);
     },
   });
+  const tap = useTapGesture({
+    onDeactivate: (e) => {
+      if (e.canceled) return;
+      const ratio = Math.min(1, Math.max(0, e.x / Math.max(1, widthSV.get())));
+      progressRatioSV.set(ratio);
+      scheduleOnRN(commitSeek, ratio);
+    },
+  });
+  const gesture = useCompetingGestures(pan, tap);
   const fillStyle = useAnimatedStyle(() => {
     const ratio = isDraggingSV.get()
       ? dragRatioSV.get()
@@ -127,24 +140,18 @@ export function SeekBar({ onSeek, accentColor }: SeekBarProps) {
       }}
       className="w-full"
     >
-      <GestureDetector gesture={pan}>
+      <GestureDetector gesture={gesture}>
         <View onLayout={handleLayout} className="h-12 justify-center">
-          <View className="h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
+          <View className="h-1.5 w-full overflow-hidden rounded-full bg-border">
             <Animated.View
               className="h-full rounded-full bg-primary"
-              style={[
-                fillStyle,
-                accentColor ? { backgroundColor: accentColor } : null,
-              ]}
+              style={fillStyle}
             />
           </View>
           <Animated.View
             pointerEvents="none"
             className="absolute left-0 h-4 w-4 rounded-full bg-primary shadow"
-            style={[
-              thumbStyle,
-              accentColor ? { backgroundColor: accentColor } : null,
-            ]}
+            style={thumbStyle}
           />
         </View>
       </GestureDetector>

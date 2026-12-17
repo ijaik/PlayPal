@@ -20,7 +20,7 @@ export function FolderCard({
   icon: ReactNode;
   className?: string;
 }) {
-  const { primary } = useThemeTokens();
+  const { secondary } = useThemeTokens();
   const covers = tracks
     .map((track) => track.artworkThumbUrl || track.artworkUrl)
     .filter((uri): uri is string => Boolean(uri))
@@ -31,7 +31,7 @@ export function FolderCard({
       accessibilityRole="button"
       accessibilityLabel={`Open ${label}, ${count} songs`}
       className={cn(
-        "flex-1 overflow-hidden rounded-3xl bg-surface p-2.5 active:bg-surface-elevated",
+        "flex-1 overflow-hidden rounded-3xl border border-border bg-surface p-2.5 active:bg-surface-elevated",
         className,
       )}
     >
@@ -61,9 +61,9 @@ export function FolderCard({
           >
             {label}
           </Text>
-          <Text className="text-micro text-muted">{count} songs</Text>
+          <Text className="font-sans text-micro text-muted">{count} songs</Text>
         </View>
-        <ChevronRight size={14} color={primary} />
+        <ChevronRight size={14} color={secondary} />
       </View>
     </Pressable>
   );

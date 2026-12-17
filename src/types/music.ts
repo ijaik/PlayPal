@@ -16,9 +16,6 @@ export type Track = {
   durationText: string;
   artworkUrl: string;
   artworkThumbUrl?: string;
-  isExplicit?: boolean;
-  localFileUri?: string;
-  isLiked?: boolean;
 };
 export type MediaCardItem = {
   id: string;
@@ -53,23 +50,18 @@ export type SearchResults = {
   albums: MediaCardItem[];
   artists: MediaCardItem[];
   playlists: MediaCardItem[];
-  didYouMean?: string;
 };
 export type AlbumDetails = {
   browseId: string;
   title: string;
   subtitle: string;
-  year?: string;
-  description?: string;
   artworkUrl: string;
-  artist?: ArtistRef;
   tracks: Track[];
 };
 export type PlaylistDetails = {
   playlistId: string;
   title: string;
   subtitle: string;
-  description?: string;
   artworkUrl: string;
   tracks: Track[];
 };
@@ -77,7 +69,6 @@ export type ArtistDetails = {
   artistId: string;
   name: string;
   subscribers?: string;
-  description?: string;
   artworkUrl: string;
   topTracks: Track[];
   sections: HomeSection[];
@@ -86,7 +77,6 @@ export type ResolvedStream = {
   videoId: string;
   url: string;
   mimeType: string;
-  bitrate: number;
   clientUsed: string;
   expiresAt: number;
   isOffline: boolean;
@@ -106,18 +96,13 @@ export type LyricsResult = {
 export type LocalPlaylist = {
   id: number;
   name: string;
-  description: string | null;
   artworkUrl: string | null;
   trackCount: number;
-  createdAt: number;
 };
 export type DownloadRecord = {
   videoId: string;
   localUri: string;
-  mimeType: string;
   sizeBytes: number;
-  status: 'queued' | 'downloading' | 'completed' | 'failed';
-  progress: number;
   downloadedAt: number;
 };
 export type StreamQualityPreference = 'high' | 'medium' | 'saver';

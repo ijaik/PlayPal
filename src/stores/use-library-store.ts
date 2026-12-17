@@ -2,10 +2,7 @@ import { Uniwind } from "uniwind";
 import { create } from "zustand";
 import { queryClient } from "@/lib/query-client";
 import { playbackController } from "@/services/audio/playback-controller";
-import {
-  removeCachedEntry,
-  sweepPartFiles,
-} from "@/services/storage/audio-cache";
+import { removeCachedEntry } from "@/services/storage/audio-cache";
 import {
   addTrackToLocalPlaylist,
   createLocalPlaylist,
@@ -22,7 +19,9 @@ import {
 import {
   clearAllCaches,
   downloadTrackOffline,
+  removeAllOfflineDownloads,
   removeOfflineDownload,
+  sweepIncompleteFiles,
 } from "@/services/storage/downloads";
 import { settingsStorage } from "@/services/storage/settings";
 import { ytmusicKeys } from "@/services/ytmusic/queries";
@@ -34,7 +33,6 @@ import type {
   Track,
 } from "@/types/music";
 type LibraryState = {
-  hydrated: boolean;
   theme: ThemePreference;
   quality: StreamQualityPreference;
   autoRadio: boolean;
@@ -56,14 +54,14 @@ type LibraryState = {
   toggleLike: (track: Track) => Promise<boolean>;
   isLiked: (videoId: string) => boolean;
   logHistory: (track: Track) => Promise<void>;
-  refreshCollections: () => Promise<void>;
-  createPlaylist: (name: string, description?: string) => Promise<number>;
+  createPlaylist: (name: string) => Promise<number>;
   deletePlaylist: (playlistId: number) => Promise<void>;
   renamePlaylist: (playlistId: number, name: string) => Promise<void>;
   addToPlaylist: (playlistId: number, track: Track) => Promise<void>;
   removeFromPlaylist: (playlistId: number, videoId: string) => Promise<void>;
   startDownload: (track: Track) => Promise<boolean>;
   deleteDownload: (videoId: string, localUri?: string) => Promise<void>;
+  clearDownloads: () => Promise<void>;
   removeCachedTrack: (videoId: string) => Promise<void>;
   clearCache: () => Promise<void>;
   clearDownloadError: () => void;
@@ -94,7 +92,6 @@ async function fetchCollectionsSnapshot() {
   };
 }
 export const useLibraryStore = create<LibraryState>((set, get) => ({
-  hydrated: false,
   theme: "system",
   quality: "high",
   autoRadio: true,
@@ -122,17 +119,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       cacheSongs,
       recentSearches,
     });
-    void sweepPartFiles();
+    try {
+      await sweepIncompleteFiles();
+    } catch {}
     try {
       const snapshot = await fetchCollectionsSnapshot();
-      set({ hydrated: true, ...snapshot });
-    } catch {
-      set({ hydrated: true });
-    }
-  },
-  refreshCollections: async () => {
-    const snapshot = await fetchCollectionsSnapshot();
-    set(snapshot);
+      set(snapshot);
+    } catch {}
   },
   setTheme: (theme) => {
     settingsStorage.setTheme(theme);
@@ -174,8 +167,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       void queryClient.invalidateQueries({ queryKey: ["library", "history"] });
     } catch {}
   },
-  createPlaylist: async (name, description) => {
-    const id = await createLocalPlaylist(name, description);
+  createPlaylist: async (name) => {
+    const id = await createLocalPlaylist(name);
     const localPlaylists = await getLocalPlaylists();
     set({ localPlaylists });
     return id;
@@ -255,6 +248,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   clearDownloadError: () => set({ downloadError: null }),
   deleteDownload: async (videoId, localUri) => {
     await removeOfflineDownload(videoId, localUri);
+    const downloadedTracks = await getDownloadedTracks();
+    set({
+      downloadedTracks,
+      downloadedIds: new Set(downloadedTracks.map((d) => d.videoId)),
+    });
+  },
+  clearDownloads: async () => {
+    await removeAllOfflineDownloads();
     const downloadedTracks = await getDownloadedTracks();
     set({
       downloadedTracks,

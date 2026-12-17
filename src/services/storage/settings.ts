@@ -5,6 +5,7 @@ import type {
   Track,
 } from "@/types/music";
 const memoryFallback = new Map<string, string>();
+const MAX_QUEUE_SNAPSHOT_TRACKS = 50;
 function readRaw(key: string): string | null {
   if (memoryFallback.has(key)) {
     return memoryFallback.get(key) ?? null;
@@ -126,9 +127,21 @@ export const settingsStorage = {
   },
   saveLastQueueSnapshot(queue: Track[], index: number): void {
     try {
-      const trimmed = queue.slice(0, 50);
-      writeRaw(KEYS.LAST_QUEUE, JSON.stringify(trimmed));
-      writeRaw(KEYS.LAST_INDEX, String(index));
+      if (queue.length === 0) {
+        writeRaw(KEYS.LAST_QUEUE, "[]");
+        writeRaw(KEYS.LAST_INDEX, "0");
+        return;
+      }
+      const safeIndex = Math.max(0, Math.min(index, queue.length - 1));
+      const halfWindow = Math.floor(MAX_QUEUE_SNAPSHOT_TRACKS / 2);
+      let start = Math.max(0, safeIndex - halfWindow);
+      start = Math.min(
+        start,
+        Math.max(0, queue.length - MAX_QUEUE_SNAPSHOT_TRACKS),
+      );
+      const windowed = queue.slice(start, start + MAX_QUEUE_SNAPSHOT_TRACKS);
+      writeRaw(KEYS.LAST_QUEUE, JSON.stringify(windowed));
+      writeRaw(KEYS.LAST_INDEX, String(safeIndex - start));
     } catch {}
   },
   getLastUpdateCheckAt(): number {

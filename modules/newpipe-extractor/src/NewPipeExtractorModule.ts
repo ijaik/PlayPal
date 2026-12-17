@@ -9,16 +9,12 @@ export type NativeExtractedStream = {
   isAudioOnly: boolean;
   isOriginalTrack: boolean;
   deliveryMethod: "PROGRESSIVE_HTTP" | "HLS";
-  audioTrackId: string | null;
 };
 declare class NewPipeExtractorNativeModule extends ExpoNativeModule {
   extractAudioStreams(videoId: string): Promise<NativeExtractedStream[]>;
 }
 const NativeModule =
   requireOptionalNativeModule<NewPipeExtractorNativeModule>("NewPipeExtractor");
-export function isNewPipeExtractorAvailable(): boolean {
-  return NativeModule !== null;
-}
 export async function extractAudioStreams(
   videoId: string,
 ): Promise<NativeExtractedStream[]> {

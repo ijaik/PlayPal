@@ -1,4 +1,3 @@
-/// <reference types="bun" />
 import { describe, expect, test } from "bun:test";
 import {
   applyQueueReorder,
@@ -50,21 +49,20 @@ describe("PlayPal Queue Helpers", () => {
       artworkThumbUrl: "",
     }));
     expect(
-      buildUpcomingItems(tracks, 1, "off", 2).map((x) => x.queueIndex),
-    ).toEqual([2]);
+      buildUpcomingItems(tracks, 1, "off", 2).map((x) => x.videoId),
+    ).toEqual(["t2"]);
     expect(
-      buildUpcomingItems(tracks, 1, "all", 2).map((x) => x.queueIndex),
-    ).toEqual([2, 0]);
+      buildUpcomingItems(tracks, 1, "all", 2).map((x) => x.videoId),
+    ).toEqual(["t2", "t0"]);
     expect(
-      buildUpcomingItems(tracks, 1, "one", 2).map((x) => x.queueIndex),
-    ).toEqual([2]);
+      buildUpcomingItems(tracks, 1, "one", 2).map((x) => x.videoId),
+    ).toEqual(["t2"]);
   });
   test("validates pre-resolved stream freshness with safety buffer and offline bypass", () => {
     const base = {
       videoId: "v1",
       url: "https://example.com/a",
       mimeType: "audio/mp4",
-      bitrate: 128000,
       isOffline: false,
       clientUsed: "NEWPIPE",
     };

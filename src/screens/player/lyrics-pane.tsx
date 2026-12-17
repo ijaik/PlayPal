@@ -1,5 +1,5 @@
 import { Mic2 } from "lucide-react-native";
-import { useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -36,14 +36,50 @@ function findActiveLyricIndex(
   }
   return found;
 }
+const LyricRow = memo(function LyricRow({
+  text,
+  timeMs,
+  isCurrent,
+  onSeek,
+}: {
+  text: string;
+  timeMs: number;
+  isCurrent: boolean;
+  onSeek: (seconds: number) => void;
+}) {
+  return (
+    <Pressable
+      onPress={() => onSeek(timeMs / 1000)}
+      className="py-1 active:opacity-80"
+    >
+      <Text
+        className={cn(
+          "text-center leading-8",
+          isCurrent
+            ? "text-2xl font-extrabold text-foreground"
+            : "text-lg font-semibold text-secondary/75",
+        )}
+      >
+        {text}
+      </Text>
+    </Pressable>
+  );
+});
 export function LyricsPane({ lyrics, loading, onSeek }: LyricsPaneProps) {
   const activeIndex = useProgressStore((s) =>
     lyrics?.synced && lyrics.lines.length > 0
       ? findActiveLyricIndex(lyrics.lines, s.currentTime)
       : -1,
   );
-  const { muted } = useThemeTokens();
+  const { secondary } = useThemeTokens();
   const listRef = useRef<FlatList<{ timeMs: number; text: string }>>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleRowSeek = useCallback(
+    (seconds: number) => {
+      onSeek(seconds);
+    },
+    [onSeek],
+  );
   useEffect(() => {
     if (activeIndex >= 0 && lyrics?.synced) {
       listRef.current?.scrollToIndex({
@@ -53,11 +89,19 @@ export function LyricsPane({ lyrics, loading, onSeek }: LyricsPaneProps) {
       });
     }
   }, [activeIndex, lyrics?.synced]);
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, []);
   if (loading) {
     return (
       <View className="flex-1 items-center justify-center gap-2">
         <ActivityIndicator size="large" colorClassName="accent-primary" />
-        <Text className="text-xs text-muted">Loading lyrics...</Text>
+        <Text className="font-sans text-xs text-muted">Loading lyrics...</Text>
       </View>
     );
   }
@@ -75,7 +119,11 @@ export function LyricsPane({ lyrics, loading, onSeek }: LyricsPaneProps) {
             offset: info.averageItemLength * info.index,
             animated: false,
           });
-          setTimeout(() => {
+          if (retryTimerRef.current) {
+            clearTimeout(retryTimerRef.current);
+          }
+          retryTimerRef.current = setTimeout(() => {
+            retryTimerRef.current = null;
             listRef.current?.scrollToIndex({
               index: info.index,
               animated: true,
@@ -83,26 +131,14 @@ export function LyricsPane({ lyrics, loading, onSeek }: LyricsPaneProps) {
             });
           }, 100);
         }}
-        renderItem={({ item, index }) => {
-          const isCurrent = index === activeIndex;
-          return (
-            <Pressable
-              onPress={() => onSeek(item.timeMs / 1000)}
-              className="py-1 active:opacity-80"
-            >
-              <Text
-                className={cn(
-                  "text-center leading-8",
-                  isCurrent
-                    ? "text-2xl font-extrabold text-foreground"
-                    : "text-lg font-semibold text-muted/65",
-                )}
-              >
-                {item.text}
-              </Text>
-            </Pressable>
-          );
-        }}
+        renderItem={({ item, index }) => (
+          <LyricRow
+            text={item.text}
+            timeMs={item.timeMs}
+            isCurrent={index === activeIndex}
+            onSeek={handleRowSeek}
+          />
+        )}
       />
     );
   }
@@ -120,11 +156,11 @@ export function LyricsPane({ lyrics, loading, onSeek }: LyricsPaneProps) {
   }
   return (
     <View className="flex-1 items-center justify-center px-6">
-      <Mic2 size={32} color={muted} />
+      <Mic2 size={32} color={secondary} />
       <Text className="mt-3 text-base font-bold text-foreground">
         Lyrics unavailable
       </Text>
-      <Text className="mt-1 text-center text-xs text-muted">
+      <Text className="mt-1 text-center font-sans text-xs text-muted">
         No synced or plain lyrics found for this moment.
       </Text>
     </View>

@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 class OkHttpDownloader private constructor() : Downloader() {
   private val client: OkHttpClient = OkHttpClient.Builder()
     .readTimeout(30, TimeUnit.SECONDS)
+    .callTimeout(30, TimeUnit.SECONDS)
     .build()
   override fun execute(request: Request): Response {
     val httpMethod = request.httpMethod()

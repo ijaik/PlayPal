@@ -1,9 +1,9 @@
-export const GITHUB_OWNER = "ijaik";
-export const GITHUB_REPO = "PlayPal";
+const GITHUB_OWNER = "ijaik";
+const GITHUB_REPO = "PlayPal";
 export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 export const GITHUB_RELEASES_PAGE_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 export const UPDATE_CHECK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
-export type GitHubReleaseAsset = {
+type GitHubReleaseAsset = {
   name?: string;
   browser_download_url?: string;
 };
@@ -24,7 +24,7 @@ const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/;
 export function normalizeVersionTag(raw: string): string {
   return raw.trim().replace(/^v/i, "");
 }
-export function parseSemver(raw: string): ParsedSemver | null {
+function parseSemver(raw: string): ParsedSemver | null {
   const match = SEMVER_RE.exec(normalizeVersionTag(raw));
   if (!match) return null;
   return {
@@ -32,7 +32,7 @@ export function parseSemver(raw: string): ParsedSemver | null {
     pre: match[4] ? match[4].split(".").filter(Boolean) : [],
   };
 }
-export function compareSemver(a: ParsedSemver, b: ParsedSemver): number {
+function compareSemver(a: ParsedSemver, b: ParsedSemver): number {
   for (let i = 0; i < 3; i++) {
     if (a.core[i] !== b.core[i]) {
       return a.core[i] > b.core[i] ? 1 : -1;

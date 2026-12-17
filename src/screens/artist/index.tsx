@@ -3,17 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Play, Radio } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { MediaSectionCarousel } from "@/components/media/media-section-carousel";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import {
-  ErrorRetryCard,
+  AsyncContentState,
   ExpoImage,
   SectionHeader,
 } from "@/components/ui/primitives";
@@ -40,18 +35,13 @@ export default function ArtistScreen() {
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
-      {isPending && !artist ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" colorClassName="accent-primary" />
-        </View>
-      ) : error && !artist ? (
-        <View className="flex-1 justify-center">
-          <ErrorRetryCard
-            title="Artist unavailable"
-            message={error.message || "Artist unavailable."}
-            onRetry={() => void refetch()}
-          />
-        </View>
+      {!artist && (isPending || error) ? (
+        <AsyncContentState
+          loading={isPending}
+          error={error ?? null}
+          title="Artist unavailable"
+          onRetry={() => void refetch()}
+        />
       ) : artist ? (
         <FlashList
           data={artist.topTracks}
@@ -77,7 +67,11 @@ export default function ArtistScreen() {
                     accessibilityLabel={`Play top songs by ${artist.name}`}
                     className="min-h-12 flex-row items-center gap-2 rounded-full bg-primary px-6 py-3 active:opacity-85"
                   >
-                    <Play size={16} color={primaryForeground} fill={primaryForeground} />
+                    <Play
+                      size={16}
+                      color={primaryForeground}
+                      fill={primaryForeground}
+                    />
                     <Text className="text-xs font-bold text-primary-foreground">
                       Top Songs
                     </Text>
@@ -124,7 +118,9 @@ export default function ArtistScreen() {
         />
       ) : (
         <View className="flex-1 items-center justify-center">
-          <Text className="text-sm text-muted">Artist unavailable.</Text>
+          <Text className="font-sans text-sm text-muted">
+            Artist unavailable.
+          </Text>
         </View>
       )}
       <TrackActionSheet

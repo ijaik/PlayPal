@@ -12,20 +12,15 @@
       "package": "com.playpal.music",
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#F5F5F2",
+        "backgroundColor": "#F8F9FA",
         "foregroundImage": "./assets/images/icon-foreground-light.png",
         "backgroundImage": "./assets/images/icon-background-light.png",
         "monochromeImage": "./assets/images/icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "POST_NOTIFICATIONS",
-        "WAKE_LOCK",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "WAKE_LOCK"
       ]
     },
     "plugins": [
@@ -46,11 +41,11 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F5F5F2",
+          "backgroundColor": "#F8F9FA",
           "image": "./assets/images/icon-foreground-light.png",
           "imageWidth": 200,
           "dark": {
-            "backgroundColor": "#111111",
+            "backgroundColor": "#212529",
             "image": "./assets/images/icon-foreground-dark.png"
           }
         }
@@ -75,11 +70,6 @@
       "reactCompiler": true
     },
     "extra": {
-      "router": {
-        "asyncRoutes": {
-          "web": true
-        }
-      },
       "eas": {
         "projectId": "dcbd4349-fe20-46ce-a0cb-4979c94ebd1e"
       }

@@ -34,9 +34,12 @@ import {
   UserRound,
   X,
 } from "lucide-react-native";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
-import { ComposeModalSheet } from "@/components/ui/compose-host";
+import {
+  ComposeModalSheet,
+  composeFieldColors,
+} from "@/components/ui/compose-host";
 import { ExpoImage } from "@/components/ui/primitives";
 import { shareTrack } from "@/lib/navigation";
 import { getCachedEntry } from "@/services/storage/audio-cache";
@@ -61,11 +64,19 @@ export function TrackActionSheet({
   playlistId,
 }: TrackActionSheetProps) {
   const [activeTrack, setActiveTrack] = useState<Track | null>(track);
-  if (track && activeTrack !== track) {
-    setActiveTrack(track);
-  }
+  const [lastTrack, setLastTrack] = useState<Track | null>(track);
   const [playlistMode, setPlaylistMode] = useState(false);
   const newPlaylistState = useNativeState("");
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  if (track !== lastTrack) {
+    setLastTrack(track);
+    if (track) {
+      setActiveTrack(track);
+      setPlaylistMode(false);
+      setSubmitting(false);
+    }
+  }
   const isLiked = useLibraryStore((s) =>
     activeTrack ? s.likedIds.has(activeTrack.videoId) : false,
   );
@@ -103,8 +114,6 @@ export function TrackActionSheet({
   }, [track]);
   const isCached = Boolean(track && cachedVideoId === activeTrack?.videoId);
   const closeAll = () => {
-    setPlaylistMode(false);
-    newPlaylistState.set("");
     onClose();
   };
   if (!activeTrack) return null;
@@ -112,14 +121,34 @@ export function TrackActionSheet({
     (a): a is { id: string; name: string } => Boolean(a.id),
   );
   const handleCreateAndAdd = async () => {
+    if (submittingRef.current) return;
     const trimmed = newPlaylistState.get().trim();
     if (!trimmed) return;
+    submittingRef.current = true;
+    setSubmitting(true);
     try {
       const id = await createPlaylist(trimmed);
       await addToPlaylist(id, activeTrack);
       closeAll();
     } catch {
       Alert.alert("Playlist Error", "Unable to save track to playlist.");
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+  const handleAddExisting = async (targetPlaylistId: number) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      await addToPlaylist(targetPlaylistId, activeTrack);
+      closeAll();
+    } catch {
+      Alert.alert("Playlist Error", "Unable to add track to playlist.");
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
   return (
@@ -167,7 +196,7 @@ export function TrackActionSheet({
               hitSlop={4}
               className="h-10 w-10 items-center justify-center rounded-full bg-surface-elevated active:opacity-75"
             >
-              <X size={16} color={tokens.muted} />
+              <X size={16} color={tokens.secondary} />
             </Pressable>
           </RNHostView>
         </Row>
@@ -198,17 +227,7 @@ export function TrackActionSheet({
                 singleLine
                 keyboardOptions={{ imeAction: "done" }}
                 keyboardActions={{ onDone: () => void handleCreateAndAdd() }}
-                colors={{
-                  focusedTextColor: tokens.foreground,
-                  unfocusedTextColor: tokens.foreground,
-                  cursorColor: tokens.primary,
-                  focusedIndicatorColor: tokens.primary,
-                  unfocusedIndicatorColor: tokens.border,
-                  focusedContainerColor: tokens.surfaceElevated,
-                  unfocusedContainerColor: tokens.surfaceElevated,
-                  focusedPlaceholderColor: tokens.muted,
-                  unfocusedPlaceholderColor: tokens.muted,
-                }}
+                colors={composeFieldColors(tokens)}
                 modifiers={[fillMaxWidth(0.7)]}
               >
                 <OutlinedTextField.Placeholder>
@@ -216,54 +235,36 @@ export function TrackActionSheet({
                 </OutlinedTextField.Placeholder>
               </OutlinedTextField>
               <Button
+                enabled={!submitting}
                 onClick={() => void handleCreateAndAdd()}
                 colors={{
                   containerColor: tokens.primary,
                   contentColor: tokens.primaryForeground,
                 }}
               >
-                <Text style={{ fontWeight: "700" }}>Create</Text>
+                <Text style={{ fontWeight: "700" }}>
+                  {submitting ? "Saving..." : "Create"}
+                </Text>
               </Button>
             </Row>
             {localPlaylists.map((pl) => (
-              <ListItem
+              <PlaylistRow
                 key={pl.id}
-                colors={{
-                  containerColor: tokens.surfaceElevated,
-                  contentColor: tokens.foreground,
-                  supportingContentColor: tokens.muted,
+                name={pl.name}
+                trackCount={pl.trackCount}
+                enabled={!submitting}
+                containerColor={tokens.surfaceElevated}
+                contentColor={tokens.foreground}
+                mutedColor={tokens.muted}
+                onPress={() => {
+                  void handleAddExisting(pl.id);
                 }}
-                modifiers={[
-                  fillMaxWidth(),
-                  clickable(async () => {
-                    try {
-                      await addToPlaylist(pl.id, activeTrack);
-                      closeAll();
-                    } catch {
-                      Alert.alert(
-                        "Playlist Error",
-                        "Unable to add track to playlist.",
-                      );
-                    }
-                  }),
-                ]}
-              >
-                <ListItem.HeadlineContent>
-                  <Text style={{ fontWeight: "600" }}>{pl.name}</Text>
-                </ListItem.HeadlineContent>
-                <ListItem.TrailingContent>
-                  <Text
-                    color={tokens.muted}
-                    style={{ typography: "labelMedium" }}
-                  >
-                    {pl.trackCount} songs
-                  </Text>
-                </ListItem.TrailingContent>
-              </ListItem>
+              />
             ))}
             <TextButton
+              enabled={!submitting}
               onClick={() => setPlaylistMode(false)}
-              colors={{ contentColor: tokens.muted }}
+              colors={{ contentColor: tokens.secondary }}
               modifiers={[fillMaxWidth()]}
             >
               <Text>Back to actions</Text>
@@ -322,7 +323,10 @@ export function TrackActionSheet({
               label="Add to Playlist"
               textColor={tokens.foreground}
               surfaceColor={tokens.surface}
-              onPress={() => setPlaylistMode(true)}
+              onPress={() => {
+                newPlaylistState.set("");
+                setPlaylistMode(true);
+              }}
             />
             {typeof playlistId === "number" && Number.isFinite(playlistId) ? (
               <SheetAction
@@ -416,7 +420,7 @@ export function TrackActionSheet({
             {linkedArtists.map((artist) => (
               <SheetAction
                 key={artist.id}
-                icon={<UserRound size={20} color={tokens.muted} />}
+                icon={<UserRound size={20} color={tokens.secondary} />}
                 label={`Go to Artist (${artist.name})`}
                 textColor={tokens.foreground}
                 surfaceColor={tokens.surface}
@@ -432,7 +436,7 @@ export function TrackActionSheet({
             ))}
             {activeTrack.album?.id ? (
               <SheetAction
-                icon={<Disc3 size={20} color={tokens.muted} />}
+                icon={<Disc3 size={20} color={tokens.secondary} />}
                 label={`Go to Album (${activeTrack.album.name})`}
                 textColor={tokens.foreground}
                 surfaceColor={tokens.surface}
@@ -453,6 +457,45 @@ export function TrackActionSheet({
         )}
       </Column>
     </ComposeModalSheet>
+  );
+}
+function PlaylistRow({
+  name,
+  trackCount,
+  enabled,
+  containerColor,
+  contentColor,
+  mutedColor,
+  onPress,
+}: {
+  name: string;
+  trackCount: number;
+  enabled: boolean;
+  containerColor: string;
+  contentColor: string;
+  mutedColor: string;
+  onPress: () => void;
+}) {
+  return (
+    <ListItem
+      colors={{
+        containerColor,
+        contentColor,
+        supportingContentColor: mutedColor,
+      }}
+      modifiers={
+        enabled ? [fillMaxWidth(), clickable(onPress)] : [fillMaxWidth()]
+      }
+    >
+      <ListItem.HeadlineContent>
+        <Text style={{ fontWeight: "600" }}>{name}</Text>
+      </ListItem.HeadlineContent>
+      <ListItem.TrailingContent>
+        <Text color={mutedColor} style={{ typography: "labelMedium" }}>
+          {trackCount} songs
+        </Text>
+      </ListItem.TrailingContent>
+    </ListItem>
   );
 }
 function SheetAction({

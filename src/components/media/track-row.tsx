@@ -45,7 +45,7 @@ export function TrackRow({
         toggleLike: s.toggleLike,
       })),
     );
-  const { primary, muted, success, onMedia } = useThemeTokens();
+  const { primary, secondary, success, onMedia } = useThemeTokens();
   const isActive = currentVideoId === track.videoId;
   return (
     <Pressable
@@ -84,7 +84,7 @@ export function TrackRow({
           />
         ) : (
           <View className="h-full w-full items-center justify-center">
-            <Music2 size={18} color={muted} />
+            <Music2 size={18} color={secondary} />
           </View>
         )}
         {isActive ? (
@@ -147,7 +147,7 @@ export function TrackRow({
         >
           <Heart
             size={16}
-            color={isLiked ? primary : muted}
+            color={isLiked ? primary : secondary}
             fill={isLiked ? primary : "transparent"}
           />
         </Pressable>
@@ -162,7 +162,7 @@ export function TrackRow({
             {typeof downloadProgress === "number" ? (
               <Download size={16} color={primary} />
             ) : (
-              <MoreVertical size={16} color={muted} />
+              <MoreVertical size={16} color={secondary} />
             )}
           </Pressable>
         ) : null}

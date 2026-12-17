@@ -1,7 +1,13 @@
 import { Image } from "expo-image";
 import { RefreshCw } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { Pressable, Text, View, type PressableProps, type ViewProps } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  Text,
+  View,
+  type PressableProps,
+} from "react-native";
 import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { cn } from "@/lib/cn";
@@ -69,7 +75,7 @@ export function ScreenTitle({
     </View>
   );
 }
-type SectionHeaderProps = ViewProps & {
+type SectionHeaderProps = {
   title: string;
   subtitle?: string;
   actionLabel?: string;
@@ -80,17 +86,9 @@ export function SectionHeader({
   subtitle,
   actionLabel,
   onActionPress,
-  className,
-  ...rest
 }: SectionHeaderProps) {
   return (
-    <View
-      {...rest}
-      className={cn(
-        "flex-row items-end justify-between px-4 pb-2.5 pt-6",
-        className,
-      )}
-    >
+    <View className="flex-row items-end justify-between px-4 pb-2.5 pt-6">
       <View className="flex-1 pr-3">
         {subtitle ? (
           <Text
@@ -136,7 +134,7 @@ export function ErrorRetryCard({
   return (
     <View className="mx-4 mt-6 rounded-3xl border border-border bg-surface p-5">
       <Text className="text-base font-bold text-foreground">{title}</Text>
-      <Text className="mt-1 text-xs leading-5 text-muted">{message}</Text>
+      <Text className="mt-1 text-xs font-sans leading-5 text-muted">{message}</Text>
       <View className="mt-4 flex-row gap-2.5">
         <Pressable
           onPress={onRetry}
@@ -151,6 +149,39 @@ export function ErrorRetryCard({
       </View>
     </View>
   );
+}
+export function AsyncContentState({
+  loading,
+  error,
+  title,
+  fallbackMessage,
+  onRetry,
+}: {
+  loading: boolean;
+  error: Error | null;
+  title: string;
+  fallbackMessage?: string;
+  onRetry: () => void;
+}) {
+  if (loading) {
+    return (
+      <View className="flex-1 items-center justify-center">
+        <ActivityIndicator size="large" colorClassName="accent-primary" />
+      </View>
+    );
+  }
+  if (error) {
+    return (
+      <View className="flex-1 justify-center">
+        <ErrorRetryCard
+          title={title}
+          message={error.message || fallbackMessage || title}
+          onRetry={onRetry}
+        />
+      </View>
+    );
+  }
+  return null;
 }
 export function SkeletonBlock({ className }: { className?: string }) {
   return (

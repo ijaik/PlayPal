@@ -17,7 +17,6 @@ import {
   mapPlaylistDetails,
   mapSearch,
   mapToTrack,
-  pickBestThumbnail,
 } from './mappers';
 const SEARCH_TYPE_MAP: Record<SearchFilter, 'all' | 'song' | 'video' | 'album' | 'artist' | 'playlist'> = {
   all: 'all',
@@ -27,10 +26,78 @@ const SEARCH_TYPE_MAP: Record<SearchFilter, 'all' | 'song' | 'video' | 'album' |
   artists: 'artist',
   playlists: 'playlist',
 };
+const BASE_HOME_FEED_TTL_MS = 5 * 60 * 1000;
 type YTMusicHomeFeed = Awaited<
   ReturnType<Awaited<ReturnType<typeof getInnertube>>['music']['getHomeFeed']>
 >;
 let cachedBaseHomeFeed: YTMusicHomeFeed | null = null;
+let cachedBaseHomeFeedAt = 0;
+export function stripPlaylistPrefix(playlistId: string): string {
+  const trimmed = playlistId.trim();
+  return trimmed.startsWith('VL') ? trimmed.slice(2) : trimmed;
+}
+function nodeTitle(node: unknown): string {
+  if (!node || typeof node !== 'object') return '';
+  const record = node as Record<string, unknown>;
+  const title = record.title;
+  if (typeof title === 'string' && title.trim()) return title.trim();
+  if (title && typeof (title as { toString?: unknown }).toString === 'function') {
+    const text = String(title).trim();
+    if (text) return text;
+  }
+  const header = record.header;
+  if (header) return nodeTitle(header);
+  return '';
+}
+function unwrapParsedNode(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object') return null;
+  const wrapper = value as {
+    is_node?: boolean;
+    is_array?: boolean;
+    item?: () => unknown;
+    array?: () => unknown[];
+  };
+  if (
+    typeof wrapper.is_node === 'boolean' &&
+    typeof wrapper.item === 'function' &&
+    typeof wrapper.array === 'function'
+  ) {
+    try {
+      if (wrapper.is_node) {
+        const item = wrapper.item();
+        return item && typeof item === 'object'
+          ? (item as Record<string, unknown>)
+          : null;
+      }
+      if (wrapper.is_array) {
+        const item = wrapper.array()[0];
+        return item && typeof item === 'object'
+          ? (item as Record<string, unknown>)
+          : null;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  return value as Record<string, unknown>;
+}
+function unwrapParsedArray(value: unknown): unknown[] | null {
+  if (!value || typeof value !== "object") return null;
+  if (Array.isArray(value)) return value;
+  const wrapper = value as {
+    is_array?: boolean;
+    array?: () => unknown[];
+  };
+  if (typeof wrapper.is_array === "boolean" && typeof wrapper.array === "function") {
+    try {
+      return wrapper.is_array ? wrapper.array() : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 export async function fetchHomeFeed(
   filter?: string | null,
   forceRefresh = false
@@ -39,9 +106,17 @@ export async function fetchHomeFeed(
   filters: string[];
 }> {
   const yt = await getInnertube();
+  const now = Date.now();
   const baseFeed =
-    !cachedBaseHomeFeed || forceRefresh ? await yt.music.getHomeFeed() : cachedBaseHomeFeed;
-  cachedBaseHomeFeed = baseFeed;
+    !cachedBaseHomeFeed ||
+    forceRefresh ||
+    now - cachedBaseHomeFeedAt > BASE_HOME_FEED_TTL_MS
+      ? await yt.music.getHomeFeed()
+      : cachedBaseHomeFeed;
+  if (baseFeed !== cachedBaseHomeFeed) {
+    cachedBaseHomeFeed = baseFeed;
+    cachedBaseHomeFeedAt = now;
+  }
   const activeFeed =
     filter && baseFeed.filters.includes(filter) ? await baseFeed.applyFilter(filter) : baseFeed;
   return {
@@ -64,78 +139,52 @@ export async function fetchMoodPlaylistOrBrowse(browseId: string, params?: strin
     params,
     client: 'YTMUSIC',
   });
-  const data = response.data as {
-    header?: { musicHeaderRenderer?: { title?: { runs?: { text?: string }[] } } };
-    contents?: {
-      singleColumnBrowseResultsRenderer?: {
-        tabs?: {
-          tabRenderer?: {
-            content?: {
-              sectionListRenderer?: {
-                contents?: unknown[];
-              };
-            };
-          };
-        }[];
-      };
-    };
+  await import('@/lib/polyfills');
+  const { Parser } = await import('youtubei.js/react-native');
+  const parsed = Parser.parseResponse(
+    response.data as Parameters<typeof Parser.parseResponse>[0],
+  ) as unknown as {
+    header?: unknown;
+    contents?: unknown;
   };
-  const title =
-    data.header?.musicHeaderRenderer?.title?.runs?.map((r) => r.text).join('') || 'Browse';
-  const rawSections =
-    data.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content
-      ?.sectionListRenderer?.contents ?? [];
+  const header = unwrapParsedNode(parsed.header);
+  const title = nodeTitle(header) || 'Browse';
+  let rawSections: unknown[] = unwrapParsedArray(parsed.contents) ?? [];
+  if (rawSections.length === 0) {
+    const root = unwrapParsedNode(parsed.contents);
+    const tabs = Array.isArray(root?.tabs) ? (root.tabs as unknown[]) : [];
+    const tab =
+      tabs.length > 0 ? unwrapParsedNode(tabs[0]) : null;
+    const tabContent = tab ? unwrapParsedNode(tab.content) : null;
+    const listNode = tabContent ?? root;
+    rawSections =
+      unwrapParsedArray(listNode?.contents) ??
+      unwrapParsedArray(listNode?.items) ??
+      (Array.isArray(listNode?.contents)
+        ? (listNode.contents as unknown[])
+        : []);
+  }
   const sections: HomeSection[] = [];
   for (let i = 0; i < rawSections.length; i++) {
-    const shelf = (rawSections[i] as Record<string, unknown>)?.musicCarouselShelfRenderer as
-      | {
-          header?: {
-            musicCarouselShelfBasicHeaderRenderer?: {
-              title?: { runs?: { text?: string }[] };
-            };
-          };
-          contents?: {
-            musicTwoRowItemRenderer?: {
-              title?: { runs?: { text?: string }[] };
-              subtitle?: { runs?: { text?: string }[] };
-              navigationEndpoint?: { browseEndpoint?: { browseId?: string } };
-              thumbnailRenderer?: {
-                musicThumbnailRenderer?: { thumbnail?: { thumbnails?: { url?: string }[] } };
-              };
-            };
-          }[];
-        }
-      | undefined;
-    if (!shelf?.contents?.length) continue;
-    const shelfTitle =
-      shelf.header?.musicCarouselShelfBasicHeaderRenderer?.title?.runs
-        ?.map((r) => r.text)
-        .join('') || 'Playlists';
-    const items = shelf.contents
-      .map((entry) => {
-        const twoRow = entry.musicTwoRowItemRenderer;
-        if (!twoRow) return null;
-        const itemTitle = twoRow.title?.runs?.map((r) => r.text).join('').trim();
-        const bid = twoRow.navigationEndpoint?.browseEndpoint?.browseId;
-        if (!itemTitle || !bid) return null;
-        const thumbs = twoRow.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails;
-        return {
-          id: bid,
-          kind: 'playlist' as const,
-          title: itemTitle,
-          subtitle: twoRow.subtitle?.runs?.map((r) => r.text).join('') ?? '',
-          artworkUrl: pickBestThumbnail(thumbs, 544),
-          browseId: bid,
-          playlistId: bid.startsWith('VL') ? bid.slice(2) : bid,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
-    if (items.length > 0) {
+    const section = rawSections[i] as Record<string, unknown> | null;
+    if (!section) continue;
+    const contents = Array.isArray(section.contents)
+      ? section.contents
+      : Array.isArray(section.items)
+        ? section.items
+        : [];
+    if (contents.length === 0) continue;
+    const sectionTitle = nodeTitle(section) || title || 'Playlists';
+    const mapped = mapHomeSections([
+      {
+        header: { title: sectionTitle },
+        contents,
+      },
+    ]);
+    for (const mappedSection of mapped) {
       sections.push({
-        id: `mood-${i}-${shelfTitle}`,
-        title: shelfTitle,
-        layout: 'carousel',
-        items,
+        ...mappedSection,
+        id: `mood-${i}-${mappedSection.title}`,
       });
     }
   }
@@ -177,7 +226,7 @@ export async function fetchAlbum(browseId: string): Promise<AlbumDetails> {
 }
 export async function fetchPlaylist(playlistId: string): Promise<PlaylistDetails> {
   const yt = await getInnertube();
-  const cleanId = playlistId.startsWith('VL') ? playlistId.slice(2) : playlistId;
+  const cleanId = stripPlaylistPrefix(playlistId);
   const playlist = await yt.music.getPlaylist(cleanId);
   return mapPlaylistDetails(
     cleanId,
@@ -203,13 +252,29 @@ export async function fetchUpNextRadio(videoId: string): Promise<Track[]> {
   }
   return tracks;
 }
-export async function fetchYtmLyrics(videoId: string): Promise<string | null> {
+export async function fetchYtmLyrics(
+  videoId: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  if (signal?.aborted) {
+    const err = new Error('Aborted');
+    err.name = 'AbortError';
+    throw err;
+  }
   try {
     const yt = await getInnertube();
     const shelf = await yt.music.getLyrics(videoId);
+    if (signal?.aborted) {
+      const err = new Error('Aborted');
+      err.name = 'AbortError';
+      throw err;
+    }
     const text = shelf?.description?.toString()?.trim();
     return text || null;
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw err;
+    }
     return null;
   }
 }

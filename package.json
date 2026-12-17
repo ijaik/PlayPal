@@ -9,7 +9,6 @@
     "@expo/ui": "~58.1.2",
     "@shopify/flash-list": "~2.3.2",
     "@tanstack/react-query": "^5.108.7",
-    "base-64": "^1.0.0",
     "clsx": "^2.1.1",
     "expo": "~58.1.3",
     "expo-asset": "~58.0.10",
@@ -38,14 +37,11 @@
     "react-native-worklets": "0.13.0",
     "tailwind-merge": "^3.7.3",
     "tailwindcss": "^4.3.5",
-    "text-encoding-polyfill": "^0.6.7",
     "uniwind": "^1.14.1",
-    "web-streams-polyfill": "^4.5.1",
     "youtubei.js": "^18.3.0",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@types/base-64": "^1.0.2",
     "@types/bun": "^1.4.5",
     "@types/react": "~19.3.0",
     "eslint": "^9.0.0",

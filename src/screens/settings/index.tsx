@@ -18,11 +18,17 @@ import {
   Trash2,
   Volume2,
 } from "lucide-react-native";
-import { useState } from "react";
-import { Alert, ScrollView, Text as RNText, View } from "react-native";
-import { ComposeInlineHost } from "@/components/ui/compose-host";
+import { type ComponentType, type ReactNode, useState } from "react";
+import { ScrollView, Text as RNText, View } from "react-native";
+import {
+  ComposeInlineHost,
+  composeListColors,
+  composeRadioColors,
+  composeSwitchColors,
+} from "@/components/ui/compose-host";
 import { PlayPalWordmark } from "@/components/ui/playpal-logo";
 import { SafeArea } from "@/components/ui/primitives";
+import { confirmClearSongCache } from "@/lib/confirm-clear-cache";
 import {
   formatBytes,
   getAudioCacheUsage,
@@ -43,12 +49,12 @@ const THEMES: { key: ThemePreference; label: string; desc: string }[] = [
   {
     key: "light",
     label: "Light Theme",
-    desc: "Chalk canvas with carbon ink",
+    desc: "Bright Snow canvas with Gunmetal ink",
   },
   {
     key: "dark",
     label: "Dark Theme",
-    desc: "Obsidian canvas with chalk ink",
+    desc: "Shadow Grey canvas with Bright Snow ink",
   },
 ];
 const QUALITIES: {
@@ -72,6 +78,122 @@ const QUALITIES: {
     desc: "Lowest mobile data footprint (~48–64 kbps)",
   },
 ];
+type Tokens = ReturnType<typeof useThemeTokens>;
+function SettingsSection({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: ComponentType<{ size?: number; color?: string }>;
+  title: string;
+  children: ReactNode;
+}) {
+  const tokens = useThemeTokens();
+  return (
+    <View>
+      <View className="mb-2.5 flex-row items-center gap-2">
+        <Icon size={16} color={tokens.primary} />
+        <RNText className="text-xs font-bold uppercase tracking-widest text-primary">
+          {title}
+        </RNText>
+      </View>
+      <View className="overflow-hidden rounded-2xl border border-border bg-surface">
+        <ComposeInlineHost>
+          <Column modifiers={[fillMaxWidth()]}>{children}</Column>
+        </ComposeInlineHost>
+      </View>
+    </View>
+  );
+}
+function RadioSettingGroup<T extends string>({
+  items,
+  selected,
+  onSelect,
+  tokens,
+}: {
+  items: { key: T; label: string; desc: string }[];
+  selected: T;
+  onSelect: (key: T) => void;
+  tokens: Tokens;
+}) {
+  const radioColors = composeRadioColors(tokens);
+  return (
+    <>
+      {items.map((item, idx) => {
+        const isSelected = selected === item.key;
+        const onPick = () => {
+          onSelect(item.key);
+        };
+        return (
+          <Column key={item.key} modifiers={[fillMaxWidth()]}>
+            {idx > 0 ? <HorizontalDivider color={tokens.border} /> : null}
+            <ListItem
+              colors={composeListColors(tokens, isSelected)}
+              modifiers={[fillMaxWidth(), clickable(onPick)]}
+            >
+              <ListItem.HeadlineContent>
+                <Text style={{ fontWeight: "700" }}>{item.label}</Text>
+              </ListItem.HeadlineContent>
+              <ListItem.SupportingContent>
+                <Text color={tokens.muted}>{item.desc}</Text>
+              </ListItem.SupportingContent>
+              <ListItem.TrailingContent>
+                <RadioButton
+                  selected={isSelected}
+                  onClick={onPick}
+                  colors={radioColors}
+                />
+              </ListItem.TrailingContent>
+            </ListItem>
+          </Column>
+        );
+      })}
+    </>
+  );
+}
+function SwitchSettingRow({
+  icon: Icon,
+  title,
+  description,
+  value,
+  onValueChange,
+  tokens,
+}: {
+  icon: ComponentType<{ size?: number; color?: string }>;
+  title: string;
+  description: string;
+  value: boolean;
+  onValueChange: (value: boolean) => void;
+  tokens: Tokens;
+}) {
+  return (
+    <ListItem
+      colors={composeListColors(tokens)}
+      modifiers={[fillMaxWidth(), clickable(() => onValueChange(!value))]}
+    >
+      <ListItem.LeadingContent>
+        <RNHostView matchContents>
+          <View className="h-6 w-6 items-center justify-center">
+            <Icon size={18} color={tokens.primary} />
+          </View>
+        </RNHostView>
+      </ListItem.LeadingContent>
+      <ListItem.HeadlineContent>
+        <Text style={{ fontWeight: "700" }}>{title}</Text>
+      </ListItem.HeadlineContent>
+      <ListItem.SupportingContent>
+        <Text color={tokens.muted}>{description}</Text>
+      </ListItem.SupportingContent>
+      <ListItem.TrailingContent>
+        <Switch
+          value={value}
+          onCheckedChange={onValueChange}
+          colors={composeSwitchColors(tokens)}
+        />
+      </ListItem.TrailingContent>
+    </ListItem>
+  );
+}
 export default function SettingsScreen() {
   const theme = useLibraryStore((s) => s.theme);
   const quality = useLibraryStore((s) => s.quality);
@@ -95,22 +217,13 @@ export default function SettingsScreen() {
   const appVersion = getInstalledAppVersion();
   const tokens = useThemeTokens();
   const confirmClearCache = () => {
-    if (clearing) return;
-    Alert.alert(
-      "Clear song cache?",
-      "Cached songs are removed. Downloads, likes and playlists stay.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Clear",
-          style: "destructive",
-          onPress: () => {
-            setClearing(true);
-            void clearCache().finally(() => setClearing(false));
-          },
-        },
-      ],
-    );
+    confirmClearSongCache({
+      clearing,
+      onConfirm: () => {
+        setClearing(true);
+        void clearCache().finally(() => setClearing(false));
+      },
+    });
   };
   const handleCheckUpdates = () => {
     if (checkingUpdates) return;
@@ -120,279 +233,102 @@ export default function SettingsScreen() {
     );
   };
   return (
-    <SafeArea edges={["bottom"]} className="flex-1 bg-background">
+    <SafeArea
+      edges={["bottom", "left", "right"]}
+      className="flex-1 bg-background"
+    >
       <ScrollView contentContainerClassName="gap-6 px-4 pb-10 pt-4">
-        <View>
-          <View className="mb-2.5 flex-row items-center gap-2">
-            <Palette size={16} color={tokens.primary} />
-            <RNText className="text-xs font-bold uppercase tracking-widest text-primary">
-              Appearance
-            </RNText>
-          </View>
-          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            <ComposeInlineHost>
-              <Column modifiers={[fillMaxWidth()]}>
-                {THEMES.map((item, idx) => {
-                  const selected = theme === item.key;
-                  const onPick = () => {
-                    setTheme(item.key);
-                  };
-                  return (
-                    <Column key={item.key} modifiers={[fillMaxWidth()]}>
-                      {idx > 0 ? <HorizontalDivider color={tokens.border} /> : null}
-                      <ListItem
-                        colors={{
-                          containerColor: selected
-                            ? tokens.momentSoft
-                            : tokens.surface,
-                          contentColor: tokens.foreground,
-                          supportingContentColor: tokens.muted,
-                        }}
-                        modifiers={[fillMaxWidth(), clickable(onPick)]}
-                      >
-                        <ListItem.HeadlineContent>
-                          <Text style={{ fontWeight: "700" }}>{item.label}</Text>
-                        </ListItem.HeadlineContent>
-                        <ListItem.SupportingContent>
-                          <Text color={tokens.muted}>{item.desc}</Text>
-                        </ListItem.SupportingContent>
-                        <ListItem.TrailingContent>
-                          <RadioButton
-                            selected={selected}
-                            onClick={onPick}
-                            colors={{
-                              selectedColor: tokens.primary,
-                              unselectedColor: tokens.muted,
-                            }}
-                          />
-                        </ListItem.TrailingContent>
-                      </ListItem>
-                    </Column>
-                  );
-                })}
-              </Column>
-            </ComposeInlineHost>
-          </View>
-        </View>
-        <View>
-          <View className="mb-2.5 flex-row items-center gap-2">
-            <Volume2 size={16} color={tokens.primary} />
-            <RNText className="text-xs font-bold uppercase tracking-widest text-primary">
-              Audio Quality
-            </RNText>
-          </View>
-          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            <ComposeInlineHost>
-              <Column modifiers={[fillMaxWidth()]}>
-                {QUALITIES.map((item, idx) => {
-                  const selected = quality === item.key;
-                  const onPick = () => {
-                    setQuality(item.key);
-                  };
-                  return (
-                    <Column key={item.key} modifiers={[fillMaxWidth()]}>
-                      {idx > 0 ? <HorizontalDivider color={tokens.border} /> : null}
-                      <ListItem
-                        colors={{
-                          containerColor: selected
-                            ? tokens.momentSoft
-                            : tokens.surface,
-                          contentColor: tokens.foreground,
-                          supportingContentColor: tokens.muted,
-                        }}
-                        modifiers={[fillMaxWidth(), clickable(onPick)]}
-                      >
-                        <ListItem.HeadlineContent>
-                          <Text style={{ fontWeight: "700" }}>{item.label}</Text>
-                        </ListItem.HeadlineContent>
-                        <ListItem.SupportingContent>
-                          <Text color={tokens.muted}>{item.desc}</Text>
-                        </ListItem.SupportingContent>
-                        <ListItem.TrailingContent>
-                          <RadioButton
-                            selected={selected}
-                            onClick={onPick}
-                            colors={{
-                              selectedColor: tokens.primary,
-                              unselectedColor: tokens.muted,
-                            }}
-                          />
-                        </ListItem.TrailingContent>
-                      </ListItem>
-                    </Column>
-                  );
-                })}
-              </Column>
-            </ComposeInlineHost>
-          </View>
-        </View>
-        <View>
-          <View className="mb-2.5 flex-row items-center gap-2">
-            <HardDrive size={16} color={tokens.primary} />
-            <RNText className="text-xs font-bold uppercase tracking-widest text-primary">
-              Storage & Playback
-            </RNText>
-          </View>
-          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            <ComposeInlineHost>
-              <Column modifiers={[fillMaxWidth()]}>
-                <ListItem
-                  colors={{
-                    containerColor: tokens.surface,
-                    contentColor: tokens.foreground,
-                    supportingContentColor: tokens.muted,
-                  }}
-                  modifiers={[
-                    fillMaxWidth(),
-                    clickable(() => setCacheSongs(!cacheSongs)),
-                  ]}
-                >
-                  <ListItem.LeadingContent>
-                    <RNHostView matchContents>
-                      <View className="h-6 w-6 items-center justify-center">
-                        <HardDrive size={18} color={tokens.primary} />
-                      </View>
-                    </RNHostView>
-                  </ListItem.LeadingContent>
-                  <ListItem.HeadlineContent>
-                    <Text style={{ fontWeight: "700" }}>Cache played songs</Text>
-                  </ListItem.HeadlineContent>
-                  <ListItem.SupportingContent>
-                    <Text color={tokens.muted}>
-                      {cacheFiles} songs - {formatBytes(cacheBytes)} of 2 GB
-                    </Text>
-                  </ListItem.SupportingContent>
-                  <ListItem.TrailingContent>
-                    <Switch
-                      value={cacheSongs}
-                      onCheckedChange={setCacheSongs}
-                      colors={{
-                        checkedThumbColor: tokens.primaryForeground,
-                        checkedTrackColor: tokens.primary,
-                        uncheckedThumbColor: tokens.muted,
-                        uncheckedTrackColor: tokens.surfaceElevated,
-                        uncheckedBorderColor: tokens.border,
-                      }}
-                    />
-                  </ListItem.TrailingContent>
-                </ListItem>
-                <HorizontalDivider color={tokens.border} />
-                <ListItem
-                  colors={{
-                    containerColor: tokens.surface,
-                    contentColor: tokens.foreground,
-                    supportingContentColor: tokens.muted,
-                  }}
-                  modifiers={[
-                    fillMaxWidth(),
-                    clickable(() => setAutoRadio(!autoRadio)),
-                  ]}
-                >
-                  <ListItem.LeadingContent>
-                    <RNHostView matchContents>
-                      <View className="h-6 w-6 items-center justify-center">
-                        <Radio size={18} color={tokens.primary} />
-                      </View>
-                    </RNHostView>
-                  </ListItem.LeadingContent>
-                  <ListItem.HeadlineContent>
-                    <Text style={{ fontWeight: "700" }}>Auto Moment Radio</Text>
-                  </ListItem.HeadlineContent>
-                  <ListItem.SupportingContent>
-                    <Text color={tokens.muted}>
-                      Queue similar YouTube Music tracks near the end of playback
-                    </Text>
-                  </ListItem.SupportingContent>
-                  <ListItem.TrailingContent>
-                    <Switch
-                      value={autoRadio}
-                      onCheckedChange={setAutoRadio}
-                      colors={{
-                        checkedThumbColor: tokens.primaryForeground,
-                        checkedTrackColor: tokens.primary,
-                        uncheckedThumbColor: tokens.muted,
-                        uncheckedTrackColor: tokens.surfaceElevated,
-                        uncheckedBorderColor: tokens.border,
-                      }}
-                    />
-                  </ListItem.TrailingContent>
-                </ListItem>
-                <HorizontalDivider color={tokens.border} />
-                <ListItem
-                  colors={{
-                    containerColor: tokens.surface,
-                    contentColor: tokens.danger,
-                  }}
-                  modifiers={[fillMaxWidth(), clickable(confirmClearCache)]}
-                >
-                  <ListItem.LeadingContent>
-                    <RNHostView matchContents>
-                      <View className="h-6 w-6 items-center justify-center">
-                        <Trash2 size={17} color={tokens.danger} />
-                      </View>
-                    </RNHostView>
-                  </ListItem.LeadingContent>
-                  <ListItem.HeadlineContent>
-                    <Text color={tokens.danger} style={{ fontWeight: "700" }}>
-                      {clearing ? "Clearing cache..." : "Clear cache"}
-                    </Text>
-                  </ListItem.HeadlineContent>
-                </ListItem>
-              </Column>
-            </ComposeInlineHost>
-          </View>
-        </View>
-        <View>
-          <View className="mb-2.5 flex-row items-center gap-2">
-            <RefreshCw size={16} color={tokens.primary} />
-            <RNText className="text-xs font-bold uppercase tracking-widest text-primary">
-              App Updates
-            </RNText>
-          </View>
-          <View className="overflow-hidden rounded-2xl border border-border bg-surface">
-            <ComposeInlineHost>
-              <Column modifiers={[fillMaxWidth()]}>
-                <ListItem
-                  colors={{
-                    containerColor: tokens.surface,
-                    contentColor: tokens.foreground,
-                    supportingContentColor: tokens.muted,
-                  }}
-                  modifiers={[fillMaxWidth(), clickable(handleCheckUpdates)]}
-                >
-                  <ListItem.LeadingContent>
-                    <RNHostView matchContents>
-                      <View className="h-6 w-6 items-center justify-center">
-                        <RefreshCw size={17} color={tokens.primary} />
-                      </View>
-                    </RNHostView>
-                  </ListItem.LeadingContent>
-                  <ListItem.HeadlineContent>
-                    <Text style={{ fontWeight: "700" }}>
-                      {checkingUpdates
-                        ? "Checking for updates..."
-                        : "Check for updates"}
-                    </Text>
-                  </ListItem.HeadlineContent>
-                  <ListItem.SupportingContent>
-                    <Text color={tokens.muted}>
-                      Version v{appVersion} · GitHub Releases
-                    </Text>
-                  </ListItem.SupportingContent>
-                </ListItem>
-              </Column>
-            </ComposeInlineHost>
-          </View>
-        </View>
+        <SettingsSection icon={Palette} title="Appearance">
+          <RadioSettingGroup
+            items={THEMES}
+            selected={theme}
+            onSelect={setTheme}
+            tokens={tokens}
+          />
+        </SettingsSection>
+        <SettingsSection icon={Volume2} title="Audio Quality">
+          <RadioSettingGroup
+            items={QUALITIES}
+            selected={quality}
+            onSelect={setQuality}
+            tokens={tokens}
+          />
+        </SettingsSection>
+        <SettingsSection icon={HardDrive} title="Storage & Playback">
+          <SwitchSettingRow
+            icon={HardDrive}
+            title="Cache played songs"
+            description={`${cacheFiles} songs - ${formatBytes(cacheBytes)} of 2 GB`}
+            value={cacheSongs}
+            onValueChange={setCacheSongs}
+            tokens={tokens}
+          />
+          <HorizontalDivider color={tokens.border} />
+          <SwitchSettingRow
+            icon={Radio}
+            title="Auto Moment Radio"
+            description="Queue similar YouTube Music tracks near the end of playback"
+            value={autoRadio}
+            onValueChange={setAutoRadio}
+            tokens={tokens}
+          />
+          <HorizontalDivider color={tokens.border} />
+          <ListItem
+            colors={{
+              containerColor: tokens.surface,
+              contentColor: tokens.danger,
+            }}
+            modifiers={[fillMaxWidth(), clickable(confirmClearCache)]}
+          >
+            <ListItem.LeadingContent>
+              <RNHostView matchContents>
+                <View className="h-6 w-6 items-center justify-center">
+                  <Trash2 size={17} color={tokens.danger} />
+                </View>
+              </RNHostView>
+            </ListItem.LeadingContent>
+            <ListItem.HeadlineContent>
+              <Text color={tokens.danger} style={{ fontWeight: "700" }}>
+                {clearing ? "Clearing cache..." : "Clear cache"}
+              </Text>
+            </ListItem.HeadlineContent>
+          </ListItem>
+        </SettingsSection>
+        <SettingsSection icon={RefreshCw} title="App Updates">
+          <ListItem
+            colors={composeListColors(tokens)}
+            modifiers={[fillMaxWidth(), clickable(handleCheckUpdates)]}
+          >
+            <ListItem.LeadingContent>
+              <RNHostView matchContents>
+                <View className="h-6 w-6 items-center justify-center">
+                  <RefreshCw size={17} color={tokens.primary} />
+                </View>
+              </RNHostView>
+            </ListItem.LeadingContent>
+            <ListItem.HeadlineContent>
+              <Text style={{ fontWeight: "700" }}>
+                {checkingUpdates
+                  ? "Checking for updates..."
+                  : "Check for updates"}
+              </Text>
+            </ListItem.HeadlineContent>
+            <ListItem.SupportingContent>
+              <Text color={tokens.muted}>
+                Version v{appVersion} · GitHub Releases
+              </Text>
+            </ListItem.SupportingContent>
+          </ListItem>
+        </SettingsSection>
         <View className="items-center rounded-3xl border border-border bg-surface py-6">
           <PlayPalWordmark size="lg" showTagline />
           <View className="mt-3 flex-row items-center gap-1.5">
-            <Moon size={13} color={tokens.muted} />
+            <Moon size={13} color={tokens.secondary} />
             <RNText className="text-xs font-medium text-muted">
               Play Your Moment
             </RNText>
           </View>
-          <RNText className="mt-1.5 px-6 text-center text-xs leading-5 text-muted">
+          <RNText className="mt-1.5 px-6 text-center font-sans text-xs leading-5 text-muted">
             Pal (पल) means Moment — directly on your Android device via NewPipe,
             InnerTube & LRCLIB.
           </RNText>

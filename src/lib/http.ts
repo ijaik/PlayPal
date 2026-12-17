@@ -1,4 +1,4 @@
-export type FetchWithTimeoutOptions = {
+type FetchWithTimeoutOptions = {
   headers?: Record<string, string>;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -8,7 +8,6 @@ export async function fetchWithTimeout(
   options: FetchWithTimeoutOptions = {},
 ): Promise<{
   response: Response;
-  controller: AbortController;
   dispose: () => void;
 }> {
   const { headers, timeoutMs = 8000, signal } = options;
@@ -28,7 +27,7 @@ export async function fetchWithTimeout(
   };
   try {
     const response = await fetch(url, { headers, signal: controller.signal });
-    return { response, controller, dispose };
+    return { response, dispose };
   } catch (err) {
     dispose();
     throw err;

@@ -2,13 +2,21 @@ import { FlashList } from "@shopify/flash-list";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { DownloadCloud, Trash2 } from "lucide-react-native";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import { CollectionActionsBar } from "@/components/ui/collection-actions-bar";
 import { ScreenShell } from "@/components/ui/screen-shell";
 import { cn } from "@/lib/cn";
+import { confirmClearSongCache } from "@/lib/confirm-clear-cache";
 import {
   formatBytes,
   getAudioCacheUsage,
@@ -99,8 +107,15 @@ export default function LibraryFolderScreen() {
   const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
   const downloadedIds = useLibraryStore((s) => s.downloadedIds);
   const startDownload = useLibraryStore((s) => s.startDownload);
-  const deleteDownload = useLibraryStore((s) => s.deleteDownload);
+  const clearDownloads = useLibraryStore((s) => s.clearDownloads);
   const clearCache = useLibraryStore((s) => s.clearCache);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
   const tokens = useThemeTokens();
@@ -194,12 +209,28 @@ export default function LibraryFolderScreen() {
           text: "Download",
           onPress: () => {
             void (async () => {
-              setBulk({ done: 0, total: missingDownloads.length });
-              for (let i = 0; i < missingDownloads.length; i++) {
-                await startDownload(missingDownloads[i]);
-                setBulk({ done: i + 1, total: missingDownloads.length });
+              const total = missingDownloads.length;
+              let failed = 0;
+              setBulk({ done: 0, total });
+              for (let i = 0; i < total; i++) {
+                if (!mountedRef.current) return;
+                try {
+                  const ok = await startDownload(missingDownloads[i]);
+                  if (!ok) failed += 1;
+                } catch {
+                  failed += 1;
+                }
+                if (!mountedRef.current) return;
+                setBulk({ done: i + 1, total });
               }
+              if (!mountedRef.current) return;
               setBulk(null);
+              if (failed > 0) {
+                Alert.alert(
+                  "Download incomplete",
+                  `${failed} of ${total} songs could not be downloaded.`,
+                );
+              }
             })();
           },
         },
@@ -217,40 +248,33 @@ export default function LibraryFolderScreen() {
           text: "Remove",
           style: "destructive",
           onPress: () => {
-            void (async () => {
-              for (const item of downloadedTracks) {
-                await deleteDownload(item.videoId, item.download.localUri);
-              }
-            })();
+            void clearDownloads().catch(() => {
+              Alert.alert(
+                "Remove failed",
+                "Unable to remove all downloads right now.",
+              );
+            });
           },
         },
       ],
     );
   };
   const confirmClearCache = () => {
-    if (tracks.length === 0 || clearingCache) return;
-    Alert.alert(
-      "Clear song cache?",
-      "Cached songs are removed. Downloads, likes and playlists stay.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Clear",
-          style: "destructive",
-          onPress: () => {
-            setClearingCache(true);
-            void clearCache().finally(() => setClearingCache(false));
-          },
-        },
-      ],
-    );
+    if (tracks.length === 0) return;
+    confirmClearSongCache({
+      clearing: clearingCache,
+      onConfirm: () => {
+        setClearingCache(true);
+        void clearCache().finally(() => setClearingCache(false));
+      },
+    });
   };
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
       <FlashList
         data={tracks}
-        keyExtractor={(track, idx) => `${track.videoId}-${idx}`}
+        keyExtractor={(track) => track.videoId}
         contentContainerStyle={{ paddingBottom: 48 }}
         onEndReached={loadMorePaged}
         onEndReachedThreshold={0.4}
@@ -293,7 +317,16 @@ export default function LibraryFolderScreen() {
                       label="Download all"
                       accessibilityLabel="Download all songs in this folder"
                       disabled={downloadAllDisabled}
-                      icon={<DownloadCloud size={14} color={tokens.foreground} />}
+                      icon={
+                        <DownloadCloud
+                          size={14}
+                          color={
+                            downloadAllDisabled
+                              ? tokens.secondary
+                              : tokens.foreground
+                          }
+                        />
+                      }
                       onPress={downloadAll}
                     />
                   </>
@@ -341,7 +374,7 @@ export default function LibraryFolderScreen() {
             <Text className="text-base font-bold text-foreground">
               Nothing here yet
             </Text>
-            <Text className="mt-1 text-center text-xs text-muted">
+            <Text className="mt-1 text-center font-sans text-xs text-muted">
               {meta.empty}
             </Text>
           </View>

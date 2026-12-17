@@ -10,7 +10,8 @@ const DENSITIES = [
   { folder: 'drawable-xxhdpi', size: 72 },
   { folder: 'drawable-xxxhdpi', size: 96 },
 ];
-const ICON_NAMES = ['ic_stat_playpal', 'media_session_service_notification_ic_music_note'];
+const ICON_NAME = 'ic_stat_playpal';
+const LEGACY_ICON_NAMES = ['media_session_service_notification_ic_music_note'];
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
@@ -168,16 +169,16 @@ function withNotificationIcon(config) {
       const sourcePath = path.join(mod.modRequest.projectRoot, 'assets', 'images', 'icon-monochrome.png');
       const pngs = buildMonochromeNotificationPngs(sourcePath);
       const baseDrawable = path.join(resDir, 'drawable');
-      for (const name of ICON_NAMES) {
-        const xmlPath = path.join(baseDrawable, `${name}.xml`);
-        if (fs.existsSync(xmlPath)) await fs.promises.unlink(xmlPath);
-      }
+      const xmlPath = path.join(baseDrawable, `${ICON_NAME}.xml`);
+      if (fs.existsSync(xmlPath)) await fs.promises.unlink(xmlPath);
       for (const { folder, data } of pngs) {
         const dir = path.join(resDir, folder);
         await fs.promises.mkdir(dir, { recursive: true });
-        for (const name of ICON_NAMES) {
-          await fs.promises.writeFile(path.join(dir, `${name}.png`), data);
+        for (const legacy of LEGACY_ICON_NAMES) {
+          const legacyPng = path.join(dir, `${legacy}.png`);
+          if (fs.existsSync(legacyPng)) await fs.promises.unlink(legacyPng);
         }
+        await fs.promises.writeFile(path.join(dir, `${ICON_NAME}.png`), data);
       }
       return mod;
     },

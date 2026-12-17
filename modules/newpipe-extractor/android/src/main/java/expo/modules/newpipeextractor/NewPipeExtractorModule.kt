@@ -46,8 +46,7 @@ class NewPipeExtractorModule : Module() {
     contentLength: Long?,
     isAudioOnly: Boolean,
     isOriginalTrack: Boolean,
-    deliveryMethod: String,
-    audioTrackId: String?
+    deliveryMethod: String
   ): Map<String, Any?> = mapOf(
     "url" to url,
     "mimeType" to mimeType,
@@ -56,8 +55,7 @@ class NewPipeExtractorModule : Module() {
     "contentLength" to contentLength?.takeIf { it > 0L }?.toDouble(),
     "isAudioOnly" to isAudioOnly,
     "isOriginalTrack" to isOriginalTrack,
-    "deliveryMethod" to deliveryMethod,
-    "audioTrackId" to audioTrackId
+    "deliveryMethod" to deliveryMethod
   )
   private fun toProgressiveMap(
     stream: Stream,
@@ -65,8 +63,7 @@ class NewPipeExtractorModule : Module() {
     fallbackMime: String,
     bitrate: Int,
     isAudioOnly: Boolean,
-    isOriginalTrack: Boolean,
-    audioTrackId: String?
+    isOriginalTrack: Boolean
   ): Map<String, Any?>? {
     if (stream.deliveryMethod != DeliveryMethod.PROGRESSIVE_HTTP || !stream.isUrl) {
       return null
@@ -84,8 +81,7 @@ class NewPipeExtractorModule : Module() {
       contentLength = stream.itagItem?.contentLength,
       isAudioOnly = isAudioOnly,
       isOriginalTrack = isOriginalTrack,
-      deliveryMethod = "PROGRESSIVE_HTTP",
-      audioTrackId = audioTrackId
+      deliveryMethod = "PROGRESSIVE_HTTP"
     )
   }
   override fun definition() = ModuleDefinition {
@@ -115,8 +111,7 @@ class NewPipeExtractorModule : Module() {
               fallbackMime = "audio/mp4",
               bitrate = resolveAudioBitrate(audioStream),
               isAudioOnly = true,
-              isOriginalTrack = isOriginal,
-              audioTrackId = audioStream.audioTrackId
+              isOriginalTrack = isOriginal
             )?.let { candidates.add(it) }
           }
           for (videoStream in streamInfo.videoStreams) {
@@ -127,8 +122,7 @@ class NewPipeExtractorModule : Module() {
               fallbackMime = "video/mp4",
               bitrate = bitrate,
               isAudioOnly = false,
-              isOriginalTrack = true,
-              audioTrackId = null
+              isOriginalTrack = true
             )?.let { candidates.add(it) }
           }
           val hlsUrl = streamInfo.hlsUrl
@@ -142,8 +136,7 @@ class NewPipeExtractorModule : Module() {
                 contentLength = null,
                 isAudioOnly = false,
                 isOriginalTrack = true,
-                deliveryMethod = "HLS",
-                audioTrackId = null
+                deliveryMethod = "HLS"
               )
             )
           }

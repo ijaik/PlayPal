@@ -7,6 +7,9 @@ import { fetchUpNextRadio } from '@/services/ytmusic/api';
 import type { LyricsResult, RepeatMode, Track } from '@/types/music';
 import { useLibraryStore } from './use-library-store';
 import { useProgressStore } from './use-progress-store';
+type StartRadioOptions = {
+  advancePastSeed?: boolean;
+};
 type PlayerState = {
   queue: Track[];
   originalQueue: Track[];
@@ -20,6 +23,7 @@ type PlayerState = {
   shuffle: boolean;
   repeatMode: RepeatMode;
   sleepTimerEndsAt: number | null;
+  sleepTimerMinutes: number | null;
   lyrics: LyricsResult | null;
   lyricsLoading: boolean;
   init: () => void;
@@ -39,11 +43,20 @@ type PlayerState = {
   setPlaybackRate: (rate: number) => void;
   setSleepTimer: (minutes: number | null) => void;
   loadLyrics: (force?: boolean) => Promise<void>;
-  startRadioFromTrack: (seed: Track) => Promise<void>;
+  startRadioFromTrack: (seed: Track, options?: StartRadioOptions) => Promise<void>;
   clearError: () => void;
 };
 let initialized = false;
 let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
+let activationEpoch = 0;
+let radioEpoch = 0;
+let lyricsAbortController: AbortController | null = null;
+function cancelActiveLyricsFetch(): void {
+  if (lyricsAbortController) {
+    lyricsAbortController.abort();
+    lyricsAbortController = null;
+  }
+}
 function shufflePreservingCurrent(tracks: Track[], currentIndex: number): Track[] {
   const current = tracks[currentIndex];
   const rest = tracks.filter((_, idx) => idx !== currentIndex);
@@ -86,6 +99,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     })();
   };
   const activateTrack = async (track: Track, queue: Track[], index: number) => {
+    const myActivationEpoch = ++activationEpoch;
+    radioEpoch++;
+    cancelActiveLyricsFetch();
     const { quality, isLiked } = useLibraryStore.getState();
     const upcoming = buildUpcomingItems(queue, index, get().repeatMode);
     settingsStorage.saveLastQueueSnapshot(queue, index);
@@ -98,6 +114,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       isResolving: true,
       playbackError: null,
       lyrics: null,
+      lyricsLoading: false,
     });
     useProgressStore.getState().setProgress(0, track.durationSec || 0);
     try {
@@ -107,7 +124,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         upcoming,
         isLiked(track.videoId),
       );
-      if (!started || get().currentTrack?.videoId !== track.videoId) {
+      if (myActivationEpoch !== activationEpoch) {
+        return;
+      }
+      if (!started) {
+        set({ isResolving: false });
         return;
       }
       set({ isResolving: false });
@@ -115,7 +136,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       void get().loadLyrics();
       maybeTopUpRadio(track, queue, index);
     } catch (err) {
-      if (get().currentTrack?.videoId !== track.videoId) {
+      if (myActivationEpoch !== activationEpoch) {
         return;
       }
       const msg = err instanceof Error ? err.message : 'Unable to stream this track.';
@@ -135,6 +156,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     shuffle: false,
     repeatMode: 'off',
     sleepTimerEndsAt: null,
+    sleepTimerMinutes: null,
     lyrics: null,
     lyricsLoading: false,
     init: () => {
@@ -159,9 +181,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           } else if (state.repeatMode === 'all' && state.queue.length > 0) {
             void activateTrack(state.queue[0], state.queue, 0);
           } else if (state.currentTrack && useLibraryStore.getState().autoRadio) {
-            void get().startRadioFromTrack(state.currentTrack);
+            void get().startRadioFromTrack(state.currentTrack, {
+              advancePastSeed: true,
+            });
           } else {
             playbackController.pause();
+            set({ isPlaying: false });
           }
         },
         onError: (message) => {
@@ -244,8 +269,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         await activateTrack(queue[nextIdx], queue, nextIdx);
       } else if (repeatMode === 'all') {
         await activateTrack(queue[0], queue, 0);
+      } else if (currentTrack && useLibraryStore.getState().autoRadio) {
+        await get().startRadioFromTrack(currentTrack, { advancePastSeed: true });
       } else if (currentTrack) {
-        await get().startRadioFromTrack(currentTrack);
+        playbackController.pause();
+        set({ isPlaying: false });
       }
     },
     skipPrevious: async () => {
@@ -296,8 +324,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         void get().playTrack(track);
         return;
       }
-      const filtered = queue.filter((t) => t.videoId !== track.videoId);
       const currentId = queue[queueIndex]?.videoId;
+      if (currentId && track.videoId === currentId) return;
+      const filtered = queue.filter((t) => t.videoId !== track.videoId);
       const newCurIdx = Math.max(0, filtered.findIndex((t) => t.videoId === currentId));
       const insertAt = Math.min(filtered.length, newCurIdx + 1);
       filtered.splice(insertAt, 0, track);
@@ -357,14 +386,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         sleepTimerHandle = null;
       }
       if (!minutes || minutes <= 0) {
-        set({ sleepTimerEndsAt: null });
+        set({ sleepTimerEndsAt: null, sleepTimerMinutes: null });
         return;
       }
       const endsAt = Date.now() + minutes * 60_000;
-      set({ sleepTimerEndsAt: endsAt });
+      set({ sleepTimerEndsAt: endsAt, sleepTimerMinutes: minutes });
       sleepTimerHandle = setTimeout(() => {
         playbackController.pause();
-        set({ isPlaying: false, sleepTimerEndsAt: null });
+        set({ isPlaying: false, sleepTimerEndsAt: null, sleepTimerMinutes: null });
         sleepTimerHandle = null;
       }, minutes * 60_000);
     },
@@ -372,25 +401,42 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const track = get().currentTrack;
       if (!track) return;
       if (!force && get().lyrics?.videoId === track.videoId) return;
+      cancelActiveLyricsFetch();
+      const controller = new AbortController();
+      lyricsAbortController = controller;
       set({ lyricsLoading: true });
       try {
-        const res = await fetchLyricsForTrack(track);
+        const res = await fetchLyricsForTrack(track, controller.signal);
+        if (controller.signal.aborted || lyricsAbortController !== controller) return;
         if (get().currentTrack?.videoId === track.videoId) {
           set({ lyrics: res, lyricsLoading: false });
         }
       } catch {
+        if (controller.signal.aborted || lyricsAbortController !== controller) return;
         if (get().currentTrack?.videoId === track.videoId) {
           set({ lyricsLoading: false });
         }
       }
     },
-    startRadioFromTrack: async (seed) => {
+    startRadioFromTrack: async (seed, options = {}) => {
+      const myRadioEpoch = ++radioEpoch;
       set({ isResolving: true, playbackError: null });
       try {
         const radio = await fetchUpNextRadio(seed.videoId);
+        if (myRadioEpoch !== radioEpoch) return;
         const deduped = [seed, ...radio.filter((t) => t.videoId !== seed.videoId)];
+        if (options.advancePastSeed) {
+          if (deduped.length > 1) {
+            await get().playTrack(deduped[1], deduped, 1);
+          } else {
+            playbackController.pause();
+            set({ isResolving: false, isPlaying: false });
+          }
+          return;
+        }
         await get().playTrack(seed, deduped, 0);
       } catch (err) {
+        if (myRadioEpoch !== radioEpoch) return;
         const msg = err instanceof Error ? err.message : 'Unable to start radio.';
         set({ isResolving: false, playbackError: msg });
       }

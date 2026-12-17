@@ -23,6 +23,7 @@ import Animated, {
   Easing,
   Extrapolation,
   ReduceMotion,
+  cancelAnimation,
   interpolate,
   scrollTo,
   useAnimatedRef,
@@ -166,10 +167,10 @@ function QueueRowCard({
       className={cn(
         "flex-row items-center gap-2.5 rounded-xl px-2.5",
         isGhost
-          ? "border border-primary/40 bg-surface-elevated shadow-lg"
+          ? "border border-primary bg-surface-elevated shadow-lg"
           : isCurrent
-            ? "bg-moment-soft/90"
-            : "bg-surface/95 active:bg-surface-elevated",
+            ? "border border-border-strong bg-moment-soft"
+            : "border border-border bg-surface active:bg-surface-elevated",
       )}
     >
       <ExpoImage
@@ -188,7 +189,10 @@ function QueueRowCard({
         >
           {item.title}
         </Text>
-        <Text numberOfLines={1} className="text-xs text-muted">
+                    <Text
+              numberOfLines={1}
+              className="font-sans text-xs text-muted"
+            >
           {item.artistNames}
         </Text>
       </View>
@@ -225,7 +229,7 @@ export function QueueList({
 }: QueueListProps) {
   const { fontScale } = useLayoutMetrics();
   const reducedMotion = useReducedMotion();
-  const { muted, foreground, onMedia } = useThemeTokens();
+  const { secondary, foreground, onMedia } = useThemeTokens();
   const rowHeight = Math.round(
     ROW_HEIGHT * Math.min(Math.max(fontScale, 1), 1.6),
   );
@@ -351,6 +355,8 @@ export function QueueList({
   useLayoutEffect(() => {
     queueRef.current = queue;
     stopAutoScroll();
+    cancelAnimation(dragViewportYSV);
+    cancelAnimation(swipeXSV);
     draggingIndexSV.set(-1);
     targetIndexSV.set(-1);
     dragViewportYSV.set(0);
@@ -434,25 +440,26 @@ export function QueueList({
           destViewportY,
           { duration: reducedMotion ? 0 : 150, easing: EASE_OUT },
           (finished) => {
-            if (finished && from !== destIndex && !e.canceled) {
+            if (
+              finished &&
+              from !== destIndex &&
+              !e.canceled &&
+              draggingIndexSV.get() === from
+            ) {
               scheduleOnRN(commitDragUI, from, destIndex);
-            } else {
+            } else if (draggingIndexSV.get() === from) {
               scheduleOnRN(cancelDragUI);
             }
           },
         ),
       );
     },
-    onFinalize: (e) => {
-      if (e.canceled && draggingIndexSV.get() >= 0) {
-        scheduleOnRN(cancelDragUI);
-      }
-    },
   });
   const swipePan = usePanGesture({
     enabled: queue.length > 0,
     maxPointers: 1,
-    activeOffsetX: [-14, 14],
+    activeOffsetX: -14,
+    failOffsetX: 14,
     failOffsetY: [-10, 10],
     onBegin: (e) => {
       if (draggingIndexSV.get() >= 0) {
@@ -498,9 +505,9 @@ export function QueueList({
             -width,
             { duration: reducedMotion ? 0 : 180, easing: EASE_OUT },
             (finished) => {
-              if (finished) {
+              if (finished && swipedIndexSV.get() === idx) {
                 scheduleOnRN(commitRemoveUI, idx);
-              } else {
+              } else if (swipedIndexSV.get() === idx) {
                 scheduleOnRN(endSwipeUI);
               }
             },
@@ -517,7 +524,9 @@ export function QueueList({
               reduceMotion: ReduceMotion.System,
             },
             () => {
-              scheduleOnRN(endSwipeUI);
+              if (swipedIndexSV.get() === idx) {
+                scheduleOnRN(endSwipeUI);
+              }
             },
           ),
         );
@@ -536,8 +545,8 @@ export function QueueList({
     ],
   }));
   const listExtraData = useMemo(
-    () => ({ queueIndex, swipedRowIndex, queueLength: queue.length }),
-    [queueIndex, swipedRowIndex, queue.length],
+    () => ({ queue, queueIndex, swipedRowIndex }),
+    [queue, queueIndex, swipedRowIndex],
   );
   const keyExtractor = useCallback(
     (_: Track, idx: number) => rowKeys[idx] ?? String(idx),
@@ -552,7 +561,7 @@ export function QueueList({
         rowHeight={rowHeight}
         isCurrent={index === queueIndex}
         isSwiping={swipedRowIndex === index}
-        mutedColor={muted}
+        mutedColor={secondary}
         foregroundColor={foreground}
         onMediaColor={onMedia}
         draggingIndexSV={draggingIndexSV}
@@ -571,7 +580,7 @@ export function QueueList({
       rowHeight,
       queueIndex,
       swipedRowIndex,
-      muted,
+      secondary,
       foreground,
       onMedia,
       draggingIndexSV,
@@ -623,7 +632,7 @@ export function QueueList({
                 item={activeDrag.track}
                 isCurrent={activeDrag.index === queueIndex}
                 canDrag={queue.length > 1}
-                mutedColor={muted}
+                mutedColor={secondary}
                 foregroundColor={foreground}
                 rowHeight={rowHeight}
                 isGhost

@@ -1,6 +1,3 @@
-import 'web-streams-polyfill/polyfill';
-import 'text-encoding-polyfill';
-import { decode as base64Decode, encode as base64Encode } from 'base-64';
 import * as Crypto from 'expo-crypto';
 let polyfillsApplied = false;
 function ensureYouTubePolyfills(): void {
@@ -9,12 +6,6 @@ function ensureYouTubePolyfills(): void {
   }
   polyfillsApplied = true;
   const g = globalThis as Record<string, unknown>;
-  if (typeof g.btoa !== 'function') {
-    g.btoa = base64Encode;
-  }
-  if (typeof g.atob !== 'function') {
-    g.atob = base64Decode;
-  }
   const existingCrypto = (g.crypto as Record<string, unknown> | undefined) ?? {};
   const existingSubtle = (existingCrypto.subtle as Record<string, unknown> | undefined) ?? {};
   if (typeof existingCrypto.getRandomValues !== 'function') {
@@ -47,11 +38,5 @@ function ensureYouTubePolyfills(): void {
   }
   existingCrypto.subtle = existingSubtle;
   g.crypto = existingCrypto;
-  if (typeof g.window === 'object' && g.window !== null) {
-    const win = g.window as Record<string, unknown>;
-    if (!win.crypto) {
-      win.crypto = existingCrypto;
-    }
-  }
 }
 ensureYouTubePolyfills();

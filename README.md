@@ -89,7 +89,7 @@ PlayPal/
 bun install
 bun test
 bun run lint
-npx tsc --noEmit
+bun x tsc --noEmit
 ```
 
 ### Build Android APK Locally

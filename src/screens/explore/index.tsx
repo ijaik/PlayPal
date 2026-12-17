@@ -13,7 +13,6 @@ import {
   SectionHeader,
   SkeletonBlock,
 } from "@/components/ui/primitives";
-import { cn } from "@/lib/cn";
 import { exploreQueryOptions } from "@/services/ytmusic/queries";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
@@ -37,14 +36,6 @@ const SHORTCUTS = [
     Icon: Sparkles,
   },
 ] as const;
-const MOOD_ACCENTS = [
-  "border-mood-1-border bg-mood-1",
-  "border-mood-2-border bg-mood-2",
-  "border-mood-3-border bg-mood-3",
-  "border-mood-4-border bg-mood-4",
-  "border-mood-5-border bg-mood-5",
-  "border-mood-6-border bg-mood-6",
-];
 export default function ExploreScreen() {
   const { data, isPending, isRefetching, error, refetch } = useQuery(
     exploreQueryOptions(),
@@ -64,6 +55,7 @@ export default function ExploreScreen() {
             refreshing={isRefetching}
             onRefresh={() => void refetch()}
             colorsClassName="accent-primary"
+            progressBackgroundColorClassName="accent-surface-elevated"
           />
         }
         ListHeaderComponent={
@@ -81,7 +73,7 @@ export default function ExploreScreen() {
                   }
                   accessibilityRole="button"
                   accessibilityLabel={`Open ${label}`}
-                  className="min-h-20 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-surface px-2 py-3 active:bg-surface-elevated"
+                  className="min-h-20 flex-1 items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface px-2 py-3 active:bg-surface-elevated"
                 >
                   <View className="h-9 w-9 items-center justify-center rounded-full bg-moment-soft">
                     <Icon size={18} color={primary} />
@@ -137,10 +129,7 @@ export default function ExploreScreen() {
                       }}
                       accessibilityRole="button"
                       accessibilityLabel={`Browse ${mood.title}`}
-                      className={cn(
-                        "min-h-11 flex-row items-center gap-2 rounded-2xl border px-3.5 py-2.5 active:opacity-80",
-                        MOOD_ACCENTS[idx % MOOD_ACCENTS.length],
-                      )}
+                      className="min-h-11 flex-row items-center gap-2 rounded-2xl border border-border bg-surface px-3.5 py-2.5 active:bg-surface-elevated"
                     >
                       <Music size={13} color={primary} />
                       <Text className="text-xs font-bold text-foreground">
