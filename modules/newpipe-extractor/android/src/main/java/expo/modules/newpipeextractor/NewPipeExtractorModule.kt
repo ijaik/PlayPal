@@ -1,6 +1,9 @@
 package expo.modules.newpipeextractor
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.PowerManager
+import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -15,6 +18,15 @@ import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamInfo
+import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
+private class NetworkOfflineException(cause: Throwable? = null) :
+  CodedException("ERR_NETWORK_OFFLINE", "You are offline. Connect to the internet.", cause)
 class NewPipeExtractorModule : Module() {
   @Volatile
   private var initialized = false
@@ -23,6 +35,36 @@ class NewPipeExtractorModule : Module() {
     if (!initialized) {
       NewPipe.init(OkHttpDownloader.getInstance(), Localization.DEFAULT, ContentCountry.DEFAULT)
       initialized = true
+    }
+  }
+  private fun isNetworkOffline(): Boolean {
+    return try {
+      val cm = appContext.reactContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        ?: return false
+      val network = cm.activeNetwork ?: return true
+      val caps = cm.getNetworkCapabilities(network) ?: return true
+      !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    } catch (_: Exception) {
+      false
+    }
+  }
+  private fun isNetworkCause(error: Throwable): Boolean {
+    return generateSequence(error) { it.cause }.any { cause ->
+      cause is UnknownHostException ||
+        cause is ConnectException ||
+        cause is NoRouteToHostException ||
+        cause is SocketTimeoutException ||
+        cause is SocketException ||
+        cause is SSLException ||
+        (cause is IOException && cause.message.orEmpty().let { msg ->
+          msg.contains("unable to resolve host", ignoreCase = true) ||
+            msg.contains("failed to connect", ignoreCase = true) ||
+            msg.contains("network is unreachable", ignoreCase = true) ||
+            msg.contains("connection reset", ignoreCase = true) ||
+            msg.contains("software caused connection abort", ignoreCase = true) ||
+            msg.contains("timed out", ignoreCase = true) ||
+            msg.contains("no address associated", ignoreCase = true)
+        })
     }
   }
   private fun releaseWakeLock(wl: PowerManager.WakeLock?) {
@@ -88,6 +130,9 @@ class NewPipeExtractorModule : Module() {
     Name("NewPipeExtractor")
     AsyncFunction("extractAudioStreams") Coroutine { videoId: String ->
       withContext(Dispatchers.IO) {
+        if (isNetworkOffline()) {
+          throw NetworkOfflineException()
+        }
         val wakeLock =
           (appContext.reactContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PlayPal:NewPipeExtract")
@@ -97,10 +142,17 @@ class NewPipeExtractorModule : Module() {
             }
         try {
           ensureInitialized()
-          val streamInfo = StreamInfo.getInfo(
-            ServiceList.YouTube,
-            "https://www.youtube.com/watch?v=$videoId"
-          )
+          val streamInfo = try {
+            StreamInfo.getInfo(
+              ServiceList.YouTube,
+              "https://www.youtube.com/watch?v=$videoId"
+            )
+          } catch (err: Throwable) {
+            if (isNetworkOffline() || isNetworkCause(err)) {
+              throw NetworkOfflineException(err)
+            }
+            throw err
+          }
           val candidates = mutableListOf<Map<String, Any?>>()
           for (audioStream in streamInfo.audioStreams) {
             val isOriginal =

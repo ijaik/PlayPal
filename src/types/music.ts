@@ -43,6 +43,7 @@ export type MoodGenreItem = {
 export type ExploreData = {
   sections: HomeSection[];
   moods: MoodGenreItem[];
+  topButtons: MoodGenreItem[];
 };
 export type SearchFilter = 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
 export type SearchResults = {

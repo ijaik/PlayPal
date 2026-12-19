@@ -2,6 +2,11 @@ import {
   extractAudioStreams,
   type NativeExtractedStream,
 } from "@modules/newpipe-extractor";
+import {
+  isDeviceOffline,
+  isNetworkError,
+  OfflineNetworkError,
+} from "@/lib/network";
 import { getCachedStream } from "@/services/storage/audio-cache";
 import { getLocalDownloadUri } from "@/services/storage/database";
 import type { ResolvedStream, StreamQualityPreference } from "@/types/music";
@@ -66,6 +71,9 @@ export async function resolveAudioStream(
       if (cached) return cached;
     }
   }
+  if (await isDeviceOffline()) {
+    throw new OfflineNetworkError();
+  }
   const excluded = new Set(options?.excludeClients ?? []);
   const excludedMimes = new Set(options?.excludeMimePrefixes ?? []);
   if (options?.allowChunked) {
@@ -114,7 +122,15 @@ async function resolveViaNewPipe(
   excluded: Set<string>,
   excludedMimes: Set<string>,
 ): Promise<ResolvedStream> {
-  const rawStreams = await extractAudioStreams(videoId);
+  let rawStreams: NativeExtractedStream[];
+  try {
+    rawStreams = await extractAudioStreams(videoId);
+  } catch (err) {
+    if (isNetworkError(err) || (await isDeviceOffline())) {
+      throw new OfflineNetworkError();
+    }
+    throw err;
+  }
   const allCandidates: NativeCandidateFormat[] = rawStreams
     .map((item) => ({
       has_audio: true,

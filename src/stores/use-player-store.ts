@@ -1,12 +1,31 @@
-import { create } from 'zustand';
-import { playbackController } from '@/services/audio/playback-controller';
-import { applyQueueReorder, buildUpcomingItems } from '@/services/audio/queue-utils';
-import { fetchLyricsForTrack } from '@/services/lyrics/lrclib';
-import { settingsStorage } from '@/services/storage/settings';
-import { fetchUpNextRadio } from '@/services/ytmusic/api';
-import type { LyricsResult, RepeatMode, Track } from '@/types/music';
-import { useLibraryStore } from './use-library-store';
-import { useProgressStore } from './use-progress-store';
+import { create } from "zustand";
+import {
+  isCachedOffline,
+  isDeviceOffline,
+  isNetworkError,
+  OFFLINE_LIBRARY_FALLBACK_MESSAGE,
+  OFFLINE_NO_SAVED_MESSAGE,
+  OFFLINE_SKIPPED_MESSAGE,
+  OFFLINE_STREAM_MESSAGE,
+  OFFLINE_TRACK_UNAVAILABLE_MESSAGE,
+  subscribeNetworkState,
+  toUserPlaybackError,
+} from "@/lib/network";
+import { playbackController } from "@/services/audio/playback-controller";
+import {
+  applyQueueReorder,
+  buildUpcomingItems,
+} from "@/services/audio/queue-utils";
+import { fetchLyricsForTrack } from "@/services/lyrics/lrclib";
+import {
+  getOfflinePlayableTracks,
+  hasLocalAudioFile,
+} from "@/services/storage/downloads";
+import { settingsStorage } from "@/services/storage/settings";
+import { fetchUpNextRadio } from "@/services/ytmusic/api";
+import type { LyricsResult, RepeatMode, Track } from "@/types/music";
+import { useLibraryStore } from "./use-library-store";
+import { useProgressStore } from "./use-progress-store";
 type StartRadioOptions = {
   advancePastSeed?: boolean;
 };
@@ -19,6 +38,7 @@ type PlayerState = {
   isBuffering: boolean;
   isResolving: boolean;
   playbackError: string | null;
+  offlineNotice: string | null;
   playbackRate: number;
   shuffle: boolean;
   repeatMode: RepeatMode;
@@ -27,7 +47,11 @@ type PlayerState = {
   lyrics: LyricsResult | null;
   lyricsLoading: boolean;
   init: () => void;
-  playTrack: (track: Track, newQueue?: Track[], startIndex?: number) => Promise<void>;
+  playTrack: (
+    track: Track,
+    newQueue?: Track[],
+    startIndex?: number,
+  ) => Promise<void>;
   playCollection: (tracks: Track[], shuffle?: boolean) => Promise<void>;
   togglePlayPause: () => void;
   skipNext: () => Promise<void>;
@@ -43,8 +67,12 @@ type PlayerState = {
   setPlaybackRate: (rate: number) => void;
   setSleepTimer: (minutes: number | null) => void;
   loadLyrics: (force?: boolean) => Promise<void>;
-  startRadioFromTrack: (seed: Track, options?: StartRadioOptions) => Promise<void>;
+  startRadioFromTrack: (
+    seed: Track,
+    options?: StartRadioOptions,
+  ) => Promise<void>;
   clearError: () => void;
+  clearOfflineNotice: () => void;
 };
 let initialized = false;
 let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
@@ -57,7 +85,10 @@ function cancelActiveLyricsFetch(): void {
     lyricsAbortController = null;
   }
 }
-function shufflePreservingCurrent(tracks: Track[], currentIndex: number): Track[] {
+function shufflePreservingCurrent(
+  tracks: Track[],
+  currentIndex: number,
+): Track[] {
   const current = tracks[currentIndex];
   const rest = tracks.filter((_, idx) => idx !== currentIndex);
   for (let i = rest.length - 1; i > 0; i--) {
@@ -65,6 +96,33 @@ function shufflePreservingCurrent(tracks: Track[], currentIndex: number): Track[
     [rest[i], rest[j]] = [rest[j], rest[i]];
   }
   return current ? [current, ...rest] : rest;
+}
+async function findLocalTrackIndexInQueue(
+  queue: Track[],
+  currentIndex: number,
+  direction: 1 | -1,
+  repeatMode: RepeatMode,
+): Promise<number> {
+  const candidateIndices: number[] = [];
+  if (direction === 1) {
+    for (let i = currentIndex + 1; i < queue.length; i++)
+      candidateIndices.push(i);
+    if (repeatMode === "all") {
+      for (let i = 0; i < currentIndex; i++) candidateIndices.push(i);
+    }
+  } else {
+    for (let i = currentIndex - 1; i >= 0; i--) candidateIndices.push(i);
+    if (repeatMode === "all") {
+      for (let i = queue.length - 1; i > currentIndex; i--)
+        candidateIndices.push(i);
+    }
+  }
+  for (const idx of candidateIndices) {
+    if (await hasLocalAudioFile(queue[idx].videoId)) {
+      return idx;
+    }
+  }
+  return -1;
 }
 export const usePlayerStore = create<PlayerState>((set, get) => {
   const commitQueueUpdate = (
@@ -81,24 +139,44 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     );
   };
   const maybeTopUpRadio = (track: Track, queue: Track[], index: number) => {
-    if (!useLibraryStore.getState().autoRadio || queue.length - index > 3 || queue.length >= 40) {
+    if (
+      !useLibraryStore.getState().autoRadio ||
+      queue.length - index > 3 ||
+      queue.length >= 40
+    ) {
       return;
     }
     void (async () => {
       try {
+        if (await isDeviceOffline()) return;
         const radioTracks = await fetchUpNextRadio(track.videoId);
         const state = get();
         const currentQueue = state.queue;
         const seen = new Set(currentQueue.map((t) => t.videoId));
-        const additions = radioTracks.filter((t) => !seen.has(t.videoId)).slice(0, 12);
-        if (additions.length > 0 && state.currentTrack?.videoId === track.videoId) {
+        const additions = radioTracks
+          .filter((t) => !seen.has(t.videoId))
+          .slice(0, 12);
+        if (
+          additions.length > 0 &&
+          state.currentTrack?.videoId === track.videoId
+        ) {
           const updatedQueue = [...currentQueue, ...additions];
-          commitQueueUpdate({ queue: updatedQueue }, updatedQueue, state.queueIndex, state.repeatMode);
+          commitQueueUpdate(
+            { queue: updatedQueue },
+            updatedQueue,
+            state.queueIndex,
+            state.repeatMode,
+          );
         }
       } catch {}
     })();
   };
-  const activateTrack = async (track: Track, queue: Track[], index: number) => {
+  const activateTrack = async (
+    track: Track,
+    queue: Track[],
+    index: number,
+    notice: string | null = null,
+  ) => {
     const myActivationEpoch = ++activationEpoch;
     radioEpoch++;
     cancelActiveLyricsFetch();
@@ -113,6 +191,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       isBuffering: false,
       isResolving: true,
       playbackError: null,
+      offlineNotice: notice,
       lyrics: null,
       lyricsLoading: false,
     });
@@ -139,8 +218,95 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (myActivationEpoch !== activationEpoch) {
         return;
       }
-      const msg = err instanceof Error ? err.message : 'Unable to stream this track.';
-      set({ isResolving: false, isPlaying: false, playbackError: msg });
+      const offline = isNetworkError(err) || (await isDeviceOffline());
+      if (offline) {
+        set({
+          isResolving: false,
+          isPlaying: false,
+          playbackError: null,
+          offlineNotice: OFFLINE_STREAM_MESSAGE,
+        });
+        return;
+      }
+      set({
+        isResolving: false,
+        isPlaying: false,
+        playbackError: toUserPlaybackError(err, false),
+      });
+    }
+  };
+  const navigateOffline = async (
+    direction: 1 | -1,
+    fromAutoFinish: boolean,
+  ): Promise<void> => {
+    const { queue, queueIndex, repeatMode, currentTrack } = get();
+    const localQueueIdx = await findLocalTrackIndexInQueue(
+      queue,
+      queueIndex,
+      direction,
+      repeatMode,
+    );
+    if (localQueueIdx !== -1) {
+      await activateTrack(
+        queue[localQueueIdx],
+        queue,
+        localQueueIdx,
+        OFFLINE_SKIPPED_MESSAGE,
+      );
+      return;
+    }
+    const localTracks = await getOfflinePlayableTracks();
+    const otherLocalTracks = currentTrack
+      ? localTracks.filter((t) => t.videoId !== currentTrack.videoId)
+      : localTracks;
+    if (otherLocalTracks.length > 0) {
+      set({ originalQueue: otherLocalTracks });
+      await activateTrack(
+        otherLocalTracks[0],
+        otherLocalTracks,
+        0,
+        OFFLINE_LIBRARY_FALLBACK_MESSAGE,
+      );
+      return;
+    }
+    if (fromAutoFinish) {
+      playbackController.pause();
+      set({
+        isPlaying: false,
+        isResolving: false,
+        offlineNotice: OFFLINE_NO_SAVED_MESSAGE,
+      });
+      return;
+    }
+    set({
+      isResolving: false,
+      offlineNotice: OFFLINE_NO_SAVED_MESSAGE,
+    });
+  };
+  const performSkipNext = async (fromAutoFinish: boolean): Promise<void> => {
+    const { queue, queueIndex, repeatMode, currentTrack } = get();
+    if (queue.length === 0) return;
+    const nextIdx =
+      queueIndex + 1 < queue.length
+        ? queueIndex + 1
+        : repeatMode === "all"
+          ? 0
+          : -1;
+    if (await isDeviceOffline()) {
+      if (nextIdx >= 0 && (await hasLocalAudioFile(queue[nextIdx].videoId))) {
+        await activateTrack(queue[nextIdx], queue, nextIdx);
+        return;
+      }
+      await navigateOffline(1, fromAutoFinish);
+      return;
+    }
+    if (nextIdx >= 0) {
+      await activateTrack(queue[nextIdx], queue, nextIdx);
+    } else if (currentTrack && useLibraryStore.getState().autoRadio) {
+      await get().startRadioFromTrack(currentTrack, { advancePastSeed: true });
+    } else if (currentTrack) {
+      playbackController.pause();
+      set({ isPlaying: false });
     }
   };
   return {
@@ -152,9 +318,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     isBuffering: false,
     isResolving: false,
     playbackError: null,
+    offlineNotice: null,
     playbackRate: 1,
     shuffle: false,
-    repeatMode: 'off',
+    repeatMode: "off",
     sleepTimerEndsAt: null,
     sleepTimerMinutes: null,
     lyrics: null,
@@ -163,35 +330,60 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       playbackController.setCallbacks({
         onStatus: (status) => {
           const { isPlaying, isBuffering, currentTrack } = get();
-          if (isPlaying !== status.playing || isBuffering !== status.isBuffering) {
+          if (
+            isPlaying !== status.playing ||
+            isBuffering !== status.isBuffering
+          ) {
             set({ isPlaying: status.playing, isBuffering: status.isBuffering });
           }
           useProgressStore
             .getState()
             .setProgress(
               status.currentTime,
-              status.duration > 0 ? status.duration : currentTrack?.durationSec ?? 0
+              status.duration > 0
+                ? status.duration
+                : (currentTrack?.durationSec ?? 0),
             );
         },
         onTrackFinished: () => {
           const state = get();
-          if (state.repeatMode === 'one') return;
-          if (state.queueIndex + 1 < state.queue.length) {
-            void get().skipNext();
-          } else if (state.repeatMode === 'all' && state.queue.length > 0) {
-            void activateTrack(state.queue[0], state.queue, 0);
-          } else if (state.currentTrack && useLibraryStore.getState().autoRadio) {
-            void get().startRadioFromTrack(state.currentTrack, {
-              advancePastSeed: true,
-            });
+          if (state.repeatMode === "one") return;
+          if (
+            state.queueIndex + 1 < state.queue.length ||
+            state.repeatMode === "all"
+          ) {
+            void performSkipNext(true);
+          } else if (
+            state.currentTrack &&
+            useLibraryStore.getState().autoRadio
+          ) {
+            void (async () => {
+              if (await isDeviceOffline()) {
+                await navigateOffline(1, true);
+                return;
+              }
+              await get().startRadioFromTrack(state.currentTrack!, {
+                advancePastSeed: true,
+              });
+            })();
           } else {
             playbackController.pause();
             set({ isPlaying: false });
           }
         },
-        onError: (message) => {
+        onError: (message, isOffline) => {
+          if (isOffline || isNetworkError(message)) {
+            set({
+              playbackError: null,
+              offlineNotice: OFFLINE_STREAM_MESSAGE,
+              isResolving: false,
+              isPlaying: false,
+              isBuffering: false,
+            });
+            return;
+          }
           set({
-            playbackError: message,
+            playbackError: toUserPlaybackError(message, false),
             isResolving: false,
             isPlaying: false,
             isBuffering: false,
@@ -211,6 +403,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
       if (initialized) return;
       initialized = true;
+      subscribeNetworkState((offline) => {
+        if (!offline && get().offlineNotice) {
+          set({ offlineNotice: null });
+        }
+      });
       const snapshot = settingsStorage.getLastQueueSnapshot();
       if (snapshot.queue.length > 0) {
         const restored = snapshot.queue[snapshot.index] ?? snapshot.queue[0];
@@ -224,9 +421,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
     playTrack: async (track, newQueue, startIndex) => {
+      if (
+        (await isDeviceOffline()) &&
+        !(await hasLocalAudioFile(track.videoId))
+      ) {
+        const { currentTrack, isPlaying } = get();
+        if (
+          currentTrack &&
+          isPlaying &&
+          playbackController.hasLoadedTrack(currentTrack.videoId)
+        ) {
+          set({ offlineNotice: OFFLINE_TRACK_UNAVAILABLE_MESSAGE });
+          return;
+        }
+        set({ offlineNotice: OFFLINE_STREAM_MESSAGE, isResolving: false });
+        return;
+      }
       const state = get();
-      let targetQueue = newQueue && newQueue.length > 0 ? [...newQueue] : state.queue;
-      let targetIdx = startIndex ?? targetQueue.findIndex((t) => t.videoId === track.videoId);
+      let targetQueue =
+        newQueue && newQueue.length > 0 ? [...newQueue] : state.queue;
+      let targetIdx =
+        startIndex ?? targetQueue.findIndex((t) => t.videoId === track.videoId);
       if (targetQueue.length === 0 || targetIdx === -1) {
         targetQueue = [track];
         targetIdx = 0;
@@ -243,18 +458,41 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (tracks.length === 0) return;
       const originalQueue = [...tracks];
       const nextQueue = shuffle
-        ? shufflePreservingCurrent(tracks, Math.floor(Math.random() * tracks.length))
+        ? shufflePreservingCurrent(
+            tracks,
+            Math.floor(Math.random() * tracks.length),
+          )
         : [...tracks];
+      if (await isDeviceOffline()) {
+        for (let i = 0; i < nextQueue.length; i++) {
+          if (await hasLocalAudioFile(nextQueue[i].videoId)) {
+            set({ shuffle, originalQueue });
+            await activateTrack(
+              nextQueue[i],
+              nextQueue,
+              i,
+              i > 0 ? OFFLINE_SKIPPED_MESSAGE : null,
+            );
+            return;
+          }
+        }
+        set({ offlineNotice: OFFLINE_STREAM_MESSAGE });
+        return;
+      }
       set({ shuffle, originalQueue });
       await activateTrack(nextQueue[0], nextQueue, 0);
     },
     togglePlayPause: () => {
-      const { currentTrack, isPlaying, playbackError, queue, queueIndex } = get();
+      const { currentTrack, isPlaying, playbackError, queue, queueIndex } =
+        get();
       if (!currentTrack) return;
       if (isPlaying) {
         playbackController.pause();
         set({ isPlaying: false });
-      } else if (playbackError || !playbackController.hasLoadedTrack(currentTrack.videoId)) {
+      } else if (
+        playbackError ||
+        !playbackController.hasLoadedTrack(currentTrack.videoId)
+      ) {
         void activateTrack(currentTrack, queue, queueIndex);
       } else {
         set({ playbackError: null });
@@ -262,32 +500,32 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
     skipNext: async () => {
-      const { queue, queueIndex, repeatMode, currentTrack } = get();
-      if (queue.length === 0) return;
-      const nextIdx = queueIndex + 1;
-      if (nextIdx < queue.length) {
-        await activateTrack(queue[nextIdx], queue, nextIdx);
-      } else if (repeatMode === 'all') {
-        await activateTrack(queue[0], queue, 0);
-      } else if (currentTrack && useLibraryStore.getState().autoRadio) {
-        await get().startRadioFromTrack(currentTrack, { advancePastSeed: true });
-      } else if (currentTrack) {
-        playbackController.pause();
-        set({ isPlaying: false });
-      }
+      await performSkipNext(false);
     },
     skipPrevious: async () => {
       const { queue, queueIndex, repeatMode } = get();
       if (queue.length === 0) return;
-      const prevIdx = queueIndex - 1;
+      const prevIdx =
+        queueIndex - 1 >= 0
+          ? queueIndex - 1
+          : repeatMode === "all"
+            ? queue.length - 1
+            : -1;
       if (prevIdx >= 0) {
+        if (await isDeviceOffline()) {
+          if (await hasLocalAudioFile(queue[prevIdx].videoId)) {
+            await activateTrack(queue[prevIdx], queue, prevIdx);
+            return;
+          }
+          await navigateOffline(-1, false);
+          return;
+        }
         await activateTrack(queue[prevIdx], queue, prevIdx);
-      } else if (repeatMode === 'all') {
-        const lastIdx = queue.length - 1;
-        await activateTrack(queue[lastIdx], queue, lastIdx);
       } else {
         await playbackController.seekTo(0);
-        useProgressStore.getState().setProgress(0, get().currentTrack?.durationSec ?? 0);
+        useProgressStore
+          .getState()
+          .setProgress(0, get().currentTrack?.durationSec ?? 0);
       }
     },
     seekTo: async (seconds) => {
@@ -295,13 +533,30 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         .getState()
         .setProgress(
           seconds,
-          useProgressStore.getState().duration || get().currentTrack?.durationSec || 0
+          useProgressStore.getState().duration ||
+            get().currentTrack?.durationSec ||
+            0,
         );
       await playbackController.seekTo(seconds);
     },
     jumpToQueueIndex: async (index) => {
-      const { queue } = get();
+      const { queue, currentTrack, isPlaying } = get();
       if (index < 0 || index >= queue.length) return;
+      if (
+        (await isDeviceOffline()) &&
+        !(await hasLocalAudioFile(queue[index].videoId))
+      ) {
+        if (
+          currentTrack &&
+          isPlaying &&
+          playbackController.hasLoadedTrack(currentTrack.videoId)
+        ) {
+          set({ offlineNotice: OFFLINE_TRACK_UNAVAILABLE_MESSAGE });
+          return;
+        }
+        set({ offlineNotice: OFFLINE_STREAM_MESSAGE });
+        return;
+      }
       await activateTrack(queue[index], queue, index);
     },
     addToQueue: (track) => {
@@ -327,21 +582,37 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const currentId = queue[queueIndex]?.videoId;
       if (currentId && track.videoId === currentId) return;
       const filtered = queue.filter((t) => t.videoId !== track.videoId);
-      const newCurIdx = Math.max(0, filtered.findIndex((t) => t.videoId === currentId));
+      const newCurIdx = Math.max(
+        0,
+        filtered.findIndex((t) => t.videoId === currentId),
+      );
       const insertAt = Math.min(filtered.length, newCurIdx + 1);
       filtered.splice(insertAt, 0, track);
-      commitQueueUpdate({ queue: filtered, queueIndex: newCurIdx }, filtered, newCurIdx);
+      commitQueueUpdate(
+        { queue: filtered, queueIndex: newCurIdx },
+        filtered,
+        newCurIdx,
+      );
     },
     removeFromQueue: (index) => {
       const { queue, queueIndex } = get();
       if (index < 0 || index >= queue.length || index === queueIndex) return;
       const nextQueue = queue.filter((_, i) => i !== index);
       const nextIndex = index < queueIndex ? queueIndex - 1 : queueIndex;
-      commitQueueUpdate({ queue: nextQueue, queueIndex: nextIndex }, nextQueue, nextIndex);
+      commitQueueUpdate(
+        { queue: nextQueue, queueIndex: nextIndex },
+        nextQueue,
+        nextIndex,
+      );
     },
     reorderQueue: (fromIndex, toIndex) => {
       const { queue, queueIndex, shuffle } = get();
-      const reordered = applyQueueReorder(queue, queueIndex, fromIndex, toIndex);
+      const reordered = applyQueueReorder(
+        queue,
+        queueIndex,
+        fromIndex,
+        toIndex,
+      );
       if (reordered.queue === queue) return;
       commitQueueUpdate(
         {
@@ -358,22 +629,36 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const current = queue[queueIndex];
       if (!shuffle) {
         const shuffled = shufflePreservingCurrent(queue, queueIndex);
-        commitQueueUpdate({ shuffle: true, queue: shuffled, queueIndex: 0 }, shuffled, 0);
+        commitQueueUpdate(
+          { shuffle: true, queue: shuffled, queueIndex: 0 },
+          shuffled,
+          0,
+        );
       } else {
         const restored = originalQueue.length > 0 ? originalQueue : queue;
-        const idx = current ? Math.max(0, restored.findIndex((t) => t.videoId === current.videoId)) : 0;
-        commitQueueUpdate({ shuffle: false, queue: restored, queueIndex: idx }, restored, idx);
+        const idx = current
+          ? Math.max(
+              0,
+              restored.findIndex((t) => t.videoId === current.videoId),
+            )
+          : 0;
+        commitQueueUpdate(
+          { shuffle: false, queue: restored, queueIndex: idx },
+          restored,
+          idx,
+        );
       }
     },
     cycleRepeatMode: () => {
       const current = get().repeatMode;
-      const next: RepeatMode = current === 'off' ? 'all' : current === 'all' ? 'one' : 'off';
+      const next: RepeatMode =
+        current === "off" ? "all" : current === "all" ? "one" : "off";
       playbackController.setRepeatMode(next);
       set({ repeatMode: next });
       const { queue, queueIndex } = get();
       void playbackController.syncUpcomingSlots(
         buildUpcomingItems(queue, queueIndex, next),
-        useLibraryStore.getState().quality
+        useLibraryStore.getState().quality,
       );
     },
     setPlaybackRate: (rate) => {
@@ -393,7 +678,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ sleepTimerEndsAt: endsAt, sleepTimerMinutes: minutes });
       sleepTimerHandle = setTimeout(() => {
         playbackController.pause();
-        set({ isPlaying: false, sleepTimerEndsAt: null, sleepTimerMinutes: null });
+        set({
+          isPlaying: false,
+          sleepTimerEndsAt: null,
+          sleepTimerMinutes: null,
+        });
         sleepTimerHandle = null;
       }, minutes * 60_000);
     },
@@ -407,24 +696,33 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ lyricsLoading: true });
       try {
         const res = await fetchLyricsForTrack(track, controller.signal);
-        if (controller.signal.aborted || lyricsAbortController !== controller) return;
+        if (controller.signal.aborted || lyricsAbortController !== controller)
+          return;
         if (get().currentTrack?.videoId === track.videoId) {
           set({ lyrics: res, lyricsLoading: false });
         }
       } catch {
-        if (controller.signal.aborted || lyricsAbortController !== controller) return;
+        if (controller.signal.aborted || lyricsAbortController !== controller)
+          return;
         if (get().currentTrack?.videoId === track.videoId) {
           set({ lyricsLoading: false });
         }
       }
     },
     startRadioFromTrack: async (seed, options = {}) => {
+      if (isCachedOffline()) {
+        set({ isResolving: false, offlineNotice: OFFLINE_STREAM_MESSAGE });
+        return;
+      }
       const myRadioEpoch = ++radioEpoch;
       set({ isResolving: true, playbackError: null });
       try {
         const radio = await fetchUpNextRadio(seed.videoId);
         if (myRadioEpoch !== radioEpoch) return;
-        const deduped = [seed, ...radio.filter((t) => t.videoId !== seed.videoId)];
+        const deduped = [
+          seed,
+          ...radio.filter((t) => t.videoId !== seed.videoId),
+        ];
         if (options.advancePastSeed) {
           if (deduped.length > 1) {
             await get().playTrack(deduped[1], deduped, 1);
@@ -437,10 +735,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         await get().playTrack(seed, deduped, 0);
       } catch (err) {
         if (myRadioEpoch !== radioEpoch) return;
-        const msg = err instanceof Error ? err.message : 'Unable to start radio.';
-        set({ isResolving: false, playbackError: msg });
+        const offline = isNetworkError(err) || (await isDeviceOffline());
+        if (offline) {
+          set({ isResolving: false, offlineNotice: OFFLINE_STREAM_MESSAGE });
+          return;
+        }
+        set({
+          isResolving: false,
+          playbackError: toUserPlaybackError(err, false),
+        });
       }
     },
     clearError: () => set({ playbackError: null }),
+    clearOfflineNotice: () => set({ offlineNotice: null }),
   };
 });

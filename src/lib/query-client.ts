@@ -1,6 +1,10 @@
-import { QueryClient, focusManager, onlineManager } from "@tanstack/react-query";
-import * as Network from "expo-network";
+import {
+  QueryClient,
+  focusManager,
+  onlineManager,
+} from "@tanstack/react-query";
 import { AppState, type AppStateStatus } from "react-native";
+import { isDeviceOffline, subscribeNetworkState } from "@/lib/network";
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -18,19 +22,8 @@ export function initQueryManagers(): () => void {
   }
   managersInitialized = true;
   onlineManager.setEventListener((setOnline) => {
-    void Network.getNetworkStateAsync()
-      .then((state) => {
-        if (typeof state.isConnected === "boolean") {
-          setOnline(state.isConnected);
-        }
-      })
-      .catch(() => {});
-    const sub = Network.addNetworkStateListener((state) => {
-      if (typeof state.isConnected === "boolean") {
-        setOnline(state.isConnected);
-      }
-    });
-    return () => sub.remove();
+    void isDeviceOffline().then((offline) => setOnline(!offline));
+    return subscribeNetworkState((offline) => setOnline(!offline));
   });
   const onAppStateChange = (status: AppStateStatus) => {
     focusManager.setFocused(status === "active");

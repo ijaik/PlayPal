@@ -115,6 +115,7 @@ export function MiniPlayer() {
   const playbackError = usePlayerStore((s) => s.playbackError);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const skipNext = usePlayerStore((s) => s.skipNext);
+  const offlineNotice = usePlayerStore((s) => s.offlineNotice);
   const { isWide } = useLayoutMetrics();
   const { foreground, secondary, primaryForeground } = useThemeTokens();
   if (!currentTrack) {
@@ -153,10 +154,14 @@ export function MiniPlayer() {
               numberOfLines={1}
               className={cn(
                 "mt-0.5 text-xs font-medium",
-                playbackError ? "text-danger" : "text-muted",
+                playbackError
+                  ? "text-danger"
+                  : offlineNotice
+                    ? "text-warning"
+                    : "text-muted",
               )}
             >
-              {playbackError || currentTrack.artistNames}
+              {playbackError || offlineNotice || currentTrack.artistNames}
             </Text>
           </View>
           <View className="flex-row items-center gap-2">

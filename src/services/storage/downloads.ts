@@ -43,6 +43,8 @@ import {
   cleanupStaleDownloads,
   clearAllDownloadsRecords,
   deleteDownloadRecord,
+  getCachedTracksPage,
+  getDownloadedTracks,
   getLocalDownloadUri,
   saveDownloadRecord,
   upsertTrack,
@@ -221,11 +223,7 @@ async function resolveAndWriteWithRetry(
         const invalidHeader =
           err instanceof Error &&
           err.message.includes("Invalid audio container header");
-        if (
-          !retriedSameStream &&
-          httpStatus === undefined &&
-          !invalidHeader
-        ) {
+        if (!retriedSameStream && httpStatus === undefined && !invalidHeader) {
           retriedSameStream = true;
           continue;
         }
@@ -363,26 +361,27 @@ export async function downloadTrackOffline(
     await upsertTrack(track);
     let activeFile: File | null = null;
     try {
-      const { targetFile, resolved, sizeBytes } = await resolveAndWriteWithRetry(
-        track.videoId,
-        quality,
-        dir,
-        undefined,
-        onProgress,
-        async (file, res) => {
-          activeFile = file;
-          await saveDownloadRecord({
-            videoId: track.videoId,
-            localUri: file.uri,
-            mimeType: res.mimeType,
-            sizeBytes: 0,
-            status: "downloading",
-            progress: 0.05,
-            downloadedAt: Date.now(),
-          });
-          onProgress?.(0.05);
-        },
-      );
+      const { targetFile, resolved, sizeBytes } =
+        await resolveAndWriteWithRetry(
+          track.videoId,
+          quality,
+          dir,
+          undefined,
+          onProgress,
+          async (file, res) => {
+            activeFile = file;
+            await saveDownloadRecord({
+              videoId: track.videoId,
+              localUri: file.uri,
+              mimeType: res.mimeType,
+              sizeBytes: 0,
+              status: "downloading",
+              progress: 0.05,
+              downloadedAt: Date.now(),
+            });
+            onProgress?.(0.05);
+          },
+        );
       activeFile = targetFile;
       if (sizeBytes <= 0) {
         throw new Error("Downloaded audio file is empty");
@@ -564,4 +563,23 @@ export async function removeAllOfflineDownloads(): Promise<void> {
     }
   } catch {}
   await clearAllDownloadsRecords();
+}
+export async function hasLocalAudioFile(videoId: string): Promise<boolean> {
+  if (await getLocalDownloadUri(videoId)) return true;
+  return Boolean(await getCachedEntry(videoId));
+}
+export async function getOfflinePlayableTracks(): Promise<Track[]> {
+  const [downloaded, cached] = await Promise.all([
+    getDownloadedTracks().catch(() => []),
+    getCachedTracksPage(200, 0).catch(() => []),
+  ]);
+  const seen = new Set<string>();
+  const merged: Track[] = [];
+  for (const track of [...downloaded, ...cached]) {
+    if (!seen.has(track.videoId)) {
+      seen.add(track.videoId);
+      merged.push(track);
+    }
+  }
+  return merged;
 }

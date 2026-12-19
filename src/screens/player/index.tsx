@@ -18,6 +18,7 @@ import {
   SkipBack,
   SkipForward,
   X,
+  WifiOff,
 } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -71,6 +72,7 @@ export default function PlayerScreen() {
     isBuffering,
     isResolving,
     playbackError,
+    offlineNotice,
     playbackRate,
     shuffle,
     repeatMode,
@@ -87,6 +89,7 @@ export default function PlayerScreen() {
       isBuffering: s.isBuffering,
       isResolving: s.isResolving,
       playbackError: s.playbackError,
+      offlineNotice: s.offlineNotice,
       playbackRate: s.playbackRate,
       shuffle: s.shuffle,
       repeatMode: s.repeatMode,
@@ -111,6 +114,7 @@ export default function PlayerScreen() {
     loadLyrics,
     startRadioFromTrack,
     clearError,
+    clearOfflineNotice,
   } = usePlayerStore(
     useShallow((s) => ({
       togglePlayPause: s.togglePlayPause,
@@ -127,6 +131,7 @@ export default function PlayerScreen() {
       loadLyrics: s.loadLyrics,
       startRadioFromTrack: s.startRadioFromTrack,
       clearError: s.clearError,
+      clearOfflineNotice: s.clearOfflineNotice,
     })),
   );
   const {
@@ -356,21 +361,33 @@ export default function PlayerScreen() {
               )}
             </View>
             <View className={isWide ? "w-95 justify-center" : ""}>
-              {activeError ? (
+              {activeError || offlineNotice ? (
                 <Pressable
                   onPress={() => {
                     if (playbackError) clearError();
                     if (downloadError) clearDownloadError();
+                    if (offlineNotice) clearOfflineNotice();
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={`Dismiss error: ${activeError}`}
-                  className="mb-2 flex-row items-center justify-between rounded-xl border border-danger/40 bg-danger/15 px-3 py-2"
+                  accessibilityLabel={`Dismiss notice: ${activeError || offlineNotice}`}
+                  className={cn(
+                    "mb-2 flex-row items-center justify-between gap-2 rounded-xl border px-3 py-2",
+                    activeError
+                      ? "border-danger/40 bg-danger/15"
+                      : "border-warning/40 bg-warning/15",
+                  )}
                 >
+                  {!activeError && offlineNotice ? (
+                    <WifiOff size={14} color={tokens.warning} />
+                  ) : null}
                   <Text
                     numberOfLines={2}
-                    className="flex-1 pr-2 text-xs font-medium text-danger"
+                    className={cn(
+                      "flex-1 pr-2 text-xs font-medium",
+                      activeError ? "text-danger" : "text-warning",
+                    )}
                   >
-                    {activeError}
+                    {activeError || offlineNotice}
                   </Text>
                   <X size={14} color={tokens.foreground} />
                 </Pressable>

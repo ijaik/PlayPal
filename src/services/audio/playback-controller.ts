@@ -7,6 +7,13 @@ import {
   type AudioStatus,
 } from "expo-audio";
 import {
+  isDeviceOffline,
+  isNetworkError,
+  OFFLINE_STREAM_MESSAGE,
+  OfflineNetworkError,
+  toUserPlaybackError,
+} from "@/lib/network";
+import {
   isPreResolvedStreamFresh,
   shouldRetryPlayInMixMode,
   type PlayInterruptionMode,
@@ -39,7 +46,7 @@ type PlaybackStatusSnapshot = {
 type PlaybackCallbacks = {
   onStatus: (status: PlaybackStatusSnapshot) => void;
   onTrackFinished: () => void;
-  onError: (message: string) => void;
+  onError: (message: string, isOffline?: boolean) => void;
   onNextTrack: () => void;
   onPreviousTrack: () => void;
   onToggleLike: () => void;
@@ -316,13 +323,26 @@ class AudioPlaybackController {
     const preResolved = this.preResolvedStreams.get(track.videoId);
     if (isPreResolvedStreamFresh(preResolved)) {
       this.preResolvedStreams.delete(track.videoId);
-      return preResolved;
+      if (preResolved.url.startsWith("file://") || !(await isDeviceOffline())) {
+        return preResolved;
+      }
+      throw new OfflineNetworkError();
     }
     this.preResolvedStreams.delete(track.videoId);
     try {
       return await resolveAudioStream(track.videoId, quality);
-    } catch {
-      return bufferStreamToCache(track.videoId, quality);
+    } catch (err) {
+      if (isNetworkError(err) || (await isDeviceOffline())) {
+        throw new OfflineNetworkError();
+      }
+      try {
+        return await bufferStreamToCache(track.videoId, quality);
+      } catch (cacheErr) {
+        if (isNetworkError(cacheErr) || (await isDeviceOffline())) {
+          throw new OfflineNetworkError();
+        }
+        throw cacheErr;
+      }
     }
   }
   private setActiveMetadata(track: Track, resolved: ResolvedStream): void {
@@ -472,6 +492,13 @@ class AudioPlaybackController {
     const track = this.activeTrack;
     const epoch = this.playEpoch;
     if (track && !this.activeIsOffline) {
+      if (await isDeviceOffline()) {
+        if (epoch !== this.playEpoch) return;
+        this.sourceEpoch = 0;
+        this.player?.pause();
+        this.callbacks?.onError(OFFLINE_STREAM_MESSAGE, true);
+        return;
+      }
       this.preResolvedStreams.delete(track.videoId);
       if (this.activeClientUsed?.endsWith("CACHE")) {
         evictCachedStream(track.videoId);
@@ -522,7 +549,10 @@ class AudioPlaybackController {
             excludeClients: [...this.failedClients],
             excludeMimePrefixes: [...this.excludedMimePrefixes],
           });
-        } catch {
+        } catch (err) {
+          if (isNetworkError(err) || (await isDeviceOffline())) {
+            throw new OfflineNetworkError();
+          }
           resolved = null;
         }
       }
@@ -547,9 +577,8 @@ class AudioPlaybackController {
       this.mountSource(track, resolved, expectedEpoch);
     } catch (err) {
       if (expectedEpoch !== this.playEpoch) return;
-      const msg =
-        err instanceof Error ? err.message : "Unable to stream this track.";
-      this.callbacks?.onError(msg);
+      const offline = isNetworkError(err) || (await isDeviceOffline());
+      this.callbacks?.onError(toUserPlaybackError(err, offline), offline);
     }
   }
   async playTrack(

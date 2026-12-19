@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import * as Network from "expo-network";
+import { isDeviceOffline } from "@/lib/network";
 import { searchMusic } from "@/services/ytmusic/api";
 import {
   exploreQueryOptions,
@@ -16,14 +16,15 @@ import {
 } from "@/services/ytmusic/surprise-utils";
 import type { ExploreData, HomeSection, Track } from "@/types/music";
 const DISCOVERY_FALLBACK_QUERIES = [
-  "indie chill new releases songs",
-  "upbeat electronic dance hits songs",
-  "jazz soul classics songs",
-  "acoustic folk singer songwriter",
-  "global latin pop hits",
-  "lo-fi ambient beats",
-  "classic rock anthems",
-  "bollywood indie fresh tracks",
+  "Pop",
+  "Rock",
+  "Hip Hop",
+  "R&B",
+  "Jazz",
+  "Country",
+  "Classical",
+  "Electronic",
+  "Metal",
 ];
 const MAX_SESSION_HISTORY = 50;
 const sessionSurprisedIds: string[] = [];
@@ -44,7 +45,10 @@ async function resolveFromPlaylistIds(
 ): Promise<Track[]> {
   for (const playlistId of shuffledCopy(playlistIds).slice(0, 2)) {
     try {
-      const playlist = await queryClient.ensureQueryData(playlistQueryOptions(playlistId));
+      const playlist = await queryClient.query({
+        ...playlistQueryOptions(playlistId),
+        staleTime: "static",
+      });
       const picked = pickShuffledSurpriseQueue(playlist.tracks, excludedIds);
       if (picked.length > 0) return picked;
     } catch {}
@@ -60,7 +64,11 @@ async function resolveFromSections(
   const direct = () =>
     pickShuffledSurpriseQueue(extractSectionTracks(sections), excludedIds);
   const viaPlaylists = () =>
-    resolveFromPlaylistIds(queryClient, extractPlaylistIds(sections), excludedIds);
+    resolveFromPlaylistIds(
+      queryClient,
+      extractPlaylistIds(sections),
+      excludedIds,
+    );
   if (preferPlaylists) {
     const fromPlaylists = await viaPlaylists();
     return fromPlaylists.length > 0 ? fromPlaylists : direct();
@@ -76,12 +84,15 @@ async function tryDiscoveryStrategy(
   excludedIds: ReadonlySet<string>,
 ): Promise<Track[]> {
   if (strategy === "mood" && explore?.moods.length) {
-    const moodsWithIds = shuffledCopy(explore.moods.filter((m) => Boolean(m.browseId)));
+    const moodsWithIds = shuffledCopy(
+      explore.moods.filter((m) => Boolean(m.browseId)),
+    );
     for (const mood of moodsWithIds.slice(0, 2)) {
       try {
-        const moodBrowse = await queryClient.ensureQueryData(
-          moodBrowseQueryOptions(mood.browseId!, mood.params),
-        );
+        const moodBrowse = await queryClient.query({
+          ...moodBrowseQueryOptions(mood.browseId!, mood.params),
+          staleTime: "static",
+        });
         const picked = await resolveFromPlaylistIds(
           queryClient,
           extractPlaylistIds(moodBrowse.sections),
@@ -94,7 +105,10 @@ async function tryDiscoveryStrategy(
   if (strategy === "filter" && homeFilters.length > 0) {
     for (const filter of shuffledCopy(homeFilters).slice(0, 2)) {
       try {
-        const filtered = await queryClient.ensureQueryData(homeFeedQueryOptions(filter));
+        const filtered = await queryClient.query({
+          ...homeFeedQueryOptions(filter),
+          staleTime: "static",
+        });
         const picked = await resolveFromSections(
           queryClient,
           filtered.sections,
@@ -106,7 +120,12 @@ async function tryDiscoveryStrategy(
     }
   }
   if (strategy === "explore" && explore?.sections.length) {
-    return resolveFromSections(queryClient, explore.sections, excludedIds, true);
+    return resolveFromSections(
+      queryClient,
+      explore.sections,
+      excludedIds,
+      true,
+    );
   }
   return [];
 }
@@ -117,7 +136,7 @@ async function findUnheardDiscoveryQueue(params: {
   excludedIds: ReadonlySet<string>;
 }): Promise<Track[]> {
   const explore = await params.queryClient
-    .ensureQueryData(exploreQueryOptions())
+    .query({ ...exploreQueryOptions(), staleTime: "static" })
     .catch(() => null);
   for (const strategy of shuffledCopy(["mood", "filter", "explore"] as const)) {
     const picked = await tryDiscoveryStrategy(
@@ -137,7 +156,10 @@ async function findUnheardDiscoveryQueue(params: {
   for (const query of shuffledCopy(DISCOVERY_FALLBACK_QUERIES).slice(0, 2)) {
     try {
       const searched = await searchMusic(query, "songs");
-      const picked = pickShuffledSurpriseQueue(searched.tracks, params.excludedIds);
+      const picked = pickShuffledSurpriseQueue(
+        searched.tracks,
+        params.excludedIds,
+      );
       if (picked.length > 0) return picked;
     } catch {}
   }
@@ -153,9 +175,10 @@ export async function discoverSurpriseQueue(params: {
   queue: readonly Track[];
   currentTrackId?: string | null;
 }): Promise<Track[]> {
-  const net = await Network.getNetworkStateAsync();
-  if (net.isConnected === false || net.isInternetReachable === false) {
-    throw new Error("You are offline. Connect to the internet to discover new music.");
+  if (await isDeviceOffline()) {
+    throw new Error(
+      "You are offline. Connect to the internet to discover new music.",
+    );
   }
   const excludedIds = buildExcludedTrackIds({
     downloadedTracks: params.downloadedTracks,

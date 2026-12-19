@@ -1,9 +1,15 @@
 import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { Flame, Music, Sparkles, TrendingUp } from "lucide-react-native";
-import { useState } from "react";
-import { Pressable, RefreshControl, Text, View } from "react-native";
+import { Flame, TrendingUp } from "lucide-react-native";
+import { useMemo, useState } from "react";
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import { HomeSectionView } from "@/components/media/home-section-view";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import {
@@ -15,27 +21,29 @@ import {
 } from "@/components/ui/primitives";
 import { exploreQueryOptions } from "@/services/ytmusic/queries";
 import { useThemeTokens } from "@/theme/tokens";
-import type { Track } from "@/types/music";
-const SHORTCUTS = [
-  {
-    key: "charts",
-    label: "Charts",
-    query: "Top Global Songs",
-    Icon: TrendingUp,
-  },
-  {
-    key: "new",
-    label: "New Releases",
-    query: "New Music Releases",
-    Icon: Flame,
-  },
-  {
-    key: "chill",
-    label: "Chill",
-    query: "Lo-fi Chill Beats",
-    Icon: Sparkles,
-  },
-] as const;
+import type { MoodGenreItem, Track } from "@/types/music";
+const MOOD_ROWS = 3;
+function openBrowsePage(
+  browseId: string,
+  title: string,
+  params?: string,
+): void {
+  router.push({
+    pathname: "/mood",
+    params: {
+      browseId,
+      params: params ?? "",
+      title,
+    },
+  });
+}
+function chunkIntoColumns<T>(items: readonly T[], rows: number): T[][] {
+  const columns: T[][] = [];
+  for (let i = 0; i < items.length; i += rows) {
+    columns.push(items.slice(i, i + rows));
+  }
+  return columns;
+}
 export default function ExploreScreen() {
   const { data, isPending, isRefetching, error, refetch } = useQuery(
     exploreQueryOptions(),
@@ -43,7 +51,38 @@ export default function ExploreScreen() {
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const { primary } = useThemeTokens();
   const sections = data?.sections ?? [];
-  const moods = data?.moods ?? [];
+  const moods = useMemo(() => data?.moods ?? [], [data?.moods]);
+  const topButtons = useMemo(() => data?.topButtons ?? [], [data?.topButtons]);
+  const shortcuts = useMemo(() => {
+    const chartsBtn = topButtons.find(
+      (b) => b.browseId === "FEmusic_charts" || /charts/i.test(b.title),
+    );
+    const newReleasesBtn = topButtons.find(
+      (b) =>
+        b.browseId === "FEmusic_new_releases" ||
+        /new\s*releases/i.test(b.title),
+    );
+    return [
+      {
+        key: "charts",
+        label: "Charts",
+        browseId: chartsBtn?.browseId ?? "FEmusic_charts",
+        params: chartsBtn?.params,
+        Icon: TrendingUp,
+      },
+      {
+        key: "new",
+        label: "New Releases",
+        browseId: newReleasesBtn?.browseId ?? "FEmusic_new_releases",
+        params: newReleasesBtn?.params,
+        Icon: Flame,
+      },
+    ];
+  }, [moods, topButtons]);
+  const moodColumns = useMemo<MoodGenreItem[][]>(
+    () => chunkIntoColumns(moods, MOOD_ROWS),
+    [moods],
+  );
   return (
     <SafeArea edges={["top"]} className="flex-1 bg-background">
       <FlashList
@@ -62,15 +101,10 @@ export default function ExploreScreen() {
           <View>
             <ScreenTitle eyebrow="Discover" title="Explore Moments" />
             <View className="flex-row gap-2.5 px-4 pt-3">
-              {SHORTCUTS.map(({ key, label, query, Icon }) => (
+              {shortcuts.map(({ key, label, browseId, params, Icon }) => (
                 <Pressable
                   key={key}
-                  onPress={() =>
-                    router.navigate({
-                      pathname: "/(tabs)/search",
-                      params: { q: query },
-                    })
-                  }
+                  onPress={() => openBrowsePage(browseId, label, params)}
                   accessibilityRole="button"
                   accessibilityLabel={`Open ${label}`}
                   className="min-h-20 flex-1 items-center justify-center gap-1.5 rounded-2xl border border-border bg-surface px-2 py-3 active:bg-surface-elevated"
@@ -100,44 +134,51 @@ export default function ExploreScreen() {
                 onRetry={() => void refetch()}
               />
             ) : null}
-            {moods.length > 0 ? (
+            {moodColumns.length > 0 ? (
               <View>
                 <SectionHeader
                   title="Moods & Genres"
                   subtitle="Pick your vibe"
                 />
-                <View className="flex-row flex-wrap gap-2 px-4">
-                  {moods.slice(0, 16).map((mood, idx) => (
-                    <Pressable
-                      key={`${mood.title}-${idx}`}
-                      onPress={() => {
-                        if (mood.browseId) {
-                          router.push({
-                            pathname: "/mood",
-                            params: {
-                              browseId: mood.browseId,
-                              params: mood.params ?? "",
-                              title: mood.title,
-                            },
-                          });
-                        } else {
-                          router.navigate({
-                            pathname: "/(tabs)/search",
-                            params: { q: mood.title },
-                          });
-                        }
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Browse ${mood.title}`}
-                      className="min-h-11 flex-row items-center gap-2 rounded-2xl border border-border bg-surface px-3.5 py-2.5 active:bg-surface-elevated"
-                    >
-                      <Music size={13} color={primary} />
-                      <Text className="text-xs font-bold text-foreground">
-                        {mood.title}
-                      </Text>
-                    </Pressable>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerClassName="gap-2.5 px-4 pb-1"
+                >
+                  {moodColumns.map((column, colIdx) => (
+                    <View key={`mood-col-${colIdx}`} className="w-40 gap-2">
+                      {column.map((mood, rowIdx) => (
+                        <Pressable
+                          key={`${mood.title}-${colIdx}-${rowIdx}`}
+                          onPress={() => {
+                            if (mood.browseId) {
+                              openBrowsePage(
+                                mood.browseId,
+                                mood.title,
+                                mood.params,
+                              );
+                            } else {
+                              router.navigate({
+                                pathname: "/(tabs)/search",
+                                params: { q: mood.title },
+                              });
+                            }
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Browse ${mood.title}`}
+                          className="min-h-12 flex-row items-center overflow-hidden rounded-xl border border-l-5 border-border bg-surface active:bg-surface-elevated"
+                        >
+                          <Text
+                            numberOfLines={1}
+                            className="flex-1 px-3 py-2.5 text-xs font-bold tracking-tight text-foreground"
+                          >
+                            {mood.title}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
                   ))}
-                </View>
+                </ScrollView>
               </View>
             ) : null}
           </View>

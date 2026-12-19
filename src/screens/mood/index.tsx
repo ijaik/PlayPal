@@ -1,23 +1,29 @@
 import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useMemo } from "react";
-import { MediaSectionCarousel } from "@/components/media/media-section-carousel";
+import { useMemo, useState } from "react";
+import { RefreshControl } from "react-native";
+import { HomeSectionView } from "@/components/media/home-section-view";
+import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { AsyncContentState } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
 import { moodBrowseQueryOptions } from "@/services/ytmusic/queries";
+import type { Track } from "@/types/music";
 export default function MoodScreen() {
   const { browseId, params, title } = useLocalSearchParams<{
     browseId: string;
     params?: string;
     title?: string;
   }>();
-  const { data, isPending, error, refetch } = useQuery(
-    moodBrowseQueryOptions(browseId ?? "", params || undefined),
+  const resolvedBrowseId = browseId ?? "";
+  const { data, isPending, isRefetching, error, refetch } = useQuery(
+    moodBrowseQueryOptions(resolvedBrowseId, params || undefined),
   );
-  const headerTitle = data?.title || title || "Mood & Genre";
+  const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
+  const headerTitle = title || data?.title || "Explore";
   const screenOptions = useMemo(() => ({ title: headerTitle }), [headerTitle]);
   const sections = data?.sections ?? [];
+  const isCharts = resolvedBrowseId === "FEmusic_charts";
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
@@ -25,8 +31,8 @@ export default function MoodScreen() {
         <AsyncContentState
           loading={isPending}
           error={error ?? null}
-          title="Unable to load mood mix"
-          fallbackMessage="Unable to load mood section."
+          title={`Unable to load ${headerTitle}`}
+          fallbackMessage="Unable to load this section."
           onRetry={() => void refetch()}
         />
       ) : (
@@ -34,11 +40,27 @@ export default function MoodScreen() {
           data={sections}
           keyExtractor={(section) => section.id}
           contentContainerStyle={{ paddingBottom: 48 }}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={() => void refetch()}
+              colorsClassName="accent-primary"
+              progressBackgroundColorClassName="accent-surface-elevated"
+            />
+          }
           renderItem={({ item: section }) => (
-            <MediaSectionCarousel section={section} />
+            <HomeSectionView
+              section={section}
+              showIndex={isCharts}
+              onMorePress={setSheetTrack}
+            />
           )}
         />
       )}
+      <TrackActionSheet
+        track={sheetTrack}
+        onClose={() => setSheetTrack(null)}
+      />
     </ScreenShell>
   );
 }

@@ -1,6 +1,6 @@
 import Constants from "expo-constants";
 import * as Linking from "expo-linking";
-import * as Network from "expo-network";
+import { isDeviceOffline } from "@/lib/network";
 import { Alert } from "react-native";
 import { fetchWithTimeout } from "@/lib/http";
 import { settingsStorage } from "@/services/storage/settings";
@@ -38,12 +38,9 @@ async function openDownloadUrl(url: string): Promise<void> {
 async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
   const currentVersion = getInstalledAppVersion();
   if (!force) {
-    try {
-      const net = await Network.getNetworkStateAsync();
-      if (net.isConnected === false || net.isInternetReachable === false) {
-        return { status: "skipped" };
-      }
-    } catch {}
+    if (await isDeviceOffline()) {
+      return { status: "skipped" };
+    }
     const lastCheckAt = settingsStorage.getLastUpdateCheckAt();
     if (Date.now() - lastCheckAt < UPDATE_CHECK_COOLDOWN_MS) {
       return { status: "skipped" };
