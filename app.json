@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/images/icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "permissions": ["POST_NOTIFICATIONS", "WAKE_LOCK"]
+      "permissions": ["POST_NOTIFICATIONS", "WAKE_LOCK"],
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"]
     },
     "plugins": [
       "expo-router",
