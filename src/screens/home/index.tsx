@@ -12,7 +12,6 @@ import { memo, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -20,7 +19,7 @@ import {
   View,
 } from "react-native";
 import { HomeSectionView } from "@/components/media/home-section-view";
-import { MediaCard } from "@/components/media/media-card";
+import { MediaRail } from "@/components/media/media-section-carousel";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { PlayPalWordmark } from "@/components/ui/playpal-logo";
 import {
@@ -28,7 +27,6 @@ import {
   ExpoImage,
   PillChip,
   SafeArea,
-  SectionHeader,
   SkeletonBlock,
 } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
@@ -54,7 +52,6 @@ function getGreeting(): string {
 }
 type OfflineRailProps = {
   tracks: (Track & { download: DownloadRecord })[];
-  cardWidth: number;
   playTrack: (
     track: Track,
     newQueue?: Track[],
@@ -63,7 +60,6 @@ type OfflineRailProps = {
 };
 const OfflineRail = memo(function OfflineRail({
   tracks,
-  cardWidth,
   playTrack,
 }: OfflineRailProps) {
   const items = useMemo<MediaCardItem[]>(
@@ -80,45 +76,28 @@ const OfflineRail = memo(function OfflineRail({
     [tracks],
   );
   return (
-    <View className="pt-4">
-      <SectionHeader
-        title="Offline"
-        subtitle="On this device"
-        actionLabel="Open"
-        onActionPress={() =>
-          router.navigate({
-            pathname: "/library/[collection]",
-            params: { collection: "downloads" },
-          })
-        }
-      />
-      <FlatList
-        horizontal
-        data={items}
-        keyExtractor={(item) => item.id}
-        showsHorizontalScrollIndicator={false}
-        contentContainerClassName="gap-3 px-4"
-        renderItem={({ item, index }) => (
-          <MediaCard
-            item={item}
-            cardWidth={cardWidth}
-            onPress={() => {
-              if (item.track) {
-                void playTrack(item.track, tracks, index);
-              }
-            }}
-          />
-        )}
-      />
-    </View>
+    <MediaRail
+      title="Offline"
+      subtitle="On this device"
+      actionLabel="Open"
+      containerClassName="pt-4"
+      items={items}
+      onActionPress={() =>
+        router.navigate({
+          pathname: "/library/[collection]",
+          params: { collection: "downloads" },
+        })
+      }
+      onItemPress={(item, index) => {
+        if (item.track) void playTrack(item.track, tracks, index);
+      }}
+    />
   );
 });
 const PlaylistsRail = memo(function PlaylistsRail({
   localPlaylists,
-  cardWidth,
 }: {
   localPlaylists: LocalPlaylist[];
-  cardWidth: number;
 }) {
   const items = useMemo<MediaCardItem[]>(
     () =>
@@ -133,33 +112,20 @@ const PlaylistsRail = memo(function PlaylistsRail({
     [localPlaylists],
   );
   return (
-    <View className="pt-2">
-      <SectionHeader
-        title="Your Playlists"
-        subtitle="Made by you"
-        actionLabel="Library"
-        onActionPress={() => router.navigate("/(tabs)/library")}
-      />
-      <FlatList
-        horizontal
-        data={items}
-        keyExtractor={(item) => item.id}
-        showsHorizontalScrollIndicator={false}
-        contentContainerClassName="gap-3 px-4"
-        renderItem={({ item }) => (
-          <MediaCard
-            item={item}
-            cardWidth={cardWidth}
-            onPress={() =>
-              router.push({
-                pathname: "/local-playlist/[id]",
-                params: { id: item.playlistId ?? "" },
-              })
-            }
-          />
-        )}
-      />
-    </View>
+    <MediaRail
+      title="Your Playlists"
+      subtitle="Made by you"
+      actionLabel="Library"
+      containerClassName="pt-2"
+      items={items}
+      onActionPress={() => router.navigate("/(tabs)/library")}
+      onItemPress={(item) =>
+        router.push({
+          pathname: "/local-playlist/[id]",
+          params: { id: item.playlistId ?? "" },
+        })
+      }
+    />
   );
 });
 export default function HomeScreen() {
@@ -173,7 +139,7 @@ export default function HomeScreen() {
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
-  const { recentCols, isLargeFont, cardWidth } = useLayoutMetrics();
+  const { recentCols, isLargeFont } = useLayoutMetrics();
   const tokens = useThemeTokens();
   const recentWidthClass = isLargeFont
     ? "w-full"
@@ -378,17 +344,10 @@ export default function HomeScreen() {
               </View>
             ) : null}
             {downloadedTracks.length > 0 ? (
-              <OfflineRail
-                tracks={downloadedTracks}
-                cardWidth={cardWidth}
-                playTrack={playTrack}
-              />
+              <OfflineRail tracks={downloadedTracks} playTrack={playTrack} />
             ) : null}
             {localPlaylists.length > 0 ? (
-              <PlaylistsRail
-                localPlaylists={localPlaylists}
-                cardWidth={cardWidth}
-              />
+              <PlaylistsRail localPlaylists={localPlaylists} />
             ) : null}
             {isPending && sections.length === 0 ? (
               <View className="gap-5 px-4 pt-6">

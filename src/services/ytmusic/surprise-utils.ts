@@ -1,4 +1,5 @@
 import type { HomeSection, Track } from "@/types/music";
+import { stripPlaylistPrefix } from "./mappers";
 export const DEFAULT_SURPRISE_QUEUE_LIMIT = 16;
 export function buildExcludedTrackIds(params: {
   downloadedTracks: readonly Track[];
@@ -78,9 +79,7 @@ export function extractPlaylistIds(sections: readonly HomeSection[]): string[] {
   for (const section of sections) {
     for (const item of section.items) {
       if (item.kind !== "playlist" || !item.playlistId) continue;
-      const cleanId = item.playlistId.startsWith("VL")
-        ? item.playlistId.slice(2)
-        : item.playlistId;
+      const cleanId = stripPlaylistPrefix(item.playlistId);
       if (cleanId && !seen.has(cleanId)) {
         seen.add(cleanId);
         ids.push(cleanId);

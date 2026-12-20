@@ -90,7 +90,7 @@ async function tryDiscoveryStrategy(
     for (const mood of moodsWithIds.slice(0, 2)) {
       try {
         const moodBrowse = await queryClient.query({
-          ...moodBrowseQueryOptions(mood.browseId!, mood.params),
+          ...moodBrowseQueryOptions(mood.browseId!, mood.params, mood.title),
           staleTime: "static",
         });
         const picked = await resolveFromPlaylistIds(

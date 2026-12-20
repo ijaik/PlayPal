@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from '@/lib/http';
+import { createAbortError, fetchWithTimeout } from '@/lib/http';
 import { fetchYtmLyrics } from '@/services/ytmusic/api';
 import type { LyricsResult, Track } from '@/types/music';
 import {
@@ -19,11 +19,6 @@ type LrcLibApiItem = {
   syncedLyrics?: string | null;
 };
 const LYRICS_CACHE = new Map<string, LyricsResult>();
-function abortError(): Error {
-  const err = new Error('Aborted');
-  err.name = 'AbortError';
-  return err;
-}
 function saveLyricsCache(videoId: string, result: LyricsResult): void {
   if (LYRICS_CACHE.has(videoId)) {
     LYRICS_CACHE.delete(videoId);
@@ -41,7 +36,7 @@ async function fetchLrcJson<T>(
 ): Promise<T | null> {
   let cleanup = () => {};
   try {
-    if (signal?.aborted) throw abortError();
+    if (signal?.aborted) throw createAbortError();
     const { response, dispose } = await fetchWithTimeout(url, {
       headers: { 'User-Agent': LYRICS_USER_AGENT },
       signal,
@@ -49,10 +44,10 @@ async function fetchLrcJson<T>(
     cleanup = dispose;
     if (!response.ok) return null;
     const json = (await response.json()) as T;
-    if (signal?.aborted) throw abortError();
+    if (signal?.aborted) throw createAbortError();
     return json;
   } catch {
-    if (signal?.aborted) throw abortError();
+    if (signal?.aborted) throw createAbortError();
     return null;
   } finally {
     cleanup();
@@ -82,7 +77,7 @@ export async function fetchLyricsForTrack(
   track: Track,
   signal?: AbortSignal,
 ): Promise<LyricsResult> {
-  if (signal?.aborted) throw abortError();
+  if (signal?.aborted) throw createAbortError();
   const cached = LYRICS_CACHE.get(track.videoId);
   if (cached) return cached;
   const cleanTitle = cleanTrackTitleForLyrics(track.title);
@@ -108,7 +103,7 @@ export async function fetchLyricsForTrack(
       }
     }
   }
-  if (signal?.aborted) throw abortError();
+  if (signal?.aborted) throw createAbortError();
   const query = [cleanTitle, cleanArtist].filter(Boolean).join(' ').trim();
   const searchItems = await fetchLrcJson<LrcLibApiItem[]>(
     `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`,
@@ -124,9 +119,9 @@ export async function fetchLyricsForTrack(
       }
     }
   }
-  if (signal?.aborted) throw abortError();
+  if (signal?.aborted) throw createAbortError();
   const ytmText = await fetchYtmLyrics(track.videoId, signal);
-  if (signal?.aborted) throw abortError();
+  if (signal?.aborted) throw createAbortError();
   if (ytmText) {
     const result: LyricsResult = {
       videoId: track.videoId,

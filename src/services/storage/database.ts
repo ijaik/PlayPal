@@ -1,10 +1,10 @@
 import { File, Paths } from "expo-file-system";
 import * as SQLite from "expo-sqlite";
+import { MIN_VALID_AUDIO_BYTES } from "@/services/storage/file-utils";
 import type { DownloadRecord, LocalPlaylist, Track } from "@/types/music";
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 const MAX_HISTORY_ROWS = 250;
 const SCHEMA_VERSION = 1;
-const MIN_VALID_AUDIO_CACHE_BYTES = 1024;
 const SCHEMA_SQL = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -25,8 +25,6 @@ CREATE TABLE IF NOT EXISTS tracks (
 CREATE TABLE IF NOT EXISTS playlists (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
-  description TEXT,
-  artwork_url TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS playlist_tracks (
@@ -60,7 +58,6 @@ CREATE TABLE IF NOT EXISTS audio_cache (
   rel_path TEXT NOT NULL,
   mime_type TEXT NOT NULL DEFAULT 'audio/mp4',
   size_bytes INTEGER NOT NULL DEFAULT 0,
-  pinned INTEGER NOT NULL DEFAULT 0,
   cached_at INTEGER NOT NULL,
   last_played_at INTEGER NOT NULL
 );
@@ -322,31 +319,29 @@ export async function deleteAudioCacheEntry(videoId: string): Promise<void> {
 function audioCacheFileExists(relPath: string): boolean {
   try {
     const file = new File(Paths.document, relPath);
-    return file.exists && (file.size ?? 0) > MIN_VALID_AUDIO_CACHE_BYTES;
+    return file.exists && (file.size ?? 0) > MIN_VALID_AUDIO_BYTES;
   } catch {
     return false;
   }
 }
-async function pruneInvalidAudioCache(db: SQLite.SQLiteDatabase): Promise<void> {
+export async function pruneInvalidAudioCache(): Promise<void> {
+  const db = await getDatabase();
   const rows = await db.getAllAsync<{
     video_id: string;
     rel_path: string;
     size_bytes: number;
   }>("SELECT video_id, rel_path, size_bytes FROM audio_cache");
   for (const row of rows) {
-    if (!audioCacheFileExists(row.rel_path)) {
+    if (!audioCacheFileExists(row.rel_path))
       await db
         .runAsync("DELETE FROM audio_cache WHERE video_id = ?", row.video_id)
         .catch(() => {});
-    }
   }
 }
 export async function getCachedTracksPage(
   limit = 50,
   offset = 0,
 ): Promise<Track[]> {
-  const db = await getDatabase();
-  await pruneInvalidAudioCache(db);
   return queryTracks(
     `SELECT t.*
      FROM audio_cache c
@@ -359,7 +354,6 @@ export async function getCachedTracksPage(
 }
 export async function getCachedTracksCount(): Promise<number> {
   const db = await getDatabase();
-  await pruneInvalidAudioCache(db);
   const row = await db.getFirstAsync<{ total: number }>(
     `SELECT COUNT(*) AS total
      FROM audio_cache c

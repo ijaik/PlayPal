@@ -9,14 +9,13 @@ import {
   type AudioCacheEntry,
 } from "./database";
 import {
+  audioFileName,
   ensureSubdir,
-  extensionForMime,
+  MIN_VALID_AUDIO_BYTES,
   safeDeleteFile,
-  sanitizeId,
 } from "./file-utils";
 export const AUDIO_CACHE_DIR = "audio-cache";
 export const MAX_AUDIO_CACHE_BYTES = 2 * 1024 * 1024 * 1024;
-const MIN_VALID_BYTES = 1024;
 let pinnedVideoId: string | null = null;
 export function setPinnedCachedTrack(videoId: string | null): void {
   pinnedVideoId = videoId;
@@ -25,7 +24,7 @@ export function cacheDir(): Directory {
   return ensureSubdir(Paths.document, AUDIO_CACHE_DIR);
 }
 export function cacheRelPath(videoId: string, mimeType: string): string {
-  return `${AUDIO_CACHE_DIR}/${sanitizeId(videoId)}.${extensionForMime(mimeType)}`;
+  return `${AUDIO_CACHE_DIR}/${audioFileName(videoId, mimeType)}`;
 }
 export function fileForRelPath(relPath: string): File {
   return new File(Paths.document, relPath);
@@ -33,7 +32,7 @@ export function fileForRelPath(relPath: string): File {
 function fileIsValid(entry: AudioCacheEntry): boolean {
   try {
     const file = fileForRelPath(entry.relPath);
-    return file.exists && (file.size ?? 0) > MIN_VALID_BYTES;
+    return file.exists && (file.size ?? 0) > MIN_VALID_AUDIO_BYTES;
   } catch {
     return false;
   }
@@ -141,6 +140,7 @@ export function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 MB";
   const mb = bytes / (1024 * 1024);
   if (mb < 1) return `${Math.round(bytes / 1024)} KB`;
+  if (mb >= 1024) return `${Number((mb / 1024).toFixed(1))} GB`;
   return `${mb.toFixed(1)} MB`;
 }
 export async function clearAudioCache(): Promise<void> {

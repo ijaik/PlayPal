@@ -2,7 +2,7 @@
   "expo": {
     "name": "PlayPal",
     "slug": "PlayPal",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "platforms": ["android"],
     "orientation": "default",
     "icon": "./assets/images/icon-light.png",
@@ -18,10 +18,7 @@
         "monochromeImage": "./assets/images/icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "permissions": [
-        "POST_NOTIFICATIONS",
-        "WAKE_LOCK"
-      ]
+      "permissions": ["POST_NOTIFICATIONS", "WAKE_LOCK"]
     },
     "plugins": [
       "expo-router",
@@ -63,7 +60,19 @@
       "expo-dev-client",
       "./plugins/with-newpipe-extractor",
       "./plugins/with-windows-cmake",
-      "./plugins/with-notification-icon"
+      "./plugins/with-notification-icon",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "buildArchs": ["arm64-v8a", "armeabi-v7a"],
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "useLegacyPackaging": false
+          }
+        }
+      ],
+      "./plugins/with-abi-splits"
     ],
     "experiments": {
       "typedRoutes": true,

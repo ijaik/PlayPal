@@ -1,3 +1,4 @@
+import { createAbortError } from "@/lib/http";
 import type {
   AlbumDetails,
   ArtistDetails,
@@ -8,7 +9,7 @@ import type {
   SearchResults,
   Track,
 } from "@/types/music";
-import { getInnertube } from "./client";
+import { getInnertube, getParser } from "./client";
 import {
   mapAlbumDetails,
   mapArtistDetails,
@@ -17,7 +18,9 @@ import {
   mapPlaylistDetails,
   mapSearch,
   mapToTrack,
+  stripPlaylistPrefix,
 } from "./mappers";
+export { stripPlaylistPrefix };
 const SEARCH_TYPE_MAP: Record<
   SearchFilter,
   "all" | "song" | "video" | "album" | "artist" | "playlist"
@@ -35,9 +38,8 @@ type YTMusicHomeFeed = Awaited<
 >;
 let cachedBaseHomeFeed: YTMusicHomeFeed | null = null;
 let cachedBaseHomeFeedAt = 0;
-export function stripPlaylistPrefix(playlistId: string): string {
-  const trimmed = playlistId.trim();
-  return trimmed.startsWith("VL") ? trimmed.slice(2) : trimmed;
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function nodeTitle(node: unknown): string {
   if (!node || typeof node !== "object") return "";
@@ -126,13 +128,14 @@ export async function fetchHomeFeed(
     cachedBaseHomeFeed = baseFeed;
     cachedBaseHomeFeedAt = now;
   }
+  const filters = baseFeed.filters ?? [];
   const activeFeed =
-    filter && baseFeed.filters.includes(filter)
+    filter && filters.includes(filter)
       ? await baseFeed.applyFilter(filter)
       : baseFeed;
   return {
     sections: mapHomeSections(activeFeed.sections as unknown[]),
-    filters: baseFeed.filters ?? [],
+    filters,
   };
 }
 export async function fetchExplore(): Promise<ExploreData> {
@@ -203,8 +206,7 @@ async function parseBrowseResponse(
   fallbackTitle: string,
   straplineOverride?: string,
 ): Promise<{ title: string; sections: HomeSection[]; selectedRegion: string }> {
-  await import("@/lib/polyfills");
-  const { Parser } = await import("youtubei.js/react-native");
+  const Parser = await getParser();
   const parsed = Parser.parseResponse(
     data as Parameters<typeof Parser.parseResponse>[0],
   ) as unknown as {
@@ -267,8 +269,7 @@ async function resolveMoodCategoryTarget(
     browseId: "FEmusic_moods_and_genres",
     client: "YTMUSIC",
   });
-  await import("@/lib/polyfills");
-  const { Parser } = await import("youtubei.js/react-native");
+  const Parser = await getParser();
   const parsed = Parser.parseResponse(
     response.data as Parameters<typeof Parser.parseResponse>[0],
   ) as unknown as { contents?: unknown };
@@ -290,7 +291,7 @@ async function resolveMoodCategoryTarget(
       };
       if (
         btn?.button_text &&
-        labelPattern.test(btn.button_text) &&
+        labelPattern.test(btn.button_text.trim()) &&
         btn.endpoint?.payload?.browseId
       ) {
         return {
@@ -374,18 +375,21 @@ async function fetchChartsBrowse(
 export async function fetchMoodPlaylistOrBrowse(
   browseId: string,
   params?: string,
+  title?: string,
 ): Promise<{
   title: string;
   sections: HomeSection[];
 }> {
   const yt = await getInnertube();
-  if (browseId === "FEmusic_charts") {
-    return fetchChartsBrowse(yt);
-  }
+  if (browseId === "FEmusic_charts") return fetchChartsBrowse(yt);
   let targetBrowseId = browseId;
   let targetParams = params;
-  if (browseId === "FEmusic_moods_and_genres_category" && !params) {
-    const resolved = await resolveMoodCategoryTarget(yt, /^chill$/i);
+  const trimmedTitle = title?.trim();
+  if (browseId === "FEmusic_moods_and_genres_category" && !params && trimmedTitle) {
+    const resolved = await resolveMoodCategoryTarget(
+      yt,
+      new RegExp(`^${escapeRegExp(trimmedTitle)}$`, "i"),
+    );
     if (resolved) {
       targetBrowseId = resolved.browseId;
       targetParams = resolved.params;
@@ -480,25 +484,15 @@ export async function fetchYtmLyrics(
   videoId: string,
   signal?: AbortSignal,
 ): Promise<string | null> {
-  if (signal?.aborted) {
-    const err = new Error("Aborted");
-    err.name = "AbortError";
-    throw err;
-  }
+  if (signal?.aborted) throw createAbortError();
   try {
     const yt = await getInnertube();
     const shelf = await yt.music.getLyrics(videoId);
-    if (signal?.aborted) {
-      const err = new Error("Aborted");
-      err.name = "AbortError";
-      throw err;
-    }
+    if (signal?.aborted) throw createAbortError();
     const text = shelf?.description?.toString()?.trim();
     return text || null;
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") {
-      throw err;
-    }
+    if (err instanceof Error && err.name === "AbortError") throw err;
     return null;
   }
 }

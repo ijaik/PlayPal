@@ -1,7 +1,10 @@
 const GITHUB_OWNER = "ijaik";
 const GITHUB_REPO = "PlayPal";
+export const GITHUB_PROFILE_URL = `https://github.com/${GITHUB_OWNER}`;
+export const GITHUB_REPO_URL = `${GITHUB_PROFILE_URL}/${GITHUB_REPO}`;
+export const GITHUB_LICENSE_URL = `${GITHUB_REPO_URL}/blob/main/LICENSE`;
 export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
-export const GITHUB_RELEASES_PAGE_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+export const GITHUB_RELEASES_PAGE_URL = `${GITHUB_REPO_URL}/releases/latest`;
 export const UPDATE_CHECK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 type GitHubReleaseAsset = {
   name?: string;
@@ -68,6 +71,7 @@ export function isNewerVersion(
 export function selectApkDownloadUrl(release: GitHubReleasePayload): {
   url: string;
   isDirectApk: boolean;
+  multipleApks?: boolean;
 } {
   const apkAssets = (release.assets ?? []).filter(
     (asset): asset is { name: string; browser_download_url: string } =>
@@ -76,16 +80,15 @@ export function selectApkDownloadUrl(release: GitHubReleasePayload): {
       typeof asset.browser_download_url === "string" &&
       asset.browser_download_url.startsWith("https://"),
   );
-  if (apkAssets.length > 0) {
-    const preferred =
-      apkAssets.find((a) => /universal|arm64/i.test(a.name)) ?? apkAssets[0];
-    return { url: preferred.browser_download_url, isDirectApk: true };
-  }
   const fallback =
     typeof release.html_url === "string" &&
     release.html_url.startsWith("https://")
       ? release.html_url
       : GITHUB_RELEASES_PAGE_URL;
+  if (apkAssets.length === 1)
+    return { url: apkAssets[0].browser_download_url, isDirectApk: true };
+  if (apkAssets.length > 1)
+    return { url: fallback, isDirectApk: false, multipleApks: true };
   return { url: fallback, isDirectApk: false };
 }
 export function buildUpdateMessage(

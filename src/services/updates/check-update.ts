@@ -25,14 +25,14 @@ export function getInstalledAppVersion(): string {
 }
 let activeAutoCheck: Promise<UpdateCheckOutcome> | null = null;
 let activeManualCheck: Promise<UpdateCheckOutcome> | null = null;
-async function openDownloadUrl(url: string): Promise<void> {
+export async function openExternalUrl(
+  url: string,
+  fallbackMessage = `Download the latest APK manually at:\n${GITHUB_RELEASES_PAGE_URL}`,
+): Promise<void> {
   try {
     await Linking.openURL(url);
   } catch {
-    Alert.alert(
-      "Unable to Open Browser",
-      `Download the latest APK manually at:\n${GITHUB_RELEASES_PAGE_URL}`,
-    );
+    Alert.alert("Unable to Open Browser", fallbackMessage);
   }
 }
 async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
@@ -100,24 +100,31 @@ async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
     ) {
       return { status: "skipped" };
     }
-    const { url, isDirectApk } = selectApkDownloadUrl(release);
+    const { url, isDirectApk, multipleApks } = selectApkDownloadUrl(release);
+    const message =
+      buildUpdateMessage(release.tag_name, currentVersion, release.body) +
+      (multipleApks
+        ? "\n\nChoose arm64-v8a for modern 64-bit phones or armeabi-v7a for older 32-bit phones."
+        : "");
     Alert.alert(
       `Update Available (v${latestVersion})`,
-      buildUpdateMessage(release.tag_name, currentVersion, release.body),
+      message,
       [
         {
           text: "Later",
           style: "cancel",
           onPress: () => {
-            if (!force) {
-              settingsStorage.setDismissedUpdateVersion(latestVersion);
-            }
+            if (!force) settingsStorage.setDismissedUpdateVersion(latestVersion);
           },
         },
         {
-          text: isDirectApk ? "Download APK" : "View Release",
+          text: isDirectApk
+            ? "Download APK"
+            : multipleApks
+              ? "Choose APK"
+              : "View Release",
           onPress: () => {
-            void openDownloadUrl(url);
+            void openExternalUrl(url);
           },
         },
       ],

@@ -180,12 +180,19 @@ mock.module("@/lib/query-client", () => ({
   queryClient: { invalidateQueries: async () => {} },
 }));
 mock.module("@/lib/http", () => ({
+  createAbortError: (message = "Aborted") => {
+    const err = new Error(message);
+    err.name = "AbortError";
+    return err;
+  },
   fetchWithTimeout: (url: string, options?: Record<string, unknown>) => {
     httpCalls.push({ url, options });
     return httpFetchImpl(url, options);
   },
 }));
+const realApi = await import("@/services/ytmusic/api");
 mock.module("@/services/ytmusic/api", () => ({
+  ...realApi,
   fetchYtmLyrics: (videoId: string, signal?: AbortSignal) => {
     ytmCalls.push({ videoId, signal });
     return ytmLyricsImpl(videoId, signal);
@@ -205,6 +212,7 @@ mock.module("@/stores/use-library-store", () => ({
   useLibraryStore: { getState: () => libraryState },
 }));
 const db = await import("@/services/storage/database");
+const audioCache = await import("@/services/storage/audio-cache");
 const downloads = await import("@/services/storage/downloads");
 const streamResolver = await import("@/services/ytmusic/stream-resolver");
 const { playbackController } = await import("@/services/audio/playback-controller");
@@ -635,7 +643,7 @@ describe("PlayPal SQLite state helpers", () => {
     expect(results.filter(Boolean).length).toBe(1);
     expect((await db.getLikedTracks()).map((t) => t.videoId)).not.toContain(track.videoId);
   });
-  test("prunes cached tracks whose files are missing or too small", async () => {
+  test("prunes invalid cached tracks only when pruneInvalidAudioCache runs", async () => {
     const valid = makeTrack("cache-valid");
     const missing = makeTrack("cache-missing");
     await seedAudioCache(valid);
@@ -648,11 +656,20 @@ describe("PlayPal SQLite state helpers", () => {
       cachedAt: 1,
       lastPlayedAt: 3,
     });
+    const beforePrune = await db.getCachedTracksPage(100, 0);
+    expect(beforePrune.map((t) => t.videoId)).toContain(valid.videoId);
+    expect(beforePrune.map((t) => t.videoId)).toContain(missing.videoId);
+    expect(await db.getCachedTracksCount()).toBeGreaterThanOrEqual(2);
+    await db.pruneInvalidAudioCache();
     const page = await db.getCachedTracksPage(100, 0);
     expect(page.map((t) => t.videoId)).toContain(valid.videoId);
     expect(page.map((t) => t.videoId)).not.toContain(missing.videoId);
     expect(await db.getAudioCacheEntry(missing.videoId)).toBeNull();
     memFs.memDelete(`file:///document/audio-cache/${valid.videoId}.m4a`);
+    expect((await db.getCachedTracksPage(100, 0)).map((t) => t.videoId)).toContain(
+      valid.videoId,
+    );
+    await db.pruneInvalidAudioCache();
     const afterDelete = await db.getCachedTracksPage(100, 0);
     expect(afterDelete.map((t) => t.videoId)).not.toContain(valid.videoId);
     expect(await db.getAudioCacheEntry(valid.videoId)).toBeNull();
@@ -800,6 +817,70 @@ describe("Download and cache storage lifecycle", () => {
     expect(downloaded.map((d) => d.videoId)).toContain(track.videoId);
     expect(downloaded[0].download.localUri).toBe(uri);
     expect(expoFetchCalls).toHaveLength(1);
+  });
+  test("formats gigabyte cache limits cleanly", () => {
+    expect(audioCache.formatBytes(2 * 1024 * 1024 * 1024)).toBe("2 GB");
+    expect(audioCache.formatBytes(1536 * 1024 * 1024)).toBe("1.5 GB");
+  });
+  test("writeChunkedStreamToFile distinguishes chunk timeout from external abort", async () => {
+    const target = new memFs.File(
+      memFs.Paths.document,
+      "downloads/stall.part",
+    ) as unknown as import("expo-file-system").File;
+    const stream = {
+      videoId: "stall-1",
+      url: "https://example.com/stall",
+      mimeType: "audio/mp4",
+      clientUsed: "NEWPIPE-140",
+      expiresAt: Number.MAX_SAFE_INTEGER,
+      isOffline: false,
+      contentLength: 8,
+    };
+    expoFetchImpl = async (_url, options) => {
+      const sig = options?.signal as AbortSignal | undefined;
+      return {
+        ok: true,
+        status: 206,
+        headers: { get: () => "bytes 0-7/8" },
+        bytes: () =>
+          new Promise<Uint8Array>((_resolve, reject) => {
+            sig?.addEventListener(
+              "abort",
+              () => {
+                const err = new Error("Aborted");
+                err.name = "AbortError";
+                reject(err);
+              },
+              { once: true },
+            );
+          }),
+      };
+    };
+    let timeoutErr: unknown = null;
+    try {
+      await downloads.writeChunkedStreamToFile(stream, target, undefined, undefined, 25);
+    } catch (err) {
+      timeoutErr = err;
+    }
+    expect(timeoutErr).toBeInstanceOf(Error);
+    expect((timeoutErr as Error).name).not.toBe("AbortError");
+    expect((timeoutErr as Error).message).toContain("timed out");
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 10);
+    let abortErr: unknown = null;
+    try {
+      await downloads.writeChunkedStreamToFile(
+        stream,
+        target,
+        undefined,
+        controller.signal,
+        5000,
+      );
+    } catch (err) {
+      abortErr = err;
+    }
+    expect(abortErr).toBeInstanceOf(Error);
+    expect((abortErr as Error).name).toBe("AbortError");
   });
 });
 function makeCallbacks() {
@@ -1108,5 +1189,82 @@ describe("Player queue and radio store", () => {
     expect(usePlayerStore.getState().isResolving).toBe(false);
     expect(playTrackCalls).toHaveLength(1);
     expect(playTrackCalls[0]?.[0]).toMatchObject({ videoId: "other" });
+  });
+  test("playNext and removeFromQueue keep originalQueue synced across shuffle toggles", () => {
+    const a = makeTrack("a");
+    const b = makeTrack("b");
+    const c = makeTrack("c");
+    const d = makeTrack("d");
+    usePlayerStore.setState({
+      queue: [a, b, c],
+      originalQueue: [a, b, c],
+      queueIndex: 0,
+      currentTrack: a,
+      shuffle: false,
+    });
+    usePlayerStore.getState().playNext(d);
+    usePlayerStore.getState().removeFromQueue(2);
+    usePlayerStore.getState().toggleShuffle();
+    expect(usePlayerStore.getState().queue.map((t) => t.videoId).sort()).toEqual([
+      "a",
+      "c",
+      "d",
+    ]);
+    usePlayerStore.getState().toggleShuffle();
+    expect(usePlayerStore.getState().queue.map((t) => t.videoId)).toEqual([
+      "a",
+      "d",
+      "c",
+    ]);
+    usePlayerStore.getState().toggleShuffle();
+    const shuffled = usePlayerStore.getState().queue;
+    const e = makeTrack("e");
+    usePlayerStore.getState().playNext(e);
+    const removeIdx = usePlayerStore
+      .getState()
+      .queue.findIndex((t) => t.videoId === "c");
+    usePlayerStore.getState().removeFromQueue(removeIdx);
+    expect(shuffled.length).toBe(3);
+    usePlayerStore.getState().toggleShuffle();
+    const finalIds = usePlayerStore.getState().queue.map((t) => t.videoId);
+    expect(finalIds).toContain("e");
+    expect(finalIds).not.toContain("c");
+  });
+  test("radio top-up updates originalQueue in both unshuffled and shuffled modes", async () => {
+    const a = makeTrack("a");
+    const b = makeTrack("b");
+    const r1 = makeTrack("r1");
+    const r2 = makeTrack("r2");
+    libraryState.autoRadio = true;
+    fetchRadioImpl = async () => [a, r1];
+    usePlayerStore.setState({
+      queue: [a],
+      originalQueue: [a],
+      queueIndex: 0,
+      currentTrack: a,
+      shuffle: false,
+    });
+    await usePlayerStore.getState().playTrack(a, [a], 0);
+    await wait(20);
+    expect(usePlayerStore.getState().originalQueue.map((t) => t.videoId)).toEqual([
+      "a",
+      "r1",
+    ]);
+    fetchRadioImpl = async () => [a, b, r1, r2];
+    usePlayerStore.setState({
+      queue: [a, b],
+      originalQueue: [b, a],
+      queueIndex: 0,
+      currentTrack: a,
+      shuffle: true,
+    });
+    await usePlayerStore.getState().skipNext();
+    await wait(20);
+    expect(usePlayerStore.getState().originalQueue.map((t) => t.videoId)).toEqual([
+      "b",
+      "a",
+      "r1",
+      "r2",
+    ]);
   });
 });

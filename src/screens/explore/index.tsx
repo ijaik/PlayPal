@@ -78,7 +78,7 @@ export default function ExploreScreen() {
         Icon: Flame,
       },
     ];
-  }, [moods, topButtons]);
+  }, [topButtons]);
   const moodColumns = useMemo<MoodGenreItem[][]>(
     () => chunkIntoColumns(moods, MOOD_ROWS),
     [moods],

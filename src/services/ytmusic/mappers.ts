@@ -246,6 +246,27 @@ export function mapToMediaCard(raw: unknown): MediaCardItem | null {
     track,
   };
 }
+export function stripPlaylistPrefix(playlistId: string): string {
+  const trimmed = playlistId.trim();
+  return trimmed.startsWith("VL") ? trimmed.slice(2) : trimmed;
+}
+function resolveSectionLayout(
+  title: string,
+  items: MediaCardItem[],
+): HomeSection["layout"] {
+  const trackRatio =
+    items.filter((it) => it.kind === "song" || it.kind === "video").length /
+    items.length;
+  return /quick picks/i.test(title) || trackRatio > 0.75 ? "tracks" : "carousel";
+}
+function joinHeaderSubtitles(header?: {
+  subtitle?: TextLike;
+  second_subtitle?: TextLike;
+}): string {
+  return [header?.subtitle?.toString()?.trim(), header?.second_subtitle?.toString()?.trim()]
+    .filter(Boolean)
+    .join(" • ");
+}
 export function mapHomeSections(
   rawSections: unknown[] | undefined,
 ): HomeSection[] {
@@ -278,16 +299,11 @@ export function mapHomeSections(
       .map(mapToMediaCard)
       .filter((x): x is MediaCardItem => x !== null);
     if (items.length === 0) continue;
-    const trackRatio =
-      items.filter((it) => it.kind === "song" || it.kind === "video").length /
-      items.length;
-    const layout: HomeSection["layout"] =
-      /quick picks/i.test(title) || trackRatio > 0.75 ? "tracks" : "carousel";
     sections.push({
       id: `${i}-${title}`,
       title,
       strapline: sec.header?.strapline?.toString()?.trim(),
-      layout,
+      layout: resolveSectionLayout(title, items),
       items,
     });
   }
@@ -336,16 +352,13 @@ export function mapExplore(rawExplore: {
       const items = contents
         .map(mapToMediaCard)
         .filter((x): x is MediaCardItem => x !== null);
-      if (items.length > 0) {
+      if (items.length > 0)
         sections.push({
           id: `explore-${i}-${title}`,
           title,
-          layout: items.every((x) => x.kind === "song" || x.kind === "video")
-            ? "tracks"
-            : "carousel",
+          layout: resolveSectionLayout(title, items),
           items,
         });
-      }
     }
   }
   return { sections, moods, topButtons };
@@ -462,33 +475,27 @@ export function mapAlbumDetails(
     640,
   );
   const albumTitle = raw.header?.title?.toString()?.trim() || "Album";
-  const subtitleParts = [
-    raw.header?.subtitle?.toString()?.trim(),
-    raw.header?.second_subtitle?.toString()?.trim(),
-  ].filter(Boolean);
+  const fallbackArtist = raw.header?.author?.name
+    ? { id: raw.header.author.channel_id, name: raw.header.author.name }
+    : null;
   const tracks: Track[] = [];
   for (const item of raw.contents ?? []) {
     const t = mapToTrack(item);
     if (!t) continue;
+    const useFallback = t.artists[0]?.name === "Unknown Artist" && fallbackArtist;
     tracks.push({
       ...t,
       artworkUrl: t.artworkUrl || artworkUrl,
       artworkThumbUrl: t.artworkThumbUrl || artworkUrl,
       album: t.album ?? { id: browseId, name: albumTitle },
-      artists:
-        t.artists[0]?.name === "Unknown Artist" && raw.header?.author?.name
-          ? [{ id: raw.header.author.channel_id, name: raw.header.author.name }]
-          : t.artists,
-      artistNames:
-        t.artists[0]?.name === "Unknown Artist" && raw.header?.author?.name
-          ? raw.header.author.name
-          : t.artistNames,
+      artists: useFallback ? [fallbackArtist] : t.artists,
+      artistNames: useFallback ? fallbackArtist.name : t.artistNames,
     });
   }
   return {
     browseId,
     title: albumTitle,
-    subtitle: subtitleParts.join(" • "),
+    subtitle: joinHeaderSubtitles(raw.header),
     artworkUrl,
     tracks,
   };
@@ -511,16 +518,12 @@ export function mapPlaylistDetails(
     raw.header?.thumbnails ?? raw.header?.thumbnail,
     640,
   );
-  const subtitleParts = [
-    raw.header?.subtitle?.toString()?.trim(),
-    raw.header?.second_subtitle?.toString()?.trim(),
-  ].filter(Boolean);
   const rawItems = raw.items ?? raw.contents ?? [];
   const tracks = rawItems.map(mapToTrack).filter((t): t is Track => t !== null);
   return {
     playlistId,
     title: raw.header?.title?.toString()?.trim() || "Playlist",
-    subtitle: subtitleParts.join(" • "),
+    subtitle: joinHeaderSubtitles(raw.header),
     artworkUrl: artworkUrl || tracks[0]?.artworkUrl || "",
     tracks,
   };

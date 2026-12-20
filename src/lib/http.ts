@@ -1,3 +1,8 @@
+export function createAbortError(message = "Aborted"): Error {
+  const err = new Error(message);
+  err.name = "AbortError";
+  return err;
+}
 type FetchWithTimeoutOptions = {
   headers?: Record<string, string>;
   timeoutMs?: number;

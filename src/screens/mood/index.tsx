@@ -17,7 +17,7 @@ export default function MoodScreen() {
   }>();
   const resolvedBrowseId = browseId ?? "";
   const { data, isPending, isRefetching, error, refetch } = useQuery(
-    moodBrowseQueryOptions(resolvedBrowseId, params || undefined),
+    moodBrowseQueryOptions(resolvedBrowseId, params || undefined, title || undefined),
   );
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const headerTitle = title || data?.title || "Explore";

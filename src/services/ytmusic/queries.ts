@@ -16,8 +16,8 @@ export const ytmusicKeys = {
   all: ["ytmusic"] as const,
   home: (filter: string | null) => ["ytmusic", "home", filter ?? "all"] as const,
   explore: () => ["ytmusic", "explore"] as const,
-  mood: (browseId: string, params?: string) =>
-    ["ytmusic", "mood", browseId, params ?? ""] as const,
+  mood: (browseId: string, params?: string, title?: string) =>
+    ["ytmusic", "mood", browseId, params ?? "", title ?? ""] as const,
   suggestions: (query: string) => ["ytmusic", "suggestions", query] as const,
   search: (query: string, filter: SearchFilter) =>
     ["ytmusic", "search", query, filter] as const,
@@ -40,10 +40,14 @@ export function exploreQueryOptions() {
     queryFn: () => fetchExplore(),
   });
 }
-export function moodBrowseQueryOptions(browseId: string, params?: string) {
+export function moodBrowseQueryOptions(
+  browseId: string,
+  params?: string,
+  title?: string,
+) {
   return queryOptions({
-    queryKey: ytmusicKeys.mood(browseId, params),
-    queryFn: () => fetchMoodPlaylistOrBrowse(browseId, params),
+    queryKey: ytmusicKeys.mood(browseId, params, title),
+    queryFn: () => fetchMoodPlaylistOrBrowse(browseId, params, title),
     enabled: Boolean(browseId),
   });
 }

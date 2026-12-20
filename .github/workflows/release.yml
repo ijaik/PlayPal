@@ -44,7 +44,7 @@ jobs:
             exit 1
           fi
 
-      - name: Build production APK on EAS Cloud
+      - name: Build production APKs on EAS Cloud
         run: |
           eas build --platform android --profile production --non-interactive --json > build.json
           BUILD_URL=$(jq -r '.[0].artifacts.buildUrl // .[0].buildUrl // empty' build.json)
@@ -53,25 +53,48 @@ jobs:
             exit 1
           fi
           SAFE_REF="${GITHUB_REF_NAME//\//-}"
-          APK_NAME="PlayPal-${SAFE_REF}.apk"
-          curl -fL "$BUILD_URL" -o "$APK_NAME"
-          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          curl -fL "$BUILD_URL" -o eas-artifact
+          mkdir -p release-apks
+          if tar -tzf eas-artifact >/dev/null 2>&1; then
+            mkdir -p apk-out
+            tar -xzf eas-artifact -C apk-out
+            find apk-out -type f -name '*.apk' | while read -r APK_FILE; do
+              BASE=$(basename "$APK_FILE")
+              if [[ "$BASE" == *arm64-v8a* ]]; then
+                cp "$APK_FILE" "release-apks/PlayPal-${SAFE_REF}-arm64-v8a.apk"
+              elif [[ "$BASE" == *armeabi-v7a* ]]; then
+                cp "$APK_FILE" "release-apks/PlayPal-${SAFE_REF}-armeabi-v7a.apk"
+              else
+                cp "$APK_FILE" "release-apks/PlayPal-${SAFE_REF}-${BASE}"
+              fi
+            done
+          else
+            mv eas-artifact "release-apks/PlayPal-${SAFE_REF}.apk"
+          fi
+          APK_COUNT=$(find release-apks -type f -name '*.apk' | wc -l)
+          if [ "$APK_COUNT" -eq 0 ]; then
+            echo "No APK files found in EAS artifact" >&2
+            exit 1
+          fi
+          ls -lh release-apks
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          SAFE_REF="${GITHUB_REF_NAME//\//-}"
+          RELEASE_NOTES="Choose the APK matching your phone:\n- \`PlayPal-${SAFE_REF}-arm64-v8a.apk\` — Modern 64-bit Android phones (recommended)\n- \`PlayPal-${SAFE_REF}-armeabi-v7a.apk\` — Older 32-bit Android phones"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$APK_NAME" --clobber
+            gh release upload "$GITHUB_REF_NAME" release-apks/*.apk --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "$APK_NAME" --title "PlayPal $GITHUB_REF_NAME" --generate-notes
+            gh release create "$GITHUB_REF_NAME" release-apks/*.apk --title "PlayPal $GITHUB_REF_NAME" --notes "$(printf '%b' "$RELEASE_NOTES")" --generate-notes
           fi
 
       - name: Upload APK workflow artifact
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@v4
         with:
-          name: PlayPal-android-apk
-          path: ${{ env.APK_NAME }}
+          name: PlayPal-android-apks
+          path: release-apks/*.apk
           retention-days: 14

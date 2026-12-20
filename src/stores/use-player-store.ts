@@ -23,6 +23,7 @@ import {
 } from "@/services/storage/downloads";
 import { settingsStorage } from "@/services/storage/settings";
 import { fetchUpNextRadio } from "@/services/ytmusic/api";
+import { shuffledCopy } from "@/services/ytmusic/surprise-utils";
 import type { LyricsResult, RepeatMode, Track } from "@/types/music";
 import { useLibraryStore } from "./use-library-store";
 import { useProgressStore } from "./use-progress-store";
@@ -90,11 +91,7 @@ function shufflePreservingCurrent(
   currentIndex: number,
 ): Track[] {
   const current = tracks[currentIndex];
-  const rest = tracks.filter((_, idx) => idx !== currentIndex);
-  for (let i = rest.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [rest[i], rest[j]] = [rest[j], rest[i]];
-  }
+  const rest = shuffledCopy(tracks.filter((_, idx) => idx !== currentIndex));
   return current ? [current, ...rest] : rest;
 }
 async function findLocalTrackIndexInQueue(
@@ -161,8 +158,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           state.currentTrack?.videoId === track.videoId
         ) {
           const updatedQueue = [...currentQueue, ...additions];
+          const origSeen = new Set(state.originalQueue.map((t) => t.videoId));
+          const origAdditions = additions.filter((t) => !origSeen.has(t.videoId));
+          const nextOriginalQueue = !state.shuffle
+            ? updatedQueue
+            : origAdditions.length > 0
+              ? [...state.originalQueue, ...origAdditions]
+              : state.originalQueue;
           commitQueueUpdate(
-            { queue: updatedQueue },
+            { queue: updatedQueue, originalQueue: nextOriginalQueue },
             updatedQueue,
             state.queueIndex,
             state.repeatMode,
@@ -574,7 +578,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       );
     },
     playNext: (track) => {
-      const { queue, queueIndex } = get();
+      const { queue, originalQueue, queueIndex, shuffle } = get();
       if (queue.length === 0) {
         void get().playTrack(track);
         return;
@@ -588,19 +592,36 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       );
       const insertAt = Math.min(filtered.length, newCurIdx + 1);
       filtered.splice(insertAt, 0, track);
+      const nextOriginalQueue = !shuffle
+        ? filtered
+        : originalQueue.some((t) => t.videoId === track.videoId)
+          ? originalQueue
+          : [...originalQueue, track];
       commitQueueUpdate(
-        { queue: filtered, queueIndex: newCurIdx },
+        {
+          queue: filtered,
+          queueIndex: newCurIdx,
+          originalQueue: nextOriginalQueue,
+        },
         filtered,
         newCurIdx,
       );
     },
     removeFromQueue: (index) => {
-      const { queue, queueIndex } = get();
+      const { queue, originalQueue, queueIndex, shuffle } = get();
       if (index < 0 || index >= queue.length || index === queueIndex) return;
+      const removed = queue[index];
       const nextQueue = queue.filter((_, i) => i !== index);
       const nextIndex = index < queueIndex ? queueIndex - 1 : queueIndex;
+      const nextOriginalQueue = !shuffle
+        ? nextQueue
+        : originalQueue.filter((t) => t.videoId !== removed.videoId);
       commitQueueUpdate(
-        { queue: nextQueue, queueIndex: nextIndex },
+        {
+          queue: nextQueue,
+          queueIndex: nextIndex,
+          originalQueue: nextOriginalQueue,
+        },
         nextQueue,
         nextIndex,
       );

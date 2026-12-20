@@ -31,6 +31,10 @@ import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { MediaCardItem, SearchFilter, Track } from "@/types/music";
+import {
+  getActiveDebouncedQuery,
+  shouldResetSubmittedSearch,
+} from "./search-state";
 const FILTERS: { key: SearchFilter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "songs", label: "Songs" },
@@ -103,8 +107,11 @@ export default function SearchScreen() {
     }, 220);
     return () => clearTimeout(timer);
   }, [query, submittedQuery]);
-  const activeDebounced =
-    query.trim() && query.trim() !== submittedQuery ? debouncedQuery : "";
+  const activeDebounced = getActiveDebouncedQuery(
+    query,
+    submittedQuery,
+    debouncedQuery,
+  );
   const suggestionsQuery = useQuery(
     searchSuggestionsQueryOptions(activeDebounced),
   );
@@ -116,7 +123,7 @@ export default function SearchScreen() {
   const handleQueryChange = (text: string) => {
     clearConsumedParam();
     setQuery(text);
-    if (!text.trim()) {
+    if (shouldResetSubmittedSearch(text, submittedQuery)) {
       setDebouncedQuery("");
       setSubmittedQuery("");
     }

@@ -1,4 +1,5 @@
 import { Directory, File } from "expo-file-system";
+export const MIN_VALID_AUDIO_BYTES = 1024;
 export function sanitizeId(id: string, allowDot = false): string {
   return allowDot
     ? id.replace(/[^a-zA-Z0-9._-]/g, "_")
@@ -16,15 +17,15 @@ export function ensureSubdir(base: Directory, name: string): Directory {
   }
   return dir;
 }
+export function audioFileName(videoId: string, mimeType: string): string {
+  return `${sanitizeId(videoId)}.${extensionForMime(mimeType)}`;
+}
 export function buildAudioFile(
   dir: Directory,
   videoId: string,
   mimeType: string,
 ): File {
-  return new File(
-    dir,
-    `${sanitizeId(videoId)}.${extensionForMime(mimeType)}`,
-  );
+  return new File(dir, audioFileName(videoId, mimeType));
 }
 export function safeDeleteFile(file: File): void {
   if (!file.exists) return;

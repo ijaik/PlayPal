@@ -260,7 +260,6 @@ export function QueueList({
   const swipedIndexSV = useSharedValue(-1);
   const swipeCandidateSV = useSharedValue(-1);
   const swipeXSV = useSharedValue(0);
-  const swipeContextXSV = useSharedValue(0);
   const queueRef = useRef(queue);
   const rowKeys = useMemo(() => {
     const counts = new Map<string, number>();
@@ -483,13 +482,12 @@ export function QueueList({
       const idx = swipeCandidateSV.get();
       if (idx < 0 || idx === queueIndex || draggingIndexSV.get() >= 0) return;
       swipedIndexSV.set(idx);
-      swipeContextXSV.set(0);
       swipeXSV.set(0);
       scheduleOnRN(beginSwipeUI, idx);
     },
     onUpdate: (e) => {
       if (swipedIndexSV.get() < 0) return;
-      swipeXSV.set(Math.min(0, swipeContextXSV.get() + e.translationX));
+      swipeXSV.set(Math.min(0, e.translationX));
     },
     onDeactivate: (e) => {
       const idx = swipedIndexSV.get();

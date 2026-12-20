@@ -10,12 +10,16 @@ import {
 import { clickable, fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ExternalLink,
   HardDrive,
-  Moon,
+  Heart,
+  Info,
   Palette,
   Radio,
   RefreshCw,
+  Scale,
   Trash2,
+  User,
   Volume2,
 } from "lucide-react-native";
 import { type ComponentType, type ReactNode, useState } from "react";
@@ -26,17 +30,22 @@ import {
   composeRadioColors,
   composeSwitchColors,
 } from "@/components/ui/compose-host";
-import { PlayPalWordmark } from "@/components/ui/playpal-logo";
 import { SafeArea } from "@/components/ui/primitives";
 import { confirmClearSongCache } from "@/lib/confirm-clear-cache";
 import {
   formatBytes,
   getAudioCacheUsage,
+  MAX_AUDIO_CACHE_BYTES,
 } from "@/services/storage/audio-cache";
 import {
   checkAndPromptForUpdate,
   getInstalledAppVersion,
+  openExternalUrl,
 } from "@/services/updates/check-update";
+import {
+  GITHUB_LICENSE_URL,
+  GITHUB_PROFILE_URL,
+} from "@/services/updates/release-utils";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { StreamQualityPreference, ThemePreference } from "@/types/music";
@@ -194,6 +203,56 @@ function SwitchSettingRow({
     </ListItem>
   );
 }
+function LinkSettingRow({
+  icon: Icon,
+  title,
+  description,
+  url,
+  tokens,
+}: {
+  icon: ComponentType<{ size?: number; color?: string }>;
+  title: string;
+  description: string;
+  url: string;
+  tokens: Tokens;
+}) {
+  return (
+    <ListItem
+      colors={composeListColors(tokens)}
+      modifiers={[
+        fillMaxWidth(),
+        clickable(() => void openExternalUrl(url, `Open in browser:\n${url}`)),
+      ]}
+    >
+      <ListItem.LeadingContent>
+        <RNHostView matchContents>
+          <View
+            importantForAccessibility="no-hide-descendants"
+            className="h-6 w-6 items-center justify-center"
+          >
+            <Icon size={18} color={tokens.primary} />
+          </View>
+        </RNHostView>
+      </ListItem.LeadingContent>
+      <ListItem.HeadlineContent>
+        <Text style={{ fontWeight: "700" }}>{title}</Text>
+      </ListItem.HeadlineContent>
+      <ListItem.SupportingContent>
+        <Text color={tokens.muted}>{description}</Text>
+      </ListItem.SupportingContent>
+      <ListItem.TrailingContent>
+        <RNHostView matchContents>
+          <View
+            importantForAccessibility="no-hide-descendants"
+            className="h-6 w-6 items-center justify-center"
+          >
+            <ExternalLink size={16} color={tokens.muted} />
+          </View>
+        </RNHostView>
+      </ListItem.TrailingContent>
+    </ListItem>
+  );
+}
 export default function SettingsScreen() {
   const theme = useLibraryStore((s) => s.theme);
   const quality = useLibraryStore((s) => s.quality);
@@ -258,7 +317,7 @@ export default function SettingsScreen() {
           <SwitchSettingRow
             icon={HardDrive}
             title="Cache played songs"
-            description={`${cacheFiles} songs - ${formatBytes(cacheBytes)} of 2 GB`}
+            description={`${cacheFiles} songs - ${formatBytes(cacheBytes)} of ${formatBytes(MAX_AUDIO_CACHE_BYTES)}`}
             value={cacheSongs}
             onValueChange={setCacheSongs}
             tokens={tokens}
@@ -320,17 +379,40 @@ export default function SettingsScreen() {
             </ListItem.SupportingContent>
           </ListItem>
         </SettingsSection>
-        <View className="items-center rounded-3xl border border-border bg-surface py-6">
-          <PlayPalWordmark size="lg" showTagline />
-          <View className="mt-3 flex-row items-center gap-1.5">
-            <Moon size={13} color={tokens.secondary} />
-            <RNText className="text-xs font-medium text-muted">
-              Play Your Moment
-            </RNText>
-          </View>
-          <RNText className="mt-1.5 px-6 text-center font-sans text-xs leading-5 text-muted">
-            Pal (पल) means Moment — directly on your Android device via NewPipe,
-            InnerTube & LRCLIB.
+        <SettingsSection icon={Info} title="About">
+          <LinkSettingRow
+            icon={User}
+            title="Jai"
+            description="github.com/ijaik"
+            url={GITHUB_PROFILE_URL}
+            tokens={tokens}
+          />
+          <HorizontalDivider color={tokens.border} />
+          <LinkSettingRow
+            icon={Scale}
+            title="GNU GPL v3.0"
+            description="GPL-3.0-only · View license"
+            url={GITHUB_LICENSE_URL}
+            tokens={tokens}
+          />
+        </SettingsSection>
+        <View
+          accessible
+          accessibilityLabel="Made with love by Jai"
+          className="flex-row flex-wrap items-center justify-center gap-1"
+        >
+          <RNText className="text-xs font-semibold text-foreground">
+            Made with
+          </RNText>
+          <Heart
+            size={13}
+            color={tokens.primary}
+            fill={tokens.primary}
+            accessible={false}
+            importantForAccessibility="no"
+          />
+          <RNText className="text-xs font-semibold text-foreground">
+            by Jai
           </RNText>
         </View>
       </ScrollView>

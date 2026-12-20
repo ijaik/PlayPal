@@ -1,0 +1,125 @@
+import { File, Paths } from "expo-file-system";
+import { queryClient } from "@/lib/query-client";
+import {
+  cacheDir,
+  cacheRelPath,
+  getCachedStream,
+  saveCachedFile,
+} from "@/services/storage/audio-cache";
+import {
+  MIN_VALID_AUDIO_BYTES,
+  safeDeleteFile,
+  sanitizeId,
+} from "@/services/storage/file-utils";
+import { settingsStorage } from "@/services/storage/settings";
+import { resolveAudioStream } from "@/services/ytmusic/stream-resolver";
+import type { StreamQualityPreference, Track } from "@/types/music";
+import { writeChunkedStreamToFile } from "./chunked-writer";
+import { getLocalDownloadUri, upsertTrack } from "./database";
+const cacheJobs = new Map<string, Promise<void>>();
+const cacheAborts = new Set<AbortController>();
+let cacheQueue: Promise<unknown> = Promise.resolve();
+let cacheEpoch = 0;
+export function getCacheEpoch(): number {
+  return cacheEpoch;
+}
+export function trackCacheAbort(controller: AbortController): void {
+  cacheAborts.add(controller);
+}
+export function untrackCacheAbort(controller: AbortController): void {
+  cacheAborts.delete(controller);
+}
+function enqueueCacheJob<T>(job: () => Promise<T>): Promise<T> {
+  const run = cacheQueue.then(job, job);
+  cacheQueue = run.catch(() => undefined);
+  return run;
+}
+export async function cacheTrackAudio(
+  track: Track,
+  quality: StreamQualityPreference = "high",
+  isOfflineActive: (videoId: string) => boolean = () => false,
+): Promise<void> {
+  if (!settingsStorage.getCacheSongs()) return;
+  const running = cacheJobs.get(track.videoId);
+  if (running) return running;
+  const jobEpoch = cacheEpoch;
+  const task = enqueueCacheJob(async () => {
+    try {
+      if (jobEpoch !== cacheEpoch) return;
+      if (isOfflineActive(track.videoId)) return;
+      if (await getLocalDownloadUri(track.videoId)) return;
+      if (jobEpoch !== cacheEpoch) return;
+      if (await getCachedStream(track.videoId)) return;
+      if (jobEpoch !== cacheEpoch) return;
+      const controller = new AbortController();
+      cacheAborts.add(controller);
+      const part = new File(cacheDir(), `${sanitizeId(track.videoId)}.part`);
+      try {
+        const resolved = await resolveAudioStream(track.videoId, quality, {
+          skipOffline: true,
+          skipCache: true,
+          allowChunked: false,
+        });
+        if (jobEpoch !== cacheEpoch) return;
+        if (
+          resolved.mimeType.startsWith("video/") ||
+          resolved.mimeType.includes("mpegURL") ||
+          resolved.mimeType.includes("m3u8")
+        )
+          return;
+        safeDeleteFile(part);
+        await writeChunkedStreamToFile(resolved, part, undefined, controller.signal);
+        if (jobEpoch !== cacheEpoch) {
+          safeDeleteFile(part);
+          return;
+        }
+        const sizeBytes = part.size ?? 0;
+        if (sizeBytes <= MIN_VALID_AUDIO_BYTES) {
+          safeDeleteFile(part);
+          return;
+        }
+        if (await getLocalDownloadUri(track.videoId)) {
+          safeDeleteFile(part);
+          return;
+        }
+        if (jobEpoch !== cacheEpoch) {
+          safeDeleteFile(part);
+          return;
+        }
+        const relPath = cacheRelPath(track.videoId, resolved.mimeType);
+        const target = new File(Paths.document, relPath);
+        if (target.exists) target.delete();
+        await part.move(target);
+        if (jobEpoch !== cacheEpoch) {
+          safeDeleteFile(target);
+          return;
+        }
+        await upsertTrack(track);
+        await saveCachedFile(track.videoId, relPath, resolved.mimeType, sizeBytes);
+        if (jobEpoch !== cacheEpoch) {
+          safeDeleteFile(target);
+          return;
+        }
+        void queryClient.invalidateQueries({ queryKey: ["library", "cached"] });
+      } catch {
+        safeDeleteFile(part);
+      } finally {
+        cacheAborts.delete(controller);
+      }
+    } finally {
+      if (cacheJobs.get(track.videoId) === task) cacheJobs.delete(track.videoId);
+    }
+  });
+  cacheJobs.set(track.videoId, task);
+  return task;
+}
+export function cancelCacheJobs(): void {
+  cacheEpoch++;
+  for (const controller of cacheAborts) {
+    try {
+      controller.abort();
+    } catch {}
+  }
+  cacheAborts.clear();
+  cacheJobs.clear();
+}
