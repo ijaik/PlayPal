@@ -5,12 +5,14 @@ import { View } from "react-native";
 export function SheetActionRow({
   icon,
   label,
+  trailing,
   textColor,
   surfaceColor,
   onPress,
 }: {
   icon: ReactNode;
   label: string;
+  trailing?: ReactNode;
   textColor: string;
   surfaceColor: string;
   onPress: () => void;
@@ -36,6 +38,9 @@ export function SheetActionRow({
           {label}
         </Text>
       </ListItem.HeadlineContent>
+      {trailing ? (
+        <ListItem.TrailingContent>{trailing}</ListItem.TrailingContent>
+      ) : null}
     </ListItem>
   );
 }

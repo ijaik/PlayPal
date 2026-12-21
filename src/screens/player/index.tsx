@@ -20,12 +20,19 @@ import {
   WifiOff,
   X,
 } from "lucide-react-native";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   BackHandler,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   View,
 } from "react-native";
@@ -86,6 +93,27 @@ const SIDE_TABS = [
   { key: "lyrics" as const, label: "Lyrics", Icon: Mic2 },
   { key: "queue" as const, label: "Queue", Icon: ListMusic },
 ];
+function PaneLayer({
+  active,
+  children,
+}: {
+  active: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        { opacity: active ? 1 : 0, zIndex: active ? 1 : 0 },
+      ]}
+      pointerEvents={active ? "auto" : "none"}
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? "auto" : "no-hide-descendants"}
+    >
+      {children}
+    </View>
+  );
+}
 export default function PlayerScreen() {
   const { isWide, width, height } = useLayoutMetrics();
   const compactHeader = width < 390;
@@ -95,6 +123,10 @@ export default function PlayerScreen() {
   const [artBounds, setArtBounds] = useState({ width: 0, height: 0 });
   const [mode, setMode] = useState<PlayerViewMode>("artwork");
   const [sideMode, setSideMode] = useState<SidePaneMode>("queue");
+  const [mountedPanes, setMountedPanes] = useState(() => ({
+    lyrics: false,
+    queue: isWide,
+  }));
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [speedSheetOpen, setSpeedSheetOpen] = useState(false);
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
@@ -119,7 +151,12 @@ export default function PlayerScreen() {
     backdropAlpha.set(1);
   }, [backdropAlpha, reduced, sheetY]);
   useEffect(() => {
+    const timer = setTimeout(
+      () => setMountedPanes({ lyrics: true, queue: true }),
+      360,
+    );
     return () => {
+      clearTimeout(timer);
       if (sleepOpenTimerRef.current) {
         clearTimeout(sleepOpenTimerRef.current);
         sleepOpenTimerRef.current = null;
@@ -286,6 +323,10 @@ export default function PlayerScreen() {
   ]);
   const handleSelectMode = useCallback(
     (next: PlayerViewMode) => {
+      if (next !== "artwork")
+        setMountedPanes((prev) =>
+          prev[next] ? prev : { ...prev, [next]: true },
+        );
       setMode(next);
       if (next === "lyrics") void loadLyrics();
     },
@@ -293,6 +334,9 @@ export default function PlayerScreen() {
   );
   const handleSelectSideMode = useCallback(
     (next: SidePaneMode) => {
+      setMountedPanes((prev) =>
+        prev[next] ? prev : { ...prev, [next]: true },
+      );
       setSideMode(next);
       if (next === "lyrics") void loadLyrics();
     },
@@ -495,19 +539,6 @@ export default function PlayerScreen() {
             </View>
           )}
         </Animated.View>
-        {!isWide ? (
-          <Pressable
-            onPress={() => handleSelectMode("queue")}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Open queue"
-            className="mt-3 min-h-8 justify-center px-3"
-          >
-            <Text className="text-caption font-medium text-muted">
-              Swipe up for queue · Swipe artwork to skip
-            </Text>
-          </Pressable>
-        ) : null}
       </View>
     </GestureDetector>
   );
@@ -858,32 +889,40 @@ export default function PlayerScreen() {
                     onChange={handleSelectSideMode}
                   />
                 </View>
-                {sideMode === "lyrics" ? (
-                  <LyricsPane
-                    lyrics={lyrics}
-                    loading={lyricsLoading}
-                    onSeek={(sec) => void seekTo(sec)}
-                  />
-                ) : (
-                  <View className="flex-1">
-                    {queueHeader}
-                    <QueueList
-                      queue={queue}
-                      queueIndex={queueIndex}
-                      isPlaying={isPlaying}
-                      onSelect={(idx) => void jumpToQueueIndex(idx)}
-                      onRemove={handleRemoveQueueItem}
-                      onReorder={reorderQueue}
-                      onMorePress={openQueueMore}
-                    />
-                  </View>
-                )}
+                <View className="relative flex-1 overflow-hidden">
+                  {mountedPanes.lyrics ? (
+                    <PaneLayer active={sideMode === "lyrics"}>
+                      <LyricsPane
+                        lyrics={lyrics}
+                        loading={lyricsLoading}
+                        active={sideMode === "lyrics"}
+                        onSeek={(sec) => void seekTo(sec)}
+                      />
+                    </PaneLayer>
+                  ) : null}
+                  {mountedPanes.queue ? (
+                    <PaneLayer active={sideMode === "queue"}>
+                      <View className="flex-1">
+                        {queueHeader}
+                        <QueueList
+                          queue={queue}
+                          queueIndex={queueIndex}
+                          isPlaying={isPlaying}
+                          onSelect={(idx) => void jumpToQueueIndex(idx)}
+                          onRemove={handleRemoveQueueItem}
+                          onReorder={reorderQueue}
+                          onMorePress={openQueueMore}
+                        />
+                      </View>
+                    </PaneLayer>
+                  ) : null}
+                </View>
               </View>
             </View>
           ) : (
             <View className="flex-1 justify-between">
               <View
-                className="flex-1 overflow-hidden"
+                className="relative flex-1 overflow-hidden"
                 onLayout={(e) => {
                   const { width: nextW, height: nextH } = e.nativeEvent.layout;
                   setArtBounds((prev) =>
@@ -894,28 +933,33 @@ export default function PlayerScreen() {
                   );
                 }}
               >
-                {mode === "artwork" ? (
-                  artworkView
-                ) : mode === "lyrics" ? (
-                  <LyricsPane
-                    lyrics={lyrics}
-                    loading={lyricsLoading}
-                    onSeek={(sec) => void seekTo(sec)}
-                  />
-                ) : (
-                  <View className="flex-1 pt-2">
-                    {queueHeader}
-                    <QueueList
-                      queue={queue}
-                      queueIndex={queueIndex}
-                      isPlaying={isPlaying}
-                      onSelect={(idx) => void jumpToQueueIndex(idx)}
-                      onRemove={handleRemoveQueueItem}
-                      onReorder={reorderQueue}
-                      onMorePress={openQueueMore}
+                <PaneLayer active={mode === "artwork"}>{artworkView}</PaneLayer>
+                {mountedPanes.lyrics ? (
+                  <PaneLayer active={mode === "lyrics"}>
+                    <LyricsPane
+                      lyrics={lyrics}
+                      loading={lyricsLoading}
+                      active={mode === "lyrics"}
+                      onSeek={(sec) => void seekTo(sec)}
                     />
-                  </View>
-                )}
+                  </PaneLayer>
+                ) : null}
+                {mountedPanes.queue ? (
+                  <PaneLayer active={mode === "queue"}>
+                    <View className="flex-1 pt-2">
+                      {queueHeader}
+                      <QueueList
+                        queue={queue}
+                        queueIndex={queueIndex}
+                        isPlaying={isPlaying}
+                        onSelect={(idx) => void jumpToQueueIndex(idx)}
+                        onRemove={handleRemoveQueueItem}
+                        onReorder={reorderQueue}
+                        onMorePress={openQueueMore}
+                      />
+                    </View>
+                  </PaneLayer>
+                ) : null}
               </View>
               {controlsBlock}
             </View>

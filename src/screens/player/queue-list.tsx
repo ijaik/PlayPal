@@ -733,22 +733,19 @@ const QueueRow = memo(function QueueRow({
         },
       ],
     };
-  }, [index, reducedMotion, rowHeight]);
+  });
   const swipeStyle = useAnimatedStyle(() => {
     const translateX = swipedIndexSV.get() === index ? swipeXSV.get() : 0;
     return {
       transform: [{ translateX }],
     };
-  }, [index]);
-  const deleteBgStyle = useAnimatedStyle(
-    () => ({
-      opacity:
-        swipedIndexSV.get() === index
-          ? interpolate(-swipeXSV.get(), [12, 72], [0, 1], Extrapolation.CLAMP)
-          : 0,
-    }),
-    [index],
-  );
+  });
+  const deleteBgStyle = useAnimatedStyle(() => ({
+    opacity:
+      swipedIndexSV.get() === index
+        ? interpolate(-swipeXSV.get(), [12, 72], [0, 1], Extrapolation.CLAMP)
+        : 0,
+  }));
   const cardHeight = Math.max(48, rowHeight - 4);
   return (
     <Animated.View

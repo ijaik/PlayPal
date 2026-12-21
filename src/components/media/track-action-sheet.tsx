@@ -24,6 +24,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpToLine,
+  ChevronRight,
   Disc3,
   Download,
   Heart,
@@ -80,7 +81,9 @@ export function TrackActionSheet({
 }: TrackActionSheetProps) {
   const [activeTrack, setActiveTrack] = useState<Track | null>(track);
   const [lastTrack, setLastTrack] = useState<Track | null>(track);
-  const [playlistMode, setPlaylistMode] = useState(false);
+  const [view, setView] = useState<"actions" | "playlists" | "artists">(
+    "actions",
+  );
   const newPlaylistState = useNativeState("");
   const submittingRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
@@ -88,7 +91,7 @@ export function TrackActionSheet({
     setLastTrack(track);
     if (track) {
       setActiveTrack(track);
-      setPlaylistMode(false);
+      setView("actions");
       setSubmitting(false);
     }
   }
@@ -222,7 +225,7 @@ export function TrackActionSheet({
           </RNHostView>
         </Row>
         <HorizontalDivider color={tokens.border} />
-        {playlistMode ? (
+        {view === "playlists" ? (
           <Column
             verticalArrangement={{ spacedBy: 12 }}
             modifiers={[
@@ -284,7 +287,37 @@ export function TrackActionSheet({
             ))}
             <TextButton
               enabled={!submitting}
-              onClick={() => setPlaylistMode(false)}
+              onClick={() => setView("actions")}
+              colors={{ contentColor: tokens.secondary }}
+              modifiers={[fillMaxWidth()]}
+            >
+              <Text>Back to actions</Text>
+            </TextButton>
+          </Column>
+        ) : view === "artists" ? (
+          <Column
+            verticalArrangement={{ spacedBy: 4 }}
+            modifiers={[fillMaxWidth(), padding(0, 8, 0, 8), verticalScroll()]}
+          >
+            {linkedArtists.map((artist) => (
+              <SheetActionRow
+                key={artist.id}
+                icon={<UserRound size={20} color={tokens.secondary} />}
+                label={artist.name}
+                textColor={tokens.foreground}
+                surfaceColor={tokens.surface}
+                onPress={() => {
+                  closeAll();
+                  onBeforeNavigate?.();
+                  router.push({
+                    pathname: "/artist/[id]",
+                    params: { id: artist.id },
+                  });
+                }}
+              />
+            ))}
+            <TextButton
+              onClick={() => setView("actions")}
               colors={{ contentColor: tokens.secondary }}
               modifiers={[fillMaxWidth()]}
             >
@@ -416,7 +449,7 @@ export function TrackActionSheet({
               surfaceColor={tokens.surface}
               onPress={() => {
                 newPlaylistState.set("");
-                setPlaylistMode(true);
+                setView("playlists");
               }}
             />
             {typeof playlistId === "number" && Number.isFinite(playlistId) ? (
@@ -525,23 +558,47 @@ export function TrackActionSheet({
             {linkedArtists.length > 0 || activeTrack.album?.id ? (
               <HorizontalDivider color={tokens.border} />
             ) : null}
-            {linkedArtists.map((artist) => (
+            {linkedArtists.length === 1 ? (
               <SheetActionRow
-                key={artist.id}
                 icon={<UserRound size={20} color={tokens.secondary} />}
-                label={`Go to Artist (${artist.name})`}
+                label={`Go to Artist (${linkedArtists[0].name})`}
                 textColor={tokens.foreground}
                 surfaceColor={tokens.surface}
                 onPress={() => {
+                  const id = linkedArtists[0].id;
                   closeAll();
                   onBeforeNavigate?.();
                   router.push({
                     pathname: "/artist/[id]",
-                    params: { id: artist.id },
+                    params: { id },
                   });
                 }}
               />
-            ))}
+            ) : linkedArtists.length > 1 ? (
+              <SheetActionRow
+                icon={<UserRound size={20} color={tokens.secondary} />}
+                label="Go to Artist"
+                trailing={
+                  <Row
+                    horizontalArrangement={{ spacedBy: 4 }}
+                    verticalAlignment="center"
+                  >
+                    <Text
+                      color={tokens.muted}
+                      style={{ typography: "labelMedium" }}
+                    >
+                      {`${linkedArtists.length} artists`}
+                    </Text>
+                    <RNHostView matchContents>
+                      <ChevronRight size={16} color={tokens.secondary} />
+                    </RNHostView>
+                  </Row>
+                }
+                textColor={tokens.foreground}
+                surfaceColor={tokens.surface}
+                onPress={() => setView("artists")}
+              />
+            ) : null}
             {activeTrack.album?.id ? (
               <SheetActionRow
                 icon={<Disc3 size={20} color={tokens.secondary} />}

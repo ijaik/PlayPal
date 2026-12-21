@@ -162,7 +162,6 @@ export function ComposeModalSheet({
         key={sheetState.generation}
         ref={sheetRef}
         onDismissRequest={onDismiss}
-        skipPartiallyExpanded
         showDragHandle
         containerColor={tokens.surface}
         contentColor={tokens.foreground}

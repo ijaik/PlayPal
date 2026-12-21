@@ -2,6 +2,7 @@ import { Tabs, router } from "expo-router";
 import { Compass, Home, Library, Search, Settings } from "lucide-react-native";
 import { type ComponentProps, type ReactNode, useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MiniPlayer } from "@/components/player/mini-player";
 import { PressableScale } from "@/components/ui/pressable-scale";
@@ -194,13 +195,14 @@ function renderTabBar(props: PlayPalTabBarProps) {
 }
 export default function TabsLayout() {
   const { isExpanded } = useLayoutMetrics();
+  const reduced = useReducedMotion();
   const screenOptions = useMemo(
     () => ({
       headerShown: false,
-      animation: "none" as const,
+      animation: (reduced ? "none" : "shift") as "none" | "shift",
       tabBarPosition: (isExpanded ? "left" : "bottom") as "left" | "bottom",
     }),
-    [isExpanded],
+    [isExpanded, reduced],
   );
   return (
     <Tabs

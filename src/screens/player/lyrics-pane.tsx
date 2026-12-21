@@ -66,14 +66,16 @@ const LyricRow = memo(function LyricRow({
 export function LyricsPane({
   lyrics,
   loading,
+  active = true,
   onSeek,
 }: {
   lyrics: LyricsResult | null;
   loading: boolean;
+  active?: boolean;
   onSeek: (seconds: number) => void;
 }) {
   const activeIndex = useProgressStore((s) =>
-    lyrics?.synced && lyrics.lines.length > 0
+    active && lyrics?.synced && lyrics.lines.length > 0
       ? findActiveLyricIndex(lyrics.lines, s.currentTime)
       : -1,
   );
@@ -97,9 +99,9 @@ export function LyricsPane({
     });
   }, []);
   useEffect(() => {
-    if (autoSync && activeIndex >= 0 && lyrics?.synced)
+    if (active && autoSync && activeIndex >= 0 && lyrics?.synced)
       scrollToActive(activeIndex);
-  }, [activeIndex, autoSync, lyrics?.synced, scrollToActive]);
+  }, [active, activeIndex, autoSync, lyrics?.synced, scrollToActive]);
   useEffect(() => {
     return () => {
       if (retryTimerRef.current) {
@@ -128,7 +130,7 @@ export function LyricsPane({
           keyExtractor={(item, idx) => `${item.timeMs}-${idx}`}
           showsVerticalScrollIndicator={false}
           contentContainerClassName="py-12 gap-3"
-          initialNumToRender={40}
+          initialNumToRender={20}
           onScrollBeginDrag={() => setAutoSync(false)}
           ListFooterComponent={
             <Text className="pt-8 text-center text-caption font-medium text-muted">

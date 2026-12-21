@@ -6,13 +6,17 @@ import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
-import { CollectionActionsBar } from "@/components/ui/collection-actions-bar";
 import { PlaylistActionSheet } from "@/components/ui/playlist-action-sheet";
 import { PlaylistPromptDialog } from "@/components/ui/playlist-prompt-dialog";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import { ExpoImage } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
-import { formatTrackCount } from "@/lib/format";
+import {
+  sortTracks,
+  TrackCollectionHeader,
+  type TrackSortMode,
+} from "@/components/ui/track-collection-header";
+import { useBulkDownload } from "@/hooks/use-bulk-download";
 import { localPlaylistTracksQueryOptions } from "@/services/ytmusic/queries";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
@@ -28,6 +32,7 @@ export default function LocalPlaylistScreen() {
   const { data: tracks = [] } = useQuery(
     localPlaylistTracksQueryOptions(playlistId),
   );
+  const [sortMode, setSortMode] = useState<TrackSortMode>("recent");
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -38,6 +43,12 @@ export default function LocalPlaylistScreen() {
   const showDialog = useUiStore((s) => s.showDialog);
   const showToast = useUiStore((s) => s.showToast);
   const { foreground, muted } = useThemeTokens();
+  const sortedTracks = useMemo(
+    () => sortTracks(tracks, sortMode),
+    [tracks, sortMode],
+  );
+  const { bulk, missingCount, downloadDisabled, downloadAll } =
+    useBulkDownload(sortedTracks);
   const coverUri = playlist?.artworkUrl || tracks[0]?.artworkUrl || "";
   const screenOptions = useMemo(
     () => ({
@@ -77,41 +88,45 @@ export default function LocalPlaylistScreen() {
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
       <FlashList
-        data={tracks}
+        data={sortedTracks}
         keyExtractor={(track) => track.videoId}
         contentContainerStyle={{ paddingBottom: 48 }}
         ListHeaderComponent={
-          <View className="w-full max-w-5xl items-center self-center px-6 pb-5 pt-4">
-            <View className="h-44 w-44 items-center justify-center overflow-hidden rounded-3xl border border-border bg-surface-elevated">
-              {coverUri ? (
-                <ExpoImage
-                  source={{ uri: coverUri }}
-                  className="h-full w-full"
-                  contentFit="cover"
-                />
-              ) : (
-                <ListMusic size={44} color={muted} />
-              )}
+          <View className="w-full max-w-5xl self-center px-4 pb-3 pt-4">
+            <View className="items-center pb-4">
+              <View className="h-44 w-44 items-center justify-center overflow-hidden rounded-3xl border border-border bg-surface-elevated">
+                {coverUri ? (
+                  <ExpoImage
+                    source={{ uri: coverUri }}
+                    className="h-full w-full"
+                    contentFit="cover"
+                  />
+                ) : (
+                  <ListMusic size={44} color={muted} />
+                )}
+              </View>
+              <Text
+                numberOfLines={2}
+                className="mt-4 px-2 text-center text-heading font-extrabold tracking-tight text-foreground"
+              >
+                {playlist?.name ?? "Local Playlist"}
+              </Text>
             </View>
-            <Text
-              numberOfLines={2}
-              className="mt-4 text-center text-heading font-extrabold tracking-tight text-foreground"
-            >
-              {playlist?.name ?? "Local Playlist"}
-            </Text>
-            <Text className="mt-1 text-xs font-medium text-muted">
-              {formatTrackCount(tracks.length)} · On this device
-            </Text>
-            {tracks.length > 0 ? (
-              <CollectionActionsBar
-                className="mt-5"
-                playLabel="Play all"
-                playAccessibilityLabel={`Play all songs in ${playlist?.name ?? "playlist"}`}
-                shuffleAccessibilityLabel={`Shuffle songs in ${playlist?.name ?? "playlist"}`}
-                onPlay={() => void playCollection(tracks, false)}
-                onShuffle={() => void playCollection(tracks, true)}
-              />
-            ) : null}
+            <TrackCollectionHeader
+              trackCount={sortedTracks.length}
+              metaSuffix="On this device"
+              sortMode={sortMode}
+              onSortChange={setSortMode}
+              onPlay={() => void playCollection(sortedTracks, false)}
+              onShuffle={() => void playCollection(sortedTracks, true)}
+              playAccessibilityLabel={`Play all songs in ${playlist?.name ?? "playlist"}`}
+              shuffleAccessibilityLabel={`Shuffle songs in ${playlist?.name ?? "playlist"}`}
+              showDownloadAll
+              missingCount={missingCount}
+              downloadDisabled={downloadDisabled}
+              bulk={bulk}
+              onDownloadAll={downloadAll}
+            />
           </View>
         }
         ListEmptyComponent={
@@ -130,7 +145,7 @@ export default function LocalPlaylistScreen() {
             <TrackRow
               track={item}
               className="mx-2"
-              onPress={() => void playTrack(item, tracks, index)}
+              onPress={() => void playTrack(item, sortedTracks, index)}
               onMorePress={setSheetTrack}
             />
           </View>
@@ -145,13 +160,13 @@ export default function LocalPlaylistScreen() {
         playlist={menuOpen ? (playlist ?? null) : null}
         onClose={() => setMenuOpen(false)}
         onPlay={
-          tracks.length > 0
-            ? () => void playCollection(tracks, false)
+          sortedTracks.length > 0
+            ? () => void playCollection(sortedTracks, false)
             : undefined
         }
         onShuffle={
-          tracks.length > 0
-            ? () => void playCollection(tracks, true)
+          sortedTracks.length > 0
+            ? () => void playCollection(sortedTracks, true)
             : undefined
         }
         onRename={() => setRenameOpen(true)}

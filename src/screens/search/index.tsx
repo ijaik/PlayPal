@@ -1,13 +1,21 @@
 import { FlashList } from "@shopify/flash-list";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   ArrowUpLeft,
+  ChevronRight,
   Clock,
   Search as SearchIcon,
   X,
 } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Keyboard,
   Pressable,
@@ -24,6 +32,7 @@ import {
   ErrorRetryCard,
   PillChip,
   SafeArea,
+  ScreenTitle,
   SkeletonBlock,
 } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
@@ -37,7 +46,12 @@ import {
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useThemeTokens } from "@/theme/tokens";
-import type { MediaCardItem, SearchFilter, Track } from "@/types/music";
+import type {
+  MediaCardItem,
+  MoodGenreItem,
+  SearchFilter,
+  Track,
+} from "@/types/music";
 import {
   getActiveDebouncedQuery,
   shouldResetSubmittedSearch,
@@ -50,14 +64,27 @@ const FILTERS: { key: SearchFilter; label: string }[] = [
   { key: "playlists", label: "Playlists" },
   { key: "videos", label: "Videos" },
 ];
+const STARTER_VIBES: MoodGenreItem[] = [
+  { title: "Chill" },
+  { title: "Focus" },
+  { title: "Workout" },
+  { title: "Lo-fi" },
+  { title: "Acoustic" },
+  { title: "Night Drive" },
+];
 type ResultRow =
-  | { type: "header"; key: string; title: string }
+  | { type: "header"; key: string; title: string; count: number }
   | { type: "track"; key: string; track: Track; index: number }
-  | { type: "cards"; key: string; cards: MediaCardItem[] };
+  | { type: "cardRow"; key: string; cards: MediaCardItem[] };
+function chunkRows<T>(items: readonly T[], size: number): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < items.length; i += size)
+    rows.push(items.slice(i, i + size));
+  return rows;
+}
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string }>();
   const router = useRouter();
-  const queryClient = useQueryClient();
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -69,15 +96,24 @@ export default function SearchScreen() {
   const removeSearchQuery = useLibraryStore((s) => s.removeSearchQuery);
   const clearSearchHistory = useLibraryStore((s) => s.clearSearchHistory);
   const playTrack = usePlayerStore((s) => s.playTrack);
-  const { secondary, foreground } = useThemeTokens();
-  const { cardWidth } = useLayoutMetrics();
+  const tokens = useThemeTokens();
+  const { width, isWide, isExpanded } = useLayoutMetrics();
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const lastConsumedParam = useRef<string | undefined>(undefined);
-  const cachedExplore = queryClient.getQueryData(
-    exploreQueryOptions().queryKey,
+  const exploreQuery = useQuery(exploreQueryOptions());
+  const browseMoods = useMemo<MoodGenreItem[]>(() => {
+    const moods = exploreQuery.data?.moods ?? [];
+    return moods.length > 0 ? moods.slice(0, 12) : STARTER_VIBES;
+  }, [exploreQuery.data?.moods]);
+  const gridCols = isExpanded ? 4 : isWide ? 3 : 2;
+  const contentWidth = Math.min(width, 1024);
+  const gridCardWidth = Math.max(
+    120,
+    Math.floor((contentWidth - 32 - 12 * (gridCols - 1)) / gridCols),
   );
-  const quickMoods = useMemo(
-    () => (cachedExplore?.moods ?? []).slice(0, 8),
-    [cachedExplore?.moods],
+  const moodRows = useMemo(
+    () => chunkRows(browseMoods, isExpanded ? 3 : 2),
+    [browseMoods, isExpanded],
   );
   const clearConsumedParam = useCallback(() => {
     lastConsumedParam.current = undefined;
@@ -96,6 +132,31 @@ export default function SearchScreen() {
       addSearchQuery(cleaned);
     },
     [addSearchQuery, clearConsumedParam, filter],
+  );
+  const fillQuery = useCallback(
+    (text: string) => {
+      clearConsumedParam();
+      setQuery(text);
+      setDebouncedQuery("");
+      setSubmittedQuery("");
+      inputRef.current?.focus();
+    },
+    [clearConsumedParam],
+  );
+  const openMood = useCallback(
+    (mood: MoodGenreItem) => {
+      if (mood.browseId)
+        router.push({
+          pathname: "/mood",
+          params: {
+            browseId: mood.browseId,
+            params: mood.params ?? "",
+            title: mood.title,
+          },
+        });
+      else runSearch(mood.title, "all");
+    },
+    [router, runSearch],
   );
   useEffect(() => {
     const incoming = params.q?.trim();
@@ -132,6 +193,7 @@ export default function SearchScreen() {
   const results = submittedQuery ? resultsQuery.data : undefined;
   const loading = Boolean(submittedQuery) && resultsQuery.isPending;
   const error = submittedQuery ? resultsQuery.error : null;
+  const showFilters = query.trim().length > 0 || Boolean(submittedQuery);
   const handleQueryChange = (text: string) => {
     clearConsumedParam();
     setQuery(text);
@@ -144,7 +206,12 @@ export default function SearchScreen() {
     if (!results) return [];
     const rows: ResultRow[] = [];
     if (results.tracks.length > 0) {
-      rows.push({ type: "header", key: "hdr-tracks", title: "Songs & Videos" });
+      rows.push({
+        type: "header",
+        key: "hdr-tracks",
+        title: filter === "videos" ? "Videos" : "Songs & Videos",
+        count: results.tracks.length,
+      });
       results.tracks.forEach((t, idx) =>
         rows.push({
           type: "track",
@@ -154,40 +221,51 @@ export default function SearchScreen() {
         }),
       );
     }
-    if (results.albums.length > 0) {
-      rows.push({ type: "header", key: "hdr-albums", title: "Albums" });
-      rows.push({ type: "cards", key: "cards-albums", cards: results.albums });
-    }
-    if (results.artists.length > 0) {
-      rows.push({ type: "header", key: "hdr-artists", title: "Artists" });
+    const cardSections: {
+      key: string;
+      title: string;
+      items: MediaCardItem[];
+    }[] = [
+      { key: "albums", title: "Albums", items: results.albums },
+      { key: "artists", title: "Artists", items: results.artists },
+      { key: "playlists", title: "Playlists", items: results.playlists },
+    ];
+    for (const section of cardSections) {
+      if (section.items.length === 0) continue;
       rows.push({
-        type: "cards",
-        key: "cards-artists",
-        cards: results.artists,
+        type: "header",
+        key: `hdr-${section.key}`,
+        title: section.title,
+        count: section.items.length,
       });
-    }
-    if (results.playlists.length > 0) {
-      rows.push({ type: "header", key: "hdr-playlists", title: "Playlists" });
-      rows.push({
-        type: "cards",
-        key: "cards-playlists",
-        cards: results.playlists,
-      });
+      chunkRows(section.items, gridCols).forEach((cards, rIdx) =>
+        rows.push({
+          type: "cardRow",
+          key: `row-${section.key}-${rIdx}`,
+          cards,
+        }),
+      );
     }
     return rows;
-  }, [results]);
+  }, [filter, gridCols, results]);
+  const moodCols = isExpanded ? 3 : 2;
   return (
     <SafeArea edges={["top"]} className="flex-1 bg-background">
       <View className="w-full max-w-5xl flex-1 self-center">
-        <View className="px-4 pb-2 pt-3">
+        <ScreenTitle title="Search" />
+        <View className="px-4 pb-2">
           <View
             className={cn(
-              "min-h-13 flex-row items-center gap-2.5 rounded-2xl border bg-surface px-3.5 py-2",
+              "min-h-13 flex-row items-center gap-2.5 rounded-full border bg-surface px-4 py-2",
               focused ? "border-primary" : "border-border-strong",
             )}
           >
-            <SearchIcon size={18} color={focused ? foreground : secondary} />
+            <SearchIcon
+              size={18}
+              color={focused ? tokens.foreground : tokens.secondary}
+            />
             <TextInput
+              ref={inputRef}
               value={query}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
@@ -195,7 +273,7 @@ export default function SearchScreen() {
               accessibilityLabel="Search songs, artists, albums, and moods"
               onSubmitEditing={() => runSearch(query, filter)}
               returnKeyType="search"
-              placeholder="Songs, artists, albums, moods..."
+              placeholder="What do you want to hear?"
               placeholderTextColorClassName="accent-muted"
               className="flex-1 py-1 text-body font-medium text-foreground"
             />
@@ -207,28 +285,26 @@ export default function SearchScreen() {
                 hitSlop={4}
                 containerClassName="h-9 w-9 items-center justify-center rounded-full bg-surface-elevated"
               >
-                <X size={14} color={foreground} />
+                <X size={14} color={tokens.foreground} />
               </PressableScale>
             ) : null}
           </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerClassName="gap-2 pt-2.5"
-          >
-            {FILTERS.map((f) => (
-              <PillChip
-                key={f.key}
-                label={f.label}
-                selected={filter === f.key}
-                onPress={() => {
-                  const activeQuery = submittedQuery || query.trim();
-                  setFilter(f.key);
-                  if (activeQuery) runSearch(activeQuery, f.key);
-                }}
-              />
-            ))}
-          </ScrollView>
+          {showFilters ? (
+            <View className="flex-row flex-wrap gap-2 pt-3">
+              {FILTERS.map((f) => (
+                <PillChip
+                  key={f.key}
+                  label={f.label}
+                  selected={filter === f.key}
+                  onPress={() => {
+                    const activeQuery = submittedQuery || query.trim();
+                    setFilter(f.key);
+                    if (activeQuery) runSearch(activeQuery, f.key);
+                  }}
+                />
+              ))}
+            </View>
+          ) : null}
         </View>
         {loading ? (
           <View className="gap-3 px-4 pt-4">
@@ -236,42 +312,72 @@ export default function SearchScreen() {
             <SkeletonBlock className="h-16 w-full" />
             <SkeletonBlock className="h-16 w-full" />
             <SkeletonBlock className="h-16 w-full" />
-            <SkeletonBlock className="h-16 w-full" />
+            <View className="flex-row gap-3 pt-2">
+              <SkeletonBlock className="h-44 flex-1" />
+              <SkeletonBlock className="h-44 flex-1" />
+            </View>
           </View>
         ) : results ? (
           flatRows.length === 0 ? (
-            <View className="flex-1 items-center justify-center px-6">
-              <View className="h-14 w-14 items-center justify-center rounded-full bg-surface-elevated">
-                <SearchIcon size={24} color={secondary} />
+            <ScrollView
+              keyboardDismissMode="on-drag"
+              contentContainerClassName="items-center px-6 py-14"
+            >
+              <View className="h-14 w-14 items-center justify-center rounded-full border border-border bg-surface">
+                <SearchIcon size={24} color={tokens.secondary} />
               </View>
-              <Text className="mt-3 text-base font-bold text-foreground">
-                No matches found
+              <Text className="mt-4 text-center text-base font-bold text-foreground">
+                No matches for &ldquo;{submittedQuery}&rdquo;
               </Text>
               <Text className="mt-1 text-center text-xs font-medium text-muted">
-                Try another song title, artist name, or switch the filter above.
+                Check the spelling, switch filters, or try a quick vibe below.
               </Text>
-            </View>
+              {filter !== "all" ? (
+                <PressableScale
+                  onPress={() => runSearch(submittedQuery, "all")}
+                  accessibilityRole="button"
+                  accessibilityLabel="Search in all categories"
+                  containerClassName="mt-5 min-h-11 justify-center rounded-full bg-primary px-5 py-2.5"
+                >
+                  <Text className="text-xs font-bold text-primary-foreground">
+                    Search in All
+                  </Text>
+                </PressableScale>
+              ) : null}
+              <View className="mt-6 flex-row flex-wrap justify-center gap-2">
+                {STARTER_VIBES.slice(0, 4).map((vibe) => (
+                  <PillChip
+                    key={vibe.title}
+                    label={vibe.title}
+                    onPress={() => runSearch(vibe.title, "all")}
+                  />
+                ))}
+              </View>
+            </ScrollView>
           ) : (
             <FlashList
               data={flatRows}
               keyExtractor={(item) => item.key}
               keyboardDismissMode="on-drag"
-              contentContainerStyle={{
-                paddingBottom: 24,
-                paddingHorizontal: 8,
-              }}
+              contentContainerStyle={{ paddingBottom: 32 }}
               getItemType={(item) => item.type}
               renderItem={({ item }) => {
                 if (item.type === "header")
                   return (
-                    <Text className="px-3 pb-2 pt-5 text-base font-bold tracking-tight text-foreground">
-                      {item.title}
-                    </Text>
+                    <View className="flex-row items-center justify-between px-4 pb-2.5 pt-5">
+                      <Text className="text-base font-bold tracking-tight text-foreground">
+                        {item.title}
+                      </Text>
+                      <Text className="font-mono text-caption text-muted">
+                        {item.count}
+                      </Text>
+                    </View>
                   );
                 if (item.type === "track")
                   return (
                     <TrackRow
                       track={item.track}
+                      className="mx-2"
                       onPress={() =>
                         void playTrack(item.track, results.tracks, item.index)
                       }
@@ -279,20 +385,26 @@ export default function SearchScreen() {
                     />
                   );
                 return (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerClassName="gap-3.5 px-3 py-1"
-                  >
+                  <View className="flex-row gap-3 px-4 pb-4">
                     {item.cards.map((card, cIdx) => (
                       <MediaCard
                         key={`${card.id}-${cIdx}`}
                         item={card}
-                        cardWidth={cardWidth}
+                        cardWidth={gridCardWidth}
                         onPress={() => openMediaCard(card)}
                       />
                     ))}
-                  </ScrollView>
+                    {item.cards.length < gridCols
+                      ? Array.from({
+                          length: gridCols - item.cards.length,
+                        }).map((_, sIdx) => (
+                          <View
+                            key={`sp-${item.key}-${sIdx}`}
+                            style={{ width: gridCardWidth }}
+                          />
+                        ))
+                      : null}
+                  </View>
                 );
               }}
             />
@@ -309,37 +421,52 @@ export default function SearchScreen() {
             keyboardShouldPersistTaps="handled"
             contentContainerClassName="px-4 py-2"
           >
-            {suggestions.map((s) => (
-              <Pressable
-                key={s}
-                onPress={() => runSearch(s, filter)}
-                accessibilityRole="button"
-                accessibilityLabel={`Search for ${s}`}
-                className="min-h-12 flex-row items-center justify-between border-b border-border/50 py-3.5 active:bg-surface-elevated"
-              >
-                <View className="flex-1 flex-row items-center gap-3">
-                  <SearchIcon size={16} color={secondary} />
-                  <Text
-                    numberOfLines={1}
-                    className="flex-1 text-sm font-medium text-foreground"
+            <View className="overflow-hidden rounded-3xl border border-border bg-surface">
+              {suggestions.map((s, idx) => (
+                <View
+                  key={s}
+                  className={cn(
+                    "flex-row items-center",
+                    idx > 0 && "border-t border-border/60",
+                  )}
+                >
+                  <Pressable
+                    onPress={() => runSearch(s, filter)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Search for ${s}`}
+                    className="min-h-12 flex-1 flex-row items-center gap-3 py-3 pl-4 pr-2 active:bg-surface-elevated"
                   >
-                    {s}
-                  </Text>
+                    <SearchIcon size={16} color={tokens.secondary} />
+                    <Text
+                      numberOfLines={1}
+                      className="flex-1 text-sm font-medium text-foreground"
+                    >
+                      {s}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => fillQuery(s)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Use suggestion ${s}`}
+                    hitSlop={4}
+                    className="h-12 w-12 items-center justify-center active:bg-surface-elevated"
+                  >
+                    <ArrowUpLeft size={16} color={tokens.secondary} />
+                  </Pressable>
                 </View>
-                <ArrowUpLeft size={16} color={secondary} />
-              </Pressable>
-            ))}
+              ))}
+            </View>
           </ScrollView>
         ) : (
           <ScrollView
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
-            contentContainerClassName="gap-6 px-4 py-3"
+            contentContainerClassName="gap-6 px-4 pb-8 pt-2"
           >
             {recentSearches.length > 0 ? (
-              <View>
-                <View className="mb-2 flex-row items-center justify-between">
-                  <Text className="text-sm font-bold text-foreground">
+              <View className="gap-2.5">
+                <View className="flex-row items-center justify-between px-0.5">
+                  <Text className="text-sm font-bold tracking-tight text-foreground">
                     Recent Searches
                   </Text>
                   <Pressable
@@ -347,71 +474,102 @@ export default function SearchScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Clear recent searches"
                     hitSlop={8}
-                    className="min-h-10 justify-center px-1"
+                    className="min-h-9 justify-center px-1"
                   >
                     <Text className="text-xs font-semibold text-muted">
-                      Clear
+                      Clear all
                     </Text>
                   </Pressable>
                 </View>
-                {recentSearches.map((item) => (
-                  <View
-                    key={item}
-                    className="flex-row items-center justify-between border-b border-border/40 py-1.5"
-                  >
-                    <Pressable
-                      onPress={() => runSearch(item, filter)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Search again for ${item}`}
-                      className="min-h-11 flex-1 flex-row items-center gap-3 py-1"
+                <View className="overflow-hidden rounded-3xl border border-border bg-surface">
+                  {recentSearches.map((item, idx) => (
+                    <View
+                      key={item}
+                      className={cn(
+                        "flex-row items-center",
+                        idx > 0 && "border-t border-border/60",
+                      )}
                     >
-                      <Clock size={15} color={secondary} />
-                      <Text className="text-sm font-medium text-foreground">
-                        {item}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => removeSearchQuery(item)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Remove ${item} from recent searches`}
-                      hitSlop={8}
-                      className="h-11 w-11 items-center justify-center rounded-full active:bg-surface-elevated"
-                    >
-                      <X size={14} color={secondary} />
-                    </Pressable>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            {quickMoods.length > 0 ? (
-              <View>
-                <Text className="mb-2.5 text-sm font-bold text-foreground">
-                  Quick Vibes
-                </Text>
-                <View className="flex-row flex-wrap gap-2">
-                  {quickMoods.map((mood) => (
-                    <PillChip
-                      key={mood.title}
-                      label={mood.title}
-                      onPress={() => runSearch(mood.title, filter)}
-                    />
+                      <Pressable
+                        onPress={() => runSearch(item, filter)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Search again for ${item}`}
+                        className="min-h-12 flex-1 flex-row items-center gap-3 py-2.5 pl-4 pr-2 active:bg-surface-elevated"
+                      >
+                        <Clock size={15} color={tokens.secondary} />
+                        <Text
+                          numberOfLines={1}
+                          className="flex-1 text-sm font-medium text-foreground"
+                        >
+                          {item}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => fillQuery(item)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Fill search with ${item}`}
+                        className="h-12 w-10 items-center justify-center active:bg-surface-elevated"
+                      >
+                        <ArrowUpLeft size={15} color={tokens.secondary} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => removeSearchQuery(item)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${item} from recent searches`}
+                        className="h-12 w-11 items-center justify-center active:bg-surface-elevated"
+                      >
+                        <X size={14} color={tokens.secondary} />
+                      </Pressable>
+                    </View>
                   ))}
                 </View>
               </View>
             ) : null}
-            {recentSearches.length === 0 && quickMoods.length === 0 ? (
-              <View className="items-center pb-10 pt-16">
-                <View className="h-16 w-16 items-center justify-center rounded-full bg-surface-elevated">
-                  <SearchIcon size={28} color={secondary} />
-                </View>
-                <Text className="mt-3 text-base font-bold text-foreground">
-                  Find your next moment
+            <View className="gap-2.5">
+              <View className="px-0.5">
+                <Text className="text-sm font-bold tracking-tight text-foreground">
+                  Browse Moods & Genres
                 </Text>
-                <Text className="mt-1 text-center text-xs font-medium text-muted">
-                  Search millions of YouTube Music songs, albums, and artists.
+                <Text className="mt-0.5 text-xs font-medium text-muted">
+                  Pick a vibe to discover fresh moments
                 </Text>
               </View>
-            ) : null}
+              <View className="gap-2.5">
+                {moodRows.map((row, rowIdx) => (
+                  <View key={`mood-row-${rowIdx}`} className="flex-row gap-2.5">
+                    {row.map((mood, colIdx) => (
+                      <PressableScale
+                        key={`${mood.title}-${rowIdx}-${colIdx}`}
+                        scaleTo={0.97}
+                        onPress={() => openMood(mood)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Browse ${mood.title}`}
+                        className="flex-1"
+                        containerClassName="min-h-16 flex-row items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-4 py-3.5"
+                      >
+                        <Text
+                          numberOfLines={2}
+                          className="flex-1 text-sm font-bold leading-5 tracking-tight text-foreground"
+                        >
+                          {mood.title}
+                        </Text>
+                        <ChevronRight size={15} color={tokens.secondary} />
+                      </PressableScale>
+                    ))}
+                    {row.length < moodCols
+                      ? Array.from({ length: moodCols - row.length }).map(
+                          (_, sIdx) => (
+                            <View
+                              key={`msp-${rowIdx}-${sIdx}`}
+                              className="flex-1"
+                            />
+                          ),
+                        )
+                      : null}
+                  </View>
+                ))}
+              </View>
+            </View>
           </ScrollView>
         )}
       </View>
