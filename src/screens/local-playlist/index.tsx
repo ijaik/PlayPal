@@ -1,19 +1,24 @@
 import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { ListMusic, Pencil } from "lucide-react-native";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import { ListMusic, MoreVertical } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import { CollectionActionsBar } from "@/components/ui/collection-actions-bar";
+import { PlaylistActionSheet } from "@/components/ui/playlist-action-sheet";
 import { PlaylistPromptDialog } from "@/components/ui/playlist-prompt-dialog";
+import { PressableScale } from "@/components/ui/pressable-scale";
+import { ExpoImage } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
+import { formatTrackCount } from "@/lib/format";
 import { localPlaylistTracksQueryOptions } from "@/services/ytmusic/queries";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
+import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
-import type { Track } from "@/types/music";
+import type { LocalPlaylist, Track } from "@/types/music";
 export default function LocalPlaylistScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const playlistId = Number(id);
@@ -24,15 +29,50 @@ export default function LocalPlaylistScreen() {
     localPlaylistTracksQueryOptions(playlistId),
   );
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const renamePlaylist = useLibraryStore((s) => s.renamePlaylist);
+  const deletePlaylist = useLibraryStore((s) => s.deletePlaylist);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
+  const showDialog = useUiStore((s) => s.showDialog);
+  const showToast = useUiStore((s) => s.showToast);
   const { foreground, muted } = useThemeTokens();
+  const coverUri = playlist?.artworkUrl || tracks[0]?.artworkUrl || "";
   const screenOptions = useMemo(
-    () => ({ title: playlist?.name ?? "Local Playlist" }),
-    [playlist?.name],
+    () => ({
+      title: playlist?.name ?? "Local Playlist",
+      headerRight: playlist
+        ? () => (
+            <PressableScale
+              hitSlop={6}
+              onPress={() => setMenuOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`Options for ${playlist.name}`}
+              containerClassName="h-11 w-11 items-center justify-center rounded-full"
+            >
+              <MoreVertical size={20} color={foreground} />
+            </PressableScale>
+          )
+        : undefined,
+    }),
+    [foreground, playlist],
   );
+  const handleDelete = (pl: LocalPlaylist) => {
+    showDialog({
+      title: "Delete playlist?",
+      message: `"${pl.name}" and its saved tracks will be removed from this device.`,
+      cancelLabel: "Cancel",
+      confirmLabel: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void deletePlaylist(pl.id).then(() => {
+          showToast({ message: `Deleted "${pl.name}"`, tone: "neutral" });
+          router.back();
+        });
+      },
+    });
+  };
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
@@ -41,24 +81,30 @@ export default function LocalPlaylistScreen() {
         keyExtractor={(track) => track.videoId}
         contentContainerStyle={{ paddingBottom: 48 }}
         ListHeaderComponent={
-          <View className="px-4 pb-4 pt-2">
-            <View className="flex-row items-center gap-2">
-              <Text className="font-sans text-xs text-muted">
-                {tracks.length} songs saved on device
-              </Text>
-              <Pressable
-                hitSlop={8}
-                onPress={() => setRenameOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Rename playlist"
-                className="h-9 w-9 items-center justify-center rounded-full bg-surface-elevated active:opacity-80"
-              >
-                <Pencil size={14} color={foreground} />
-              </Pressable>
+          <View className="w-full max-w-5xl items-center self-center px-6 pb-5 pt-4">
+            <View className="h-44 w-44 items-center justify-center overflow-hidden rounded-3xl border border-border bg-surface-elevated">
+              {coverUri ? (
+                <ExpoImage
+                  source={{ uri: coverUri }}
+                  className="h-full w-full"
+                  contentFit="cover"
+                />
+              ) : (
+                <ListMusic size={44} color={muted} />
+              )}
             </View>
+            <Text
+              numberOfLines={2}
+              className="mt-4 text-center text-heading font-extrabold tracking-tight text-foreground"
+            >
+              {playlist?.name ?? "Local Playlist"}
+            </Text>
+            <Text className="mt-1 text-xs font-medium text-muted">
+              {formatTrackCount(tracks.length)} · On this device
+            </Text>
             {tracks.length > 0 ? (
               <CollectionActionsBar
-                className="mt-4"
+                className="mt-5"
                 playLabel="Play all"
                 playAccessibilityLabel={`Play all songs in ${playlist?.name ?? "playlist"}`}
                 shuffleAccessibilityLabel={`Shuffle songs in ${playlist?.name ?? "playlist"}`}
@@ -69,29 +115,47 @@ export default function LocalPlaylistScreen() {
           </View>
         }
         ListEmptyComponent={
-          <View className="items-center px-6 py-16">
+          <View className="items-center px-6 py-12">
             <ListMusic size={34} color={muted} />
             <Text className="mt-3 text-base font-bold text-foreground">
               Playlist is empty
             </Text>
-            <Text className="mt-1 text-center font-sans text-xs text-muted">
+            <Text className="mt-1 text-center text-xs font-medium text-muted">
               Use the menu on any song to add it to this playlist.
             </Text>
           </View>
         }
         renderItem={({ item, index }) => (
-          <TrackRow
-            track={item}
-            className="mx-2"
-            onPress={() => void playTrack(item, tracks, index)}
-            onMorePress={setSheetTrack}
-          />
+          <View className="w-full max-w-5xl self-center">
+            <TrackRow
+              track={item}
+              className="mx-2"
+              onPress={() => void playTrack(item, tracks, index)}
+              onMorePress={setSheetTrack}
+            />
+          </View>
         )}
       />
       <TrackActionSheet
         track={sheetTrack}
         playlistId={Number.isFinite(playlistId) ? playlistId : undefined}
         onClose={() => setSheetTrack(null)}
+      />
+      <PlaylistActionSheet
+        playlist={menuOpen ? (playlist ?? null) : null}
+        onClose={() => setMenuOpen(false)}
+        onPlay={
+          tracks.length > 0
+            ? () => void playCollection(tracks, false)
+            : undefined
+        }
+        onShuffle={
+          tracks.length > 0
+            ? () => void playCollection(tracks, true)
+            : undefined
+        }
+        onRename={() => setRenameOpen(true)}
+        onDelete={handleDelete}
       />
       <PlaylistPromptDialog
         visible={renameOpen}
@@ -104,6 +168,7 @@ export default function LocalPlaylistScreen() {
           if (!Number.isFinite(playlistId)) return;
           await renamePlaylist(playlistId, nextName);
           setRenameOpen(false);
+          showToast({ message: "Playlist renamed", tone: "success" });
         }}
       />
     </ScreenShell>

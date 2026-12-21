@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { RefreshCw } from "lucide-react-native";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -8,8 +8,18 @@ import {
   View,
   type PressableProps,
 } from "react-native";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
+import { PressableScale } from "@/components/ui/pressable-scale";
 import { cn } from "@/lib/cn";
 import { useThemeTokens } from "@/theme/tokens";
 export const ExpoImage = withUniwind(Image);
@@ -28,15 +38,15 @@ export function PillChip({
   ...rest
 }: PillChipProps) {
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected }}
-      hitSlop={{ top: 4, bottom: 4 }}
+      hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
       {...rest}
-      className={cn(
-        "min-h-11 flex-row items-center gap-1.5 overflow-hidden rounded-full px-4 py-2.5 active:opacity-80",
-        selected ? "bg-primary" : "bg-surface-elevated",
+      containerClassName={cn(
+        "min-h-11 flex-row items-center gap-1.5 overflow-hidden rounded-full border px-4 py-2.5",
+        selected ? "border-primary bg-primary" : "border-border bg-surface",
         className,
       )}
     >
@@ -50,26 +60,19 @@ export function PillChip({
       >
         {label}
       </Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 export function ScreenTitle({
-  eyebrow,
   title,
   className,
 }: {
-  eyebrow?: string;
   title: string;
   className?: string;
 }) {
   return (
     <View className={cn("px-4 pb-2 pt-3", className)}>
-      {eyebrow ? (
-        <Text className="text-caption font-bold uppercase leading-4 tracking-widest text-primary">
-          {eyebrow}
-        </Text>
-      ) : null}
-      <Text className="text-title font-extrabold leading-8 tracking-tight text-foreground">
+      <Text className="text-[28px] font-extrabold leading-9 tracking-tight text-foreground">
         {title}
       </Text>
     </View>
@@ -90,31 +93,33 @@ export function SectionHeader({
   return (
     <View className="flex-row items-end justify-between px-4 pb-2.5 pt-6">
       <View className="flex-1 pr-3">
+        <Text
+          numberOfLines={1}
+          className="text-lg font-bold leading-6 tracking-tight text-foreground"
+        >
+          {title}
+        </Text>
         {subtitle ? (
           <Text
             numberOfLines={1}
-            className="mb-0.5 text-micro font-bold uppercase leading-4 tracking-widest text-primary"
+            className="mt-0.5 text-xs font-medium text-muted"
           >
             {subtitle}
           </Text>
         ) : null}
-        <Text
-          numberOfLines={1}
-          className="text-card font-bold leading-6 tracking-tight text-foreground"
-        >
-          {title}
-        </Text>
       </View>
       {actionLabel && onActionPress ? (
-        <Pressable
+        <PressableScale
           onPress={onActionPress}
-          hitSlop={{ top: 4, bottom: 4 }}
+          hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
-          className="min-h-11 justify-center rounded-full bg-surface-elevated px-4 py-2 active:opacity-70"
+          containerClassName="min-h-10 justify-center rounded-full border border-border bg-surface px-4 py-2"
         >
-          <Text className="text-xs font-bold text-primary">{actionLabel}</Text>
-        </Pressable>
+          <Text className="text-xs font-bold text-foreground">
+            {actionLabel}
+          </Text>
+        </PressableScale>
       ) : null}
     </View>
   );
@@ -134,7 +139,9 @@ export function ErrorRetryCard({
   return (
     <View className="mx-4 mt-6 rounded-3xl border border-border bg-surface p-5">
       <Text className="text-base font-bold text-foreground">{title}</Text>
-      <Text className="mt-1 text-xs font-sans leading-5 text-muted">{message}</Text>
+      <Text className="mt-1 text-xs font-sans leading-5 text-muted">
+        {message}
+      </Text>
       <View className="mt-4 flex-row gap-2.5">
         <Pressable
           onPress={onRetry}
@@ -143,7 +150,9 @@ export function ErrorRetryCard({
           className="min-h-12 flex-row items-center gap-1.5 rounded-full bg-primary px-5 py-3 active:opacity-85"
         >
           <RefreshCw size={14} color={primaryForeground} />
-          <Text className="text-xs font-bold text-primary-foreground">Retry</Text>
+          <Text className="text-xs font-bold text-primary-foreground">
+            Retry
+          </Text>
         </Pressable>
         {extraAction}
       </View>
@@ -184,9 +193,32 @@ export function AsyncContentState({
   return null;
 }
 export function SkeletonBlock({ className }: { className?: string }) {
+  const reduced = useReducedMotion();
+  const opacity = useSharedValue(0.6);
+  useEffect(() => {
+    if (reduced) return;
+    opacity.set(
+      withRepeat(
+        withSequence(
+          withTiming(0.95, {
+            duration: 680,
+            easing: Easing.inOut(Easing.ease),
+          }),
+          withTiming(0.45, {
+            duration: 680,
+            easing: Easing.inOut(Easing.ease),
+          }),
+        ),
+        -1,
+        true,
+      ),
+    );
+  }, [opacity, reduced]);
+  const animStyle = useAnimatedStyle(() => ({ opacity: opacity.get() }));
   return (
-    <View
-      className={cn("rounded-2xl bg-surface-elevated opacity-70", className)}
+    <Animated.View
+      style={animStyle}
+      className={cn("rounded-2xl bg-surface-elevated", className)}
     />
   );
 }

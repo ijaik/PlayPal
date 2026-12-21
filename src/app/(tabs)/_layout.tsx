@@ -1,9 +1,10 @@
-import { Tabs } from "expo-router";
-import { Compass, Home, Library, Search } from "lucide-react-native";
+import { Tabs, router } from "expo-router";
+import { Compass, Home, Library, Search, Settings } from "lucide-react-native";
 import { type ComponentProps, type ReactNode, useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MiniPlayer } from "@/components/player/mini-player";
+import { PressableScale } from "@/components/ui/pressable-scale";
 import { SafeArea } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
@@ -58,7 +59,7 @@ function TabBarButton({
         <Text
           className={cn(
             "w-full text-center text-caption font-bold leading-4",
-            focused ? "text-primary" : "text-secondary",
+            focused ? "text-primary" : "text-muted",
           )}
         >
           {label}
@@ -86,7 +87,7 @@ function TabBarButton({
       <Text
         className={cn(
           "w-full text-center text-caption font-bold leading-4",
-          focused ? "text-primary" : "text-secondary",
+          focused ? "text-primary" : "text-muted",
         )}
       >
         {label}
@@ -117,13 +118,13 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
         className="border-r border-border bg-surface"
         style={{
           width: 88 + insets.left,
-          paddingTop: Math.max(insets.top, 10),
-          paddingBottom: Math.max(insets.bottom, 10),
+          paddingTop: Math.max(insets.top, 12),
+          paddingBottom: Math.max(insets.bottom, 12),
           paddingLeft: Math.max(insets.left, 8),
           paddingRight: 8,
         }}
       >
-        <View className="flex-1 gap-1 pt-2">
+        <View className="flex-1 gap-1.5">
           {routes.map(({ key, isFocused, label, Icon, onPress }) => (
             <TabBarButton
               key={key}
@@ -136,6 +137,16 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
               expanded
             />
           ))}
+        </View>
+        <View className="items-center pt-2">
+          <PressableScale
+            onPress={() => router.push("/settings")}
+            accessibilityRole="button"
+            accessibilityLabel="Open settings"
+            containerClassName="h-12 w-12 items-center justify-center rounded-full border border-border bg-background"
+          >
+            <Settings size={19} color={primary} />
+          </PressableScale>
         </View>
       </View>
     );
@@ -186,6 +197,7 @@ export default function TabsLayout() {
   const screenOptions = useMemo(
     () => ({
       headerShown: false,
+      animation: "none" as const,
       tabBarPosition: (isExpanded ? "left" : "bottom") as "left" | "bottom",
     }),
     [isExpanded],

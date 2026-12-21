@@ -1,9 +1,9 @@
 import Constants from "expo-constants";
 import * as Linking from "expo-linking";
-import { isDeviceOffline } from "@/lib/network";
-import { Alert } from "react-native";
 import { fetchWithTimeout } from "@/lib/http";
+import { isDeviceOffline } from "@/lib/network";
 import { settingsStorage } from "@/services/storage/settings";
+import { useUiStore } from "@/stores/use-ui-store";
 import {
   buildUpdateMessage,
   GITHUB_RELEASES_API_URL,
@@ -32,7 +32,11 @@ export async function openExternalUrl(
   try {
     await Linking.openURL(url);
   } catch {
-    Alert.alert("Unable to Open Browser", fallbackMessage);
+    useUiStore.getState().showDialog({
+      title: "Unable to Open Browser",
+      message: fallbackMessage,
+      confirmLabel: "OK",
+    });
   }
 }
 async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
@@ -56,12 +60,11 @@ async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
     const res = result.response;
     settingsStorage.setLastUpdateCheckAt(Date.now());
     if (res.status === 404) {
-      if (force) {
-        Alert.alert(
-          "No Releases Yet",
-          "No published APK releases were found on GitHub yet.",
-        );
-      }
+      if (force)
+        useUiStore.getState().showToast({
+          message: "No published APK releases were found on GitHub yet.",
+          tone: "info",
+        });
       return { status: "none" };
     }
     if (!res.ok) {
@@ -69,75 +72,59 @@ async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
         res.status === 403
           ? "GitHub rate limit reached. Try again later."
           : `GitHub returned status ${res.status}.`;
-      if (force) {
-        Alert.alert("Update Check Failed", msg);
-      }
+      if (force)
+        useUiStore.getState().showToast({ message: msg, tone: "error" });
       return { status: "error", message: msg };
     }
     const release = (await res.json()) as GitHubReleasePayload;
     if (release.draft || release.prerelease || !release.tag_name) {
-      if (force) {
-        Alert.alert(
-          "You're Up to Date",
-          `PlayPal v${currentVersion} is current.`,
-        );
-      }
+      if (force)
+        useUiStore.getState().showToast({
+          message: `PlayPal v${currentVersion} is up to date.`,
+          tone: "success",
+        });
       return { status: "up-to-date", version: currentVersion };
     }
     const latestVersion = normalizeVersionTag(release.tag_name);
     if (!isNewerVersion(release.tag_name, currentVersion)) {
-      if (force) {
-        Alert.alert(
-          "You're Up to Date",
-          `PlayPal v${currentVersion} is the latest release.`,
-        );
-      }
+      if (force)
+        useUiStore.getState().showToast({
+          message: `PlayPal v${currentVersion} is the latest release.`,
+          tone: "success",
+        });
       return { status: "up-to-date", version: currentVersion };
     }
-    if (
-      !force &&
-      settingsStorage.getDismissedUpdateVersion() === latestVersion
-    ) {
+    if (!force && settingsStorage.getDismissedUpdateVersion() === latestVersion)
       return { status: "skipped" };
-    }
     const { url, isDirectApk, multipleApks } = selectApkDownloadUrl(release);
     const message =
       buildUpdateMessage(release.tag_name, currentVersion, release.body) +
       (multipleApks
         ? "\n\nChoose arm64-v8a for modern 64-bit phones or armeabi-v7a for older 32-bit phones."
         : "");
-    Alert.alert(
-      `Update Available (v${latestVersion})`,
+    useUiStore.getState().showDialog({
+      title: `Update Available (v${latestVersion})`,
       message,
-      [
-        {
-          text: "Later",
-          style: "cancel",
-          onPress: () => {
-            if (!force) settingsStorage.setDismissedUpdateVersion(latestVersion);
-          },
-        },
-        {
-          text: isDirectApk
-            ? "Download APK"
-            : multipleApks
-              ? "Choose APK"
-              : "View Release",
-          onPress: () => {
-            void openExternalUrl(url);
-          },
-        },
-      ],
-    );
+      cancelLabel: "Later",
+      confirmLabel: isDirectApk
+        ? "Download APK"
+        : multipleApks
+          ? "Choose APK"
+          : "View Release",
+      onCancel: () => {
+        if (!force) settingsStorage.setDismissedUpdateVersion(latestVersion);
+      },
+      onConfirm: () => {
+        void openExternalUrl(url);
+      },
+    });
     return { status: "update-available", version: latestVersion, url };
   } catch (err) {
     const message =
       err instanceof Error && err.name === "AbortError"
         ? "Timed out connecting to GitHub."
         : "Could not reach GitHub Releases.";
-    if (force) {
-      Alert.alert("Update Check Failed", message);
-    }
+    if (force) useUiStore.getState().showToast({ message, tone: "error" });
     return { status: "error", message };
   } finally {
     dispose();

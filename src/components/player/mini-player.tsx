@@ -1,14 +1,26 @@
 import { router } from "expo-router";
 import { Music2, Pause, Play, SkipForward } from "lucide-react-native";
-import { useEffect } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { useCallback, useEffect } from "react";
+import { ActivityIndicator, Text, View } from "react-native";
+import {
+  GestureDetector,
+  useCompetingGestures,
+  usePanGesture,
+  useTapGesture,
+} from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  withSpring,
 } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import { EqualizerBars } from "@/components/ui/equalizer-bars";
+import { PressableScale } from "@/components/ui/pressable-scale";
 import { ExpoImage } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
+import { project, rubberband, SPRING_SNAP } from "@/lib/motion";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useProgressStore } from "@/stores/use-progress-store";
 import { useThemeTokens } from "@/theme/tokens";
@@ -30,9 +42,7 @@ function MiniPlayerProgress() {
   const barStyle = useAnimatedStyle(() => {
     const w = widthSV.get();
     const r = progressSV.get();
-    if (w <= 0) {
-      return { transform: [{ scaleX: 0 }] };
-    }
+    if (w <= 0) return { transform: [{ scaleX: 0 }] };
     return {
       transform: [{ translateX: -((1 - r) * w) / 2 }, { scaleX: r }],
     };
@@ -42,7 +52,7 @@ function MiniPlayerProgress() {
       onLayout={(e) => {
         widthSV.set(e.nativeEvent.layout.width);
       }}
-      className="h-[2.5px] w-full overflow-hidden bg-border"
+      className="h-0.5 w-full overflow-hidden bg-border"
     >
       <Animated.View className="h-full w-full bg-primary" style={barStyle} />
     </View>
@@ -50,61 +60,35 @@ function MiniPlayerProgress() {
 }
 function MiniPlayerArt({
   track,
+  isPlaying,
   mutedColor,
+  onMediaColor,
 }: {
   track: Track;
+  isPlaying: boolean;
   mutedColor: string;
+  onMediaColor: string;
 }) {
   const artUri = track.artworkThumbUrl || track.artworkUrl;
-  if (artUri) {
-    return (
-      <ExpoImage
-        source={{ uri: artUri }}
-        className="h-full w-full"
-        contentFit="cover"
-      />
-    );
-  }
   return (
-    <View className="h-full w-full items-center justify-center">
-      <Music2 size={18} color={mutedColor} />
-    </View>
-  );
-}
-function MiniPlayPauseButton({
-  busy,
-  isPlaying,
-  primaryForeground,
-  onPress,
-}: {
-  busy: boolean;
-  isPlaying: boolean;
-  primaryForeground: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      hitSlop={4}
-      accessibilityRole="button"
-      accessibilityLabel={isPlaying ? "Pause" : "Play"}
-      accessibilityState={{ busy }}
-      onPress={(e) => {
-        e.stopPropagation();
-        onPress();
-      }}
-      className="h-11 w-11 items-center justify-center rounded-full bg-primary active:opacity-80"
-    >
-      {busy ? (
-        <ActivityIndicator
-          size="small"
-          colorClassName="accent-primary-foreground"
+    <View className="relative h-11 w-11 overflow-hidden rounded-xl bg-surface">
+      {artUri ? (
+        <ExpoImage
+          source={{ uri: artUri }}
+          className="h-full w-full"
+          contentFit="cover"
         />
-      ) : isPlaying ? (
-        <Pause size={18} color={primaryForeground} fill={primaryForeground} />
       ) : (
-        <Play size={18} color={primaryForeground} fill={primaryForeground} />
+        <View className="h-full w-full items-center justify-center">
+          <Music2 size={18} color={mutedColor} />
+        </View>
       )}
-    </Pressable>
+      {isPlaying ? (
+        <View className="absolute inset-0 items-center justify-center bg-scrim">
+          <EqualizerBars playing color={onMediaColor} height={12} />
+        </View>
+      ) : null}
+    </View>
   );
 }
 export function MiniPlayer() {
@@ -115,76 +99,159 @@ export function MiniPlayer() {
   const playbackError = usePlayerStore((s) => s.playbackError);
   const togglePlayPause = usePlayerStore((s) => s.togglePlayPause);
   const skipNext = usePlayerStore((s) => s.skipNext);
+  const skipPrevious = usePlayerStore((s) => s.skipPrevious);
   const offlineNotice = usePlayerStore((s) => s.offlineNotice);
-  const { isWide } = useLayoutMetrics();
-  const { foreground, secondary, primaryForeground } = useThemeTokens();
-  if (!currentTrack) {
-    return null;
-  }
-  const busy = isResolving || isBuffering;
-  const openPlayer = () => {
+  const { isExpanded } = useLayoutMetrics();
+  const { foreground, secondary, primaryForeground, onMedia } =
+    useThemeTokens();
+  const reduced = useReducedMotion();
+  const dragX = useSharedValue(0);
+  const openPlayer = useCallback(() => {
     router.push("/player");
-  };
+  }, []);
+  const handleSkipNext = useCallback(() => {
+    void skipNext();
+  }, [skipNext]);
+  const handleSkipPrev = useCallback(() => {
+    void skipPrevious();
+  }, [skipPrevious]);
+  const swipePan = usePanGesture({
+    maxPointers: 1,
+    activeOffsetX: [-18, 18],
+    failOffsetY: [-14, 14],
+    onUpdate: (e) => {
+      if (!reduced) dragX.set(rubberband(e.translationX, 140, 0.5));
+    },
+    onDeactivate: (e) => {
+      const projected = e.translationX + project(e.velocityX, 0.99);
+      dragX.set(
+        reduced ? 0 : withSpring(0, { ...SPRING_SNAP, velocity: e.velocityX }),
+      );
+      if (e.canceled) return;
+      if (projected < -72 || e.translationX < -64) scheduleOnRN(handleSkipNext);
+      else if (projected > 72 || e.translationX > 64)
+        scheduleOnRN(handleSkipPrev);
+    },
+  });
+  const pullUpPan = usePanGesture({
+    maxPointers: 1,
+    activeOffsetY: -12,
+    failOffsetX: [-18, 18],
+    onDeactivate: (e) => {
+      if (e.canceled) return;
+      const projected = e.translationY + project(e.velocityY, 0.99);
+      if (projected < -60 || e.translationY < -36) scheduleOnRN(openPlayer);
+    },
+  });
+  const tap = useTapGesture({
+    onDeactivate: (e) => {
+      if (!e.canceled) scheduleOnRN(openPlayer);
+    },
+  });
+  const gesture = useCompetingGestures(pullUpPan, swipePan, tap);
+  const contentStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: dragX.get() }],
+  }));
+  if (!currentTrack) return null;
+  const busy = isResolving || isBuffering;
   return (
-    <View className="px-2.5 pb-2">
+    <View className="px-3 pb-2">
       <View
         className={cn(
-          "w-full overflow-hidden rounded-2xl border border-border bg-surface-elevated",
-          isWide && "max-w-3xl self-center",
+          "w-full overflow-hidden rounded-2xl border border-border-strong bg-surface-elevated",
+          isExpanded && "max-w-2xl self-center",
         )}
       >
-        <MiniPlayerProgress />
-        <Pressable
-          onPress={openPlayer}
-          accessibilityRole="button"
-          accessibilityLabel={`Open player for ${currentTrack.title} by ${currentTrack.artistNames}`}
-          className="flex-row items-center gap-3 px-2.5 py-2 active:opacity-90"
-        >
-          <View className="h-11 w-11 overflow-hidden rounded-xl bg-surface">
-            <MiniPlayerArt track={currentTrack} mutedColor={secondary} />
-          </View>
-          <View className="flex-1 justify-center">
-            <Text
-              numberOfLines={1}
-              className="text-sm font-bold tracking-tight text-foreground"
+        <View className="flex-row items-center gap-2 px-2.5 py-2">
+          <GestureDetector gesture={gesture}>
+            <Animated.View
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={`Open player for ${currentTrack.title} by ${currentTrack.artistNames}`}
+              accessibilityActions={[
+                { name: "activate", label: "Open full player" },
+                { name: "increment", label: "Next song" },
+                { name: "decrement", label: "Previous song" },
+              ]}
+              onAccessibilityAction={(evt) => {
+                if (evt.nativeEvent.actionName === "increment")
+                  handleSkipNext();
+                else if (evt.nativeEvent.actionName === "decrement")
+                  handleSkipPrev();
+                else openPlayer();
+              }}
+              style={contentStyle}
+              className="flex-1 flex-row items-center gap-3"
             >
-              {currentTrack.title}
-            </Text>
-            <Text
-              numberOfLines={1}
-              className={cn(
-                "mt-0.5 text-xs font-medium",
-                playbackError
-                  ? "text-danger"
-                  : offlineNotice
-                    ? "text-warning"
-                    : "text-muted",
-              )}
-            >
-              {playbackError || offlineNotice || currentTrack.artistNames}
-            </Text>
-          </View>
-          <View className="flex-row items-center gap-2">
-            <MiniPlayPauseButton
-              busy={busy}
-              isPlaying={isPlaying}
-              primaryForeground={primaryForeground}
+              <MiniPlayerArt
+                track={currentTrack}
+                isPlaying={isPlaying}
+                mutedColor={secondary}
+                onMediaColor={onMedia}
+              />
+              <View className="flex-1 justify-center">
+                <Text
+                  numberOfLines={1}
+                  className="text-sm font-bold tracking-tight text-foreground"
+                >
+                  {currentTrack.title}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  className={cn(
+                    "mt-0.5 text-xs font-medium",
+                    playbackError
+                      ? "text-danger"
+                      : offlineNotice
+                        ? "text-foreground"
+                        : "text-foreground/75",
+                  )}
+                >
+                  {playbackError || offlineNotice || currentTrack.artistNames}
+                </Text>
+              </View>
+            </Animated.View>
+          </GestureDetector>
+          <View className="flex-row items-center gap-1.5">
+            <PressableScale
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={isPlaying ? "Pause" : "Play"}
+              accessibilityState={{ busy }}
               onPress={togglePlayPause}
-            />
-            <Pressable
+              containerClassName="h-11 w-11 items-center justify-center rounded-full bg-primary"
+            >
+              {busy ? (
+                <ActivityIndicator
+                  size="small"
+                  colorClassName="accent-primary-foreground"
+                />
+              ) : isPlaying ? (
+                <Pause
+                  size={18}
+                  color={primaryForeground}
+                  fill={primaryForeground}
+                />
+              ) : (
+                <Play
+                  size={18}
+                  color={primaryForeground}
+                  fill={primaryForeground}
+                />
+              )}
+            </PressableScale>
+            <PressableScale
               hitSlop={4}
               accessibilityRole="button"
               accessibilityLabel="Skip to next song"
-              onPress={(e) => {
-                e.stopPropagation();
-                void skipNext();
-              }}
-              className="h-11 w-11 items-center justify-center rounded-full active:bg-surface"
+              onPress={handleSkipNext}
+              containerClassName="h-11 w-11 items-center justify-center rounded-full"
             >
               <SkipForward size={18} color={foreground} />
-            </Pressable>
+            </PressableScale>
           </View>
-        </Pressable>
+        </View>
+        <MiniPlayerProgress />
       </View>
     </View>
   );

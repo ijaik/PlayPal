@@ -1,4 +1,4 @@
-import { Alert } from "react-native";
+import { useUiStore } from "@/stores/use-ui-store";
 export function confirmClearSongCache({
   clearing,
   onConfirm,
@@ -7,16 +7,12 @@ export function confirmClearSongCache({
   onConfirm: () => void;
 }) {
   if (clearing) return;
-  Alert.alert(
-    "Clear song cache?",
-    "Cached songs are removed. Downloads, likes and playlists stay.",
-    [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Clear",
-        style: "destructive",
-        onPress: onConfirm,
-      },
-    ],
-  );
+  useUiStore.getState().showDialog({
+    title: "Clear song cache?",
+    message: "Cached songs are removed. Downloads, likes and playlists stay.",
+    cancelLabel: "Cancel",
+    confirmLabel: "Clear",
+    destructive: true,
+    onConfirm,
+  });
 }

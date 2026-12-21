@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/compose-host";
 import { SafeArea } from "@/components/ui/primitives";
 import { confirmClearSongCache } from "@/lib/confirm-clear-cache";
+import { formatTrackCount } from "@/lib/format";
 import {
   formatBytes,
   getAudioCacheUsage,
@@ -47,6 +48,7 @@ import {
   GITHUB_PROFILE_URL,
 } from "@/services/updates/release-utils";
 import { useLibraryStore } from "@/stores/use-library-store";
+import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { StreamQualityPreference, ThemePreference } from "@/types/music";
 const THEMES: { key: ThemePreference; label: string; desc: string }[] = [
@@ -275,12 +277,21 @@ export default function SettingsScreen() {
   const cacheFiles = cacheUsage.files;
   const appVersion = getInstalledAppVersion();
   const tokens = useThemeTokens();
+  const showToast = useUiStore((s) => s.showToast);
+  const cacheRatio = Math.min(
+    1,
+    Math.max(0, cacheBytes / MAX_AUDIO_CACHE_BYTES),
+  );
   const confirmClearCache = () => {
     confirmClearSongCache({
       clearing,
       onConfirm: () => {
         setClearing(true);
-        void clearCache().finally(() => setClearing(false));
+        void clearCache()
+          .then(() =>
+            showToast({ message: "Song cache cleared", tone: "success" }),
+          )
+          .finally(() => setClearing(false));
       },
     });
   };
@@ -296,7 +307,7 @@ export default function SettingsScreen() {
       edges={["bottom", "left", "right"]}
       className="flex-1 bg-background"
     >
-      <ScrollView contentContainerClassName="gap-6 px-4 pb-10 pt-4">
+      <ScrollView contentContainerClassName="w-full max-w-2xl gap-6 self-center px-4 pb-10 pt-4">
         <SettingsSection icon={Palette} title="Appearance">
           <RadioSettingGroup
             items={THEMES}
@@ -317,11 +328,21 @@ export default function SettingsScreen() {
           <SwitchSettingRow
             icon={HardDrive}
             title="Cache played songs"
-            description={`${cacheFiles} songs - ${formatBytes(cacheBytes)} of ${formatBytes(MAX_AUDIO_CACHE_BYTES)}`}
+            description={`${formatTrackCount(cacheFiles)} · ${formatBytes(cacheBytes)} of ${formatBytes(MAX_AUDIO_CACHE_BYTES)}`}
             value={cacheSongs}
             onValueChange={setCacheSongs}
             tokens={tokens}
           />
+          <RNHostView matchContents>
+            <View className="w-full bg-surface px-4 pb-3">
+              <View className="h-1.5 w-full overflow-hidden rounded-full bg-border">
+                <View
+                  style={{ width: `${Math.round(cacheRatio * 100)}%` }}
+                  className="h-full rounded-full bg-primary"
+                />
+              </View>
+            </View>
+          </RNHostView>
           <HorizontalDivider color={tokens.border} />
           <SwitchSettingRow
             icon={Radio}

@@ -1,5 +1,5 @@
 import { Mic2 } from "lucide-react-native";
-import { memo, useCallback, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -8,15 +8,12 @@ import {
   Text,
   View,
 } from "react-native";
+import { FadeEdgeMask } from "@/components/ui/fade-edge-mask";
+import { PressableScale } from "@/components/ui/pressable-scale";
 import { cn } from "@/lib/cn";
 import { useProgressStore } from "@/stores/use-progress-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { LyricsResult } from "@/types/music";
-type LyricsPaneProps = {
-  lyrics: LyricsResult | null;
-  loading: boolean;
-  onSeek: (seconds: number) => void;
-};
 function findActiveLyricIndex(
   lines: { timeMs: number }[],
   currentTimeSec: number,
@@ -30,9 +27,7 @@ function findActiveLyricIndex(
     if (lines[mid].timeMs <= posMs) {
       found = mid;
       lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
+    } else hi = mid - 1;
   }
   return found;
 }
@@ -50,14 +45,17 @@ const LyricRow = memo(function LyricRow({
   return (
     <Pressable
       onPress={() => onSeek(timeMs / 1000)}
-      className="py-1 active:opacity-80"
+      accessibilityRole="button"
+      accessibilityLabel={`Jump to lyric: ${text}`}
+      accessibilityState={{ selected: isCurrent }}
+      className="px-4 py-1.5 active:opacity-80"
     >
       <Text
         className={cn(
           "text-center leading-8",
           isCurrent
             ? "text-2xl font-extrabold text-foreground"
-            : "text-lg font-semibold text-secondary/75",
+            : "text-lg font-semibold text-muted opacity-50",
         )}
       >
         {text}
@@ -65,30 +63,43 @@ const LyricRow = memo(function LyricRow({
     </Pressable>
   );
 });
-export function LyricsPane({ lyrics, loading, onSeek }: LyricsPaneProps) {
+export function LyricsPane({
+  lyrics,
+  loading,
+  onSeek,
+}: {
+  lyrics: LyricsResult | null;
+  loading: boolean;
+  onSeek: (seconds: number) => void;
+}) {
   const activeIndex = useProgressStore((s) =>
     lyrics?.synced && lyrics.lines.length > 0
       ? findActiveLyricIndex(lyrics.lines, s.currentTime)
       : -1,
   );
-  const { secondary } = useThemeTokens();
+  const { secondary, background } = useThemeTokens();
+  const [autoSync, setAutoSync] = useState(true);
   const listRef = useRef<FlatList<{ timeMs: number; text: string }>>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleRowSeek = useCallback(
     (seconds: number) => {
+      setAutoSync(true);
       onSeek(seconds);
     },
     [onSeek],
   );
+  const scrollToActive = useCallback((index: number) => {
+    if (index < 0) return;
+    listRef.current?.scrollToIndex({
+      index,
+      animated: true,
+      viewPosition: 0.38,
+    });
+  }, []);
   useEffect(() => {
-    if (activeIndex >= 0 && lyrics?.synced) {
-      listRef.current?.scrollToIndex({
-        index: activeIndex,
-        animated: true,
-        viewPosition: 0.4,
-      });
-    }
-  }, [activeIndex, lyrics?.synced]);
+    if (autoSync && activeIndex >= 0 && lyrics?.synced)
+      scrollToActive(activeIndex);
+  }, [activeIndex, autoSync, lyrics?.synced, scrollToActive]);
   useEffect(() => {
     return () => {
       if (retryTimerRef.current) {
@@ -101,57 +112,89 @@ export function LyricsPane({ lyrics, loading, onSeek }: LyricsPaneProps) {
     return (
       <View className="flex-1 items-center justify-center gap-2">
         <ActivityIndicator size="large" colorClassName="accent-primary" />
-        <Text className="font-sans text-xs text-muted">Loading lyrics...</Text>
+        <Text className="text-xs font-medium text-muted">
+          Loading lyrics...
+        </Text>
       </View>
     );
   }
   if (lyrics?.synced && lyrics.lines.length > 0) {
     return (
-      <FlatList
-        ref={listRef}
-        data={lyrics.lines}
-        keyExtractor={(item, idx) => `${item.timeMs}-${idx}`}
-        showsVerticalScrollIndicator={false}
-        contentContainerClassName="py-12 gap-4"
-        initialNumToRender={40}
-        onScrollToIndexFailed={(info) => {
-          listRef.current?.scrollToOffset({
-            offset: info.averageItemLength * info.index,
-            animated: false,
-          });
-          if (retryTimerRef.current) {
-            clearTimeout(retryTimerRef.current);
+      <View className="relative flex-1">
+        <FadeEdgeMask edge="top" color={background} height={32} />
+        <FlatList
+          ref={listRef}
+          data={lyrics.lines}
+          keyExtractor={(item, idx) => `${item.timeMs}-${idx}`}
+          showsVerticalScrollIndicator={false}
+          contentContainerClassName="py-12 gap-3"
+          initialNumToRender={40}
+          onScrollBeginDrag={() => setAutoSync(false)}
+          ListFooterComponent={
+            <Text className="pt-8 text-center text-caption font-medium text-muted">
+              Synced via LRCLIB · Tap any line to jump
+            </Text>
           }
-          retryTimerRef.current = setTimeout(() => {
-            retryTimerRef.current = null;
-            listRef.current?.scrollToIndex({
-              index: info.index,
-              animated: true,
-              viewPosition: 0.4,
+          onScrollToIndexFailed={(info) => {
+            listRef.current?.scrollToOffset({
+              offset: info.averageItemLength * info.index,
+              animated: false,
             });
-          }, 100);
-        }}
-        renderItem={({ item, index }) => (
-          <LyricRow
-            text={item.text}
-            timeMs={item.timeMs}
-            isCurrent={index === activeIndex}
-            onSeek={handleRowSeek}
-          />
-        )}
-      />
+            if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+            retryTimerRef.current = setTimeout(() => {
+              retryTimerRef.current = null;
+              scrollToActive(info.index);
+            }, 100);
+          }}
+          renderItem={({ item, index }) => (
+            <LyricRow
+              text={item.text}
+              timeMs={item.timeMs}
+              isCurrent={index === activeIndex}
+              onSeek={handleRowSeek}
+            />
+          )}
+        />
+        <FadeEdgeMask edge="bottom" color={background} height={36} />
+        {!autoSync ? (
+          <View className="absolute bottom-3 left-0 right-0 items-center">
+            <PressableScale
+              onPress={() => {
+                setAutoSync(true);
+                scrollToActive(activeIndex);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Resume synced lyrics scrolling"
+              containerClassName="min-h-10 justify-center rounded-full border border-border-strong bg-surface px-4 py-2 shadow"
+            >
+              <Text className="text-xs font-bold text-foreground">
+                Resume sync
+              </Text>
+            </PressableScale>
+          </View>
+        ) : null}
+      </View>
     );
   }
   if (lyrics?.plainText) {
     return (
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <Text className="mb-3 text-center text-caption font-bold uppercase tracking-widest text-primary">
-          {lyrics.source === "ytmusic" ? "YouTube Music Lyrics" : "Lyrics"}
-        </Text>
-        <Text className="text-center text-base font-medium leading-7 text-foreground/90">
-          {lyrics.plainText}
-        </Text>
-      </ScrollView>
+      <View className="relative flex-1">
+        <FadeEdgeMask edge="top" color={background} height={24} />
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerClassName="px-4 py-8"
+        >
+          <Text className="text-center text-base font-medium leading-7 text-foreground">
+            {lyrics.plainText}
+          </Text>
+          <Text className="pt-8 text-center text-caption font-medium text-muted">
+            {lyrics.source === "ytmusic"
+              ? "Lyrics via YouTube Music"
+              : "Plain lyrics"}
+          </Text>
+        </ScrollView>
+        <FadeEdgeMask edge="bottom" color={background} height={28} />
+      </View>
     );
   }
   return (
@@ -160,7 +203,7 @@ export function LyricsPane({ lyrics, loading, onSeek }: LyricsPaneProps) {
       <Text className="mt-3 text-base font-bold text-foreground">
         Lyrics unavailable
       </Text>
-      <Text className="mt-1 text-center font-sans text-xs text-muted">
+      <Text className="mt-1 text-center text-xs font-medium text-muted">
         No synced or plain lyrics found for this moment.
       </Text>
     </View>

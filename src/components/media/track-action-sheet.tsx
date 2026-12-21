@@ -21,6 +21,9 @@ import {
 } from "@expo/ui/jetpack-compose/modifiers";
 import { router } from "expo-router";
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpToLine,
   Disc3,
   Download,
   Heart,
@@ -34,19 +37,29 @@ import {
   UserRound,
   X,
 } from "lucide-react-native";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, View } from "react-native";
 import {
   ComposeModalSheet,
   composeFieldColors,
 } from "@/components/ui/compose-host";
 import { ExpoImage } from "@/components/ui/primitives";
+import { SheetActionRow } from "@/components/ui/sheet-action-row";
+import { formatTrackCount } from "@/lib/format";
 import { shareTrack } from "@/lib/navigation";
 import { getCachedEntry } from "@/services/storage/audio-cache";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
+import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
+export type QueueSheetContext = {
+  index: number;
+  length: number;
+  isCurrent: boolean;
+  onReorder: (from: number, to: number) => void;
+  onRemove: (index: number) => void;
+};
 type TrackActionSheetProps = {
   track: Track | null;
   onClose: () => void;
@@ -54,6 +67,7 @@ type TrackActionSheetProps = {
   sleepTimerActive?: boolean;
   onBeforeNavigate?: () => void;
   playlistId?: number;
+  queueContext?: QueueSheetContext;
 };
 export function TrackActionSheet({
   track,
@@ -62,6 +76,7 @@ export function TrackActionSheet({
   sleepTimerActive = false,
   onBeforeNavigate,
   playlistId,
+  queueContext,
 }: TrackActionSheetProps) {
   const [activeTrack, setActiveTrack] = useState<Track | null>(track);
   const [lastTrack, setLastTrack] = useState<Track | null>(track);
@@ -96,6 +111,7 @@ export function TrackActionSheet({
   const playNext = usePlayerStore((s) => s.playNext);
   const addToQueue = usePlayerStore((s) => s.addToQueue);
   const startRadioFromTrack = usePlayerStore((s) => s.startRadioFromTrack);
+  const showToast = useUiStore((s) => s.showToast);
   const tokens = useThemeTokens();
   const [cachedVideoId, setCachedVideoId] = useState<string | null>(null);
   useEffect(() => {
@@ -130,22 +146,27 @@ export function TrackActionSheet({
       const id = await createPlaylist(trimmed);
       await addToPlaylist(id, activeTrack);
       closeAll();
+      showToast({ message: `Saved to "${trimmed}"`, tone: "success" });
     } catch {
-      Alert.alert("Playlist Error", "Unable to save track to playlist.");
+      showToast({
+        message: "Unable to save track to playlist.",
+        tone: "error",
+      });
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
   };
-  const handleAddExisting = async (targetPlaylistId: number) => {
+  const handleAddExisting = async (targetPlaylistId: number, name: string) => {
     if (submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
       await addToPlaylist(targetPlaylistId, activeTrack);
       closeAll();
+      showToast({ message: `Added to "${name}"`, tone: "success" });
     } catch {
-      Alert.alert("Playlist Error", "Unable to add track to playlist.");
+      showToast({ message: "Unable to add track to playlist.", tone: "error" });
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -257,7 +278,7 @@ export function TrackActionSheet({
                 contentColor={tokens.foreground}
                 mutedColor={tokens.muted}
                 onPress={() => {
-                  void handleAddExisting(pl.id);
+                  void handleAddExisting(pl.id, pl.name);
                 }}
               />
             ))}
@@ -272,7 +293,7 @@ export function TrackActionSheet({
           </Column>
         ) : (
           <Column modifiers={[fillMaxWidth(), verticalScroll()]}>
-            <SheetAction
+            <SheetActionRow
               icon={
                 <Heart
                   size={20}
@@ -286,9 +307,15 @@ export function TrackActionSheet({
               onPress={() => {
                 void toggleLike(activeTrack);
                 closeAll();
+                showToast({
+                  message: isLiked
+                    ? "Removed from Liked Songs"
+                    : "Saved to Liked Songs",
+                  tone: "neutral",
+                });
               }}
             />
-            <SheetAction
+            <SheetActionRow
               icon={<ListPlus size={20} color={tokens.foreground} />}
               label="Play Next"
               textColor={tokens.foreground}
@@ -296,9 +323,10 @@ export function TrackActionSheet({
               onPress={() => {
                 playNext(activeTrack);
                 closeAll();
+                showToast({ message: "Playing next", tone: "neutral" });
               }}
             />
-            <SheetAction
+            <SheetActionRow
               icon={<ListEnd size={20} color={tokens.foreground} />}
               label="Add to Queue"
               textColor={tokens.foreground}
@@ -306,9 +334,10 @@ export function TrackActionSheet({
               onPress={() => {
                 addToQueue(activeTrack);
                 closeAll();
+                showToast({ message: "Added to queue", tone: "neutral" });
               }}
             />
-            <SheetAction
+            <SheetActionRow
               icon={<Radio size={20} color={tokens.primary} />}
               label="Start Moment Radio"
               textColor={tokens.foreground}
@@ -318,7 +347,69 @@ export function TrackActionSheet({
                 closeAll();
               }}
             />
-            <SheetAction
+            {queueContext ? (
+              <>
+                <HorizontalDivider color={tokens.border} />
+                {queueContext.index > 0 ? (
+                  <>
+                    <SheetActionRow
+                      icon={
+                        <ArrowUpToLine size={20} color={tokens.foreground} />
+                      }
+                      label="Move to Top of Queue"
+                      textColor={tokens.foreground}
+                      surfaceColor={tokens.surface}
+                      onPress={() => {
+                        queueContext.onReorder(queueContext.index, 0);
+                        closeAll();
+                      }}
+                    />
+                    <SheetActionRow
+                      icon={<ArrowUp size={20} color={tokens.foreground} />}
+                      label="Move Up"
+                      textColor={tokens.foreground}
+                      surfaceColor={tokens.surface}
+                      onPress={() => {
+                        queueContext.onReorder(
+                          queueContext.index,
+                          queueContext.index - 1,
+                        );
+                        closeAll();
+                      }}
+                    />
+                  </>
+                ) : null}
+                {queueContext.index < queueContext.length - 1 ? (
+                  <SheetActionRow
+                    icon={<ArrowDown size={20} color={tokens.foreground} />}
+                    label="Move Down"
+                    textColor={tokens.foreground}
+                    surfaceColor={tokens.surface}
+                    onPress={() => {
+                      queueContext.onReorder(
+                        queueContext.index,
+                        queueContext.index + 1,
+                      );
+                      closeAll();
+                    }}
+                  />
+                ) : null}
+                {!queueContext.isCurrent ? (
+                  <SheetActionRow
+                    icon={<Trash2 size={20} color={tokens.danger} />}
+                    label="Remove from Queue"
+                    textColor={tokens.danger}
+                    surfaceColor={tokens.surface}
+                    onPress={() => {
+                      queueContext.onRemove(queueContext.index);
+                      closeAll();
+                    }}
+                  />
+                ) : null}
+              </>
+            ) : null}
+            <HorizontalDivider color={tokens.border} />
+            <SheetActionRow
               icon={<Plus size={20} color={tokens.foreground} />}
               label="Add to Playlist"
               textColor={tokens.foreground}
@@ -329,7 +420,7 @@ export function TrackActionSheet({
               }}
             />
             {typeof playlistId === "number" && Number.isFinite(playlistId) ? (
-              <SheetAction
+              <SheetActionRow
                 icon={<Trash2 size={20} color={tokens.danger} />}
                 label="Remove from this Playlist"
                 textColor={tokens.danger}
@@ -340,7 +431,7 @@ export function TrackActionSheet({
                 }}
               />
             ) : null}
-            <SheetAction
+            <SheetActionRow
               icon={<Share2 size={20} color={tokens.foreground} />}
               label="Share Song"
               textColor={tokens.foreground}
@@ -351,7 +442,7 @@ export function TrackActionSheet({
               }}
             />
             {onOpenSleepTimer ? (
-              <SheetAction
+              <SheetActionRow
                 icon={
                   <Moon
                     size={20}
@@ -372,7 +463,7 @@ export function TrackActionSheet({
               />
             ) : null}
             {downloaded ? (
-              <SheetAction
+              <SheetActionRow
                 icon={<Trash2 size={20} color={tokens.danger} />}
                 label="Remove Offline Download"
                 textColor={tokens.danger}
@@ -383,30 +474,43 @@ export function TrackActionSheet({
                     downloaded.download.localUri,
                   );
                   closeAll();
+                  showToast({
+                    message: "Removed offline download",
+                    tone: "neutral",
+                  });
                 }}
               />
             ) : (
-              <SheetAction
+              <SheetActionRow
                 icon={<Download size={20} color={tokens.foreground} />}
                 label="Download for Offline"
                 textColor={tokens.foreground}
                 surfaceColor={tokens.surface}
                 onPress={() => {
                   closeAll();
+                  showToast({
+                    message: "Downloading for offline...",
+                    tone: "info",
+                  });
                   void startDownload(activeTrack).then((ok) => {
-                    if (!ok) {
-                      const message = useLibraryStore.getState().downloadError;
-                      if (message) {
-                        Alert.alert("Download Failed", message);
-                        useLibraryStore.getState().clearDownloadError();
-                      }
+                    if (ok) {
+                      showToast({
+                        message: "Downloaded for offline",
+                        tone: "success",
+                      });
+                      return;
+                    }
+                    const message = useLibraryStore.getState().downloadError;
+                    if (message) {
+                      showToast({ message, tone: "error" });
+                      useLibraryStore.getState().clearDownloadError();
                     }
                   });
                 }}
               />
             )}
             {isCached ? (
-              <SheetAction
+              <SheetActionRow
                 icon={<Trash2 size={20} color={tokens.danger} />}
                 label="Remove from Cache"
                 textColor={tokens.danger}
@@ -414,11 +518,15 @@ export function TrackActionSheet({
                 onPress={() => {
                   void removeCachedTrack(activeTrack.videoId);
                   closeAll();
+                  showToast({ message: "Removed from cache", tone: "neutral" });
                 }}
               />
             ) : null}
+            {linkedArtists.length > 0 || activeTrack.album?.id ? (
+              <HorizontalDivider color={tokens.border} />
+            ) : null}
             {linkedArtists.map((artist) => (
-              <SheetAction
+              <SheetActionRow
                 key={artist.id}
                 icon={<UserRound size={20} color={tokens.secondary} />}
                 label={`Go to Artist (${artist.name})`}
@@ -435,7 +543,7 @@ export function TrackActionSheet({
               />
             ))}
             {activeTrack.album?.id ? (
-              <SheetAction
+              <SheetActionRow
                 icon={<Disc3 size={20} color={tokens.secondary} />}
                 label={`Go to Album (${activeTrack.album.name})`}
                 textColor={tokens.foreground}
@@ -492,46 +600,9 @@ function PlaylistRow({
       </ListItem.HeadlineContent>
       <ListItem.TrailingContent>
         <Text color={mutedColor} style={{ typography: "labelMedium" }}>
-          {trackCount} songs
+          {formatTrackCount(trackCount)}
         </Text>
       </ListItem.TrailingContent>
-    </ListItem>
-  );
-}
-function SheetAction({
-  icon,
-  label,
-  textColor,
-  surfaceColor,
-  onPress,
-}: {
-  icon: ReactNode;
-  label: string;
-  textColor: string;
-  surfaceColor: string;
-  onPress: () => void;
-}) {
-  return (
-    <ListItem
-      colors={{
-        containerColor: surfaceColor,
-        contentColor: textColor,
-      }}
-      modifiers={[fillMaxWidth(), clickable(onPress)]}
-    >
-      <ListItem.LeadingContent>
-        <RNHostView matchContents>
-          <View className="h-6 w-6 items-center justify-center">{icon}</View>
-        </RNHostView>
-      </ListItem.LeadingContent>
-      <ListItem.HeadlineContent>
-        <Text
-          color={textColor}
-          style={{ typography: "bodyLarge", fontWeight: "500" }}
-        >
-          {label}
-        </Text>
-      </ListItem.HeadlineContent>
     </ListItem>
   );
 }

@@ -62,6 +62,7 @@ type PlayerState = {
   addToQueue: (track: Track) => void;
   playNext: (track: Track) => void;
   removeFromQueue: (index: number) => void;
+  insertQueueItemAt: (track: Track, index: number) => void;
   reorderQueue: (fromIndex: number, toIndex: number) => void;
   toggleShuffle: () => void;
   cycleRepeatMode: () => void;
@@ -159,7 +160,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         ) {
           const updatedQueue = [...currentQueue, ...additions];
           const origSeen = new Set(state.originalQueue.map((t) => t.videoId));
-          const origAdditions = additions.filter((t) => !origSeen.has(t.videoId));
+          const origAdditions = additions.filter(
+            (t) => !origSeen.has(t.videoId),
+          );
           const nextOriginalQueue = !state.shuffle
             ? updatedQueue
             : origAdditions.length > 0
@@ -616,6 +619,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const nextOriginalQueue = !shuffle
         ? nextQueue
         : originalQueue.filter((t) => t.videoId !== removed.videoId);
+      commitQueueUpdate(
+        {
+          queue: nextQueue,
+          queueIndex: nextIndex,
+          originalQueue: nextOriginalQueue,
+        },
+        nextQueue,
+        nextIndex,
+      );
+    },
+    insertQueueItemAt: (track, index) => {
+      const { queue, originalQueue, queueIndex, shuffle } = get();
+      const clamped = Math.max(0, Math.min(queue.length, index));
+      const nextQueue = [...queue];
+      nextQueue.splice(clamped, 0, track);
+      const nextIndex = clamped <= queueIndex ? queueIndex + 1 : queueIndex;
+      const nextOriginalQueue = !shuffle
+        ? nextQueue
+        : originalQueue.some((t) => t.videoId === track.videoId)
+          ? originalQueue
+          : [...originalQueue, track];
       commitQueueUpdate(
         {
           queue: nextQueue,

@@ -8,11 +8,11 @@ import {
 } from "@expo/ui/jetpack-compose";
 import { fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
 import { useRef, useState } from "react";
-import { Alert } from "react-native";
 import {
   ComposeOverlayHost,
   composeFieldColors,
 } from "@/components/ui/compose-host";
+import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
 type PlaylistPromptDialogProps = {
   visible: boolean;
@@ -47,7 +47,10 @@ function PromptDialogBody({
     try {
       await onSubmit(cleaned);
     } catch {
-      Alert.alert("Playlist Error", "Unable to save playlist right now.");
+      useUiStore.getState().showToast({
+        message: "Unable to save playlist right now.",
+        tone: "error",
+      });
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -72,10 +75,7 @@ function PromptDialogBody({
             modifiers={[fillMaxWidth()]}
           >
             {description ? (
-              <Text
-                color={tokens.muted}
-                style={{ typography: "bodySmall" }}
-              >
+              <Text color={tokens.muted} style={{ typography: "bodySmall" }}>
                 {description}
               </Text>
             ) : null}

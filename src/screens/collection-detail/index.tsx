@@ -12,6 +12,7 @@ import { TrackRow } from "@/components/media/track-row";
 import { CollectionActionsBar } from "@/components/ui/collection-actions-bar";
 import { AsyncContentState, ExpoImage } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
+import { formatTrackCount } from "@/lib/format";
 import { usePlayerStore } from "@/stores/use-player-store";
 import type { Track } from "@/types/music";
 type CollectionDetailData = {
@@ -58,20 +59,27 @@ export function CollectionDetailScreen<
           keyExtractor={(track, idx) => `${track.videoId}-${idx}`}
           contentContainerStyle={{ paddingBottom: 48 }}
           ListHeaderComponent={
-            <View className="items-center px-6 pb-5 pt-2">
+            <View className="w-full max-w-5xl items-center self-center px-6 pb-5 pt-4">
               <ExpoImage
                 source={{ uri: data.artworkUrl }}
-                className="h-52 w-52 rounded-3xl bg-surface-elevated shadow-xl"
+                className="h-56 w-56 rounded-3xl border border-border bg-surface-elevated"
                 contentFit="cover"
               />
-              {data.subtitle ? (
-                <Text className="mt-4 text-center text-xs font-semibold uppercase tracking-wider text-muted">
-                  {data.subtitle}
-                </Text>
-              ) : null}
+              <Text
+                numberOfLines={2}
+                className="mt-4 text-center text-heading font-extrabold tracking-tight text-foreground"
+              >
+                {data.title}
+              </Text>
+              <Text className="mt-1 text-center text-xs font-medium text-muted">
+                {[data.subtitle, formatTrackCount(data.tracks.length)]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
               <CollectionActionsBar
                 className="mt-5"
                 playLabel={playLabel}
+                disabled={data.tracks.length === 0}
                 playAccessibilityLabel={`${playLabel} ${data.title}`}
                 shuffleAccessibilityLabel={`Shuffle ${data.title}`}
                 onPlay={() => void playCollection(data.tracks, false)}
@@ -80,19 +88,23 @@ export function CollectionDetailScreen<
             </View>
           }
           renderItem={({ item, index }) => (
-            <TrackRow
-              track={item}
-              index={index}
-              showIndex={showIndex}
-              className="mx-2"
-              onPress={() => void playTrack(item, data.tracks, index)}
-              onMorePress={setSheetTrack}
-            />
+            <View className="w-full max-w-5xl self-center">
+              <TrackRow
+                track={item}
+                index={index}
+                showIndex={showIndex}
+                className="mx-2"
+                onPress={() => void playTrack(item, data.tracks, index)}
+                onMorePress={setSheetTrack}
+              />
+            </View>
           )}
         />
       ) : (
         <View className="flex-1 items-center justify-center">
-          <Text className="font-sans text-sm text-muted">{unavailableText}</Text>
+          <Text className="text-sm font-medium text-muted">
+            {unavailableText}
+          </Text>
         </View>
       )}
       <TrackActionSheet

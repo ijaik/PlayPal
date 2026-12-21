@@ -10,13 +10,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import { CollectionActionsBar } from "@/components/ui/collection-actions-bar";
+import { PressableScale } from "@/components/ui/pressable-scale";
 import { ScreenShell } from "@/components/ui/screen-shell";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/cn";
 import { confirmClearSongCache } from "@/lib/confirm-clear-cache";
+import { formatTrackCount } from "@/lib/format";
 import {
   formatBytes,
   getAudioCacheUsage,
@@ -29,11 +32,17 @@ import {
 } from "@/services/storage/database";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
+import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 type Collection = "liked" | "downloads" | "cached" | "history";
 type SortMode = "recent" | "title" | "artist";
 const PAGE_SIZE = 50;
+const SORT_ITEMS = [
+  { key: "recent" as const, label: "Recent" },
+  { key: "title" as const, label: "Title" },
+  { key: "artist" as const, label: "Artist" },
+];
 const META: Record<Collection, { title: string; empty: string }> = {
   liked: {
     title: "Liked Songs",
@@ -45,7 +54,8 @@ const META: Record<Collection, { title: string; empty: string }> = {
   },
   cached: {
     title: "Cached",
-    empty: "Songs you stream while Audio Cache is on will show up here for offline playback.",
+    empty:
+      "Songs you stream while Audio Cache is on show up here for offline playback.",
   },
   history: { title: "History", empty: "Songs you play will show up here." },
 };
@@ -65,15 +75,15 @@ function HeaderActionPill({
   danger?: boolean;
 }) {
   return (
-    <Pressable
+    <PressableScale
       disabled={disabled}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled }}
-      className={cn(
-        "min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2",
-        disabled ? "opacity-40" : "active:bg-surface-elevated",
+      containerClassName={cn(
+        "min-h-10 flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2",
+        disabled && "opacity-40",
       )}
     >
       {icon}
@@ -85,7 +95,7 @@ function HeaderActionPill({
       >
         {label}
       </Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 export default function LibraryFolderScreen() {
@@ -109,6 +119,8 @@ export default function LibraryFolderScreen() {
   const startDownload = useLibraryStore((s) => s.startDownload);
   const clearDownloads = useLibraryStore((s) => s.clearDownloads);
   const clearCache = useLibraryStore((s) => s.clearCache);
+  const showDialog = useUiStore((s) => s.showDialog);
+  const showToast = useUiStore((s) => s.showToast);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -141,9 +153,8 @@ export default function LibraryFolderScreen() {
     getNextPageParam: (lastPage, allPages) => {
       const total = allPages[0]?.total ?? 0;
       const loaded = allPages.reduce((sum, p) => sum + p.tracks.length, 0);
-      if (lastPage.tracks.length < PAGE_SIZE || loaded >= total) {
+      if (lastPage.tracks.length < PAGE_SIZE || loaded >= total)
         return undefined;
-      }
       return lastPage.nextOffset;
     },
   });
@@ -176,11 +187,10 @@ export default function LibraryFolderScreen() {
           ? downloadedTracks
           : pagedTracks;
     const sorted = [...base];
-    if (sortMode === "title") {
+    if (sortMode === "title")
       sorted.sort((a, b) => a.title.localeCompare(b.title));
-    } else if (sortMode === "artist") {
+    else if (sortMode === "artist")
       sorted.sort((a, b) => a.artistNames.localeCompare(b.artistNames));
-    }
     return sorted;
   }, [collection, downloadedTracks, likedTracks, pagedTracks, sortMode]);
   const missingDownloads = useMemo(
@@ -194,70 +204,69 @@ export default function LibraryFolderScreen() {
       isPagedCollection &&
       localPagedQuery.hasNextPage &&
       !localPagedQuery.isFetchingNextPage
-    ) {
+    )
       void localPagedQuery.fetchNextPage();
-    }
   }, [isPagedCollection, localPagedQuery]);
   const downloadAll = () => {
     if (missingDownloads.length === 0 || bulk !== null) return;
-    Alert.alert(
-      "Download all?",
-      `${missingDownloads.length} songs will be saved to Downloads.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Download",
-          onPress: () => {
-            void (async () => {
-              const total = missingDownloads.length;
-              let failed = 0;
-              setBulk({ done: 0, total });
-              for (let i = 0; i < total; i++) {
-                if (!mountedRef.current) return;
-                try {
-                  const ok = await startDownload(missingDownloads[i]);
-                  if (!ok) failed += 1;
-                } catch {
-                  failed += 1;
-                }
-                if (!mountedRef.current) return;
-                setBulk({ done: i + 1, total });
-              }
-              if (!mountedRef.current) return;
-              setBulk(null);
-              if (failed > 0) {
-                Alert.alert(
-                  "Download incomplete",
-                  `${failed} of ${total} songs could not be downloaded.`,
-                );
-              }
-            })();
-          },
-        },
-      ],
-    );
+    showDialog({
+      title: "Download all?",
+      message: `${formatTrackCount(missingDownloads.length)} will be saved to Downloads.`,
+      cancelLabel: "Cancel",
+      confirmLabel: "Download",
+      onConfirm: () => {
+        void (async () => {
+          const total = missingDownloads.length;
+          let failed = 0;
+          setBulk({ done: 0, total });
+          for (let i = 0; i < total; i++) {
+            if (!mountedRef.current) return;
+            try {
+              const ok = await startDownload(missingDownloads[i]);
+              if (!ok) failed += 1;
+            } catch {
+              failed += 1;
+            }
+            if (!mountedRef.current) return;
+            setBulk({ done: i + 1, total });
+          }
+          if (!mountedRef.current) return;
+          setBulk(null);
+          if (failed > 0)
+            showToast({
+              message: `${failed} of ${total} songs could not be downloaded.`,
+              tone: "warning",
+            });
+          else
+            showToast({
+              message: `Downloaded ${formatTrackCount(total)}`,
+              tone: "success",
+            });
+        })();
+      },
+    });
   };
   const removeAllDownloads = () => {
     if (downloadedTracks.length === 0) return;
-    Alert.alert(
-      "Remove all downloads?",
-      "Downloaded files will be deleted from this device.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: () => {
-            void clearDownloads().catch(() => {
-              Alert.alert(
-                "Remove failed",
-                "Unable to remove all downloads right now.",
-              );
-            });
-          },
-        },
-      ],
-    );
+    showDialog({
+      title: "Remove all downloads?",
+      message: "Downloaded files will be deleted from this device.",
+      cancelLabel: "Cancel",
+      confirmLabel: "Remove",
+      destructive: true,
+      onConfirm: () => {
+        void clearDownloads()
+          .then(() =>
+            showToast({ message: "Removed all downloads", tone: "neutral" }),
+          )
+          .catch(() =>
+            showToast({
+              message: "Unable to remove all downloads right now.",
+              tone: "error",
+            }),
+          );
+      },
+    });
   };
   const confirmClearCache = () => {
     if (tracks.length === 0) return;
@@ -265,10 +274,15 @@ export default function LibraryFolderScreen() {
       clearing: clearingCache,
       onConfirm: () => {
         setClearingCache(true);
-        void clearCache().finally(() => setClearingCache(false));
+        void clearCache()
+          .then(() =>
+            showToast({ message: "Song cache cleared", tone: "success" }),
+          )
+          .finally(() => setClearingCache(false));
       },
     });
   };
+  const bulkRatio = bulk && bulk.total > 0 ? bulk.done / bulk.total : 0;
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
@@ -279,18 +293,16 @@ export default function LibraryFolderScreen() {
         onEndReached={loadMorePaged}
         onEndReachedThreshold={0.4}
         ListHeaderComponent={
-          <View className="px-4 pb-3 pt-2">
+          <View className="w-full max-w-5xl self-center px-4 pb-3 pt-3">
             <View className="flex-row flex-wrap items-center justify-between gap-2">
-              <View className="min-w-0 flex-1">
-                <Text className="text-xs font-semibold text-muted">
-                  {tracks.length} songs
-                  {collection === "downloads" ? " offline" : ""}
-                  {collection === "cached" && cachedUsage.bytes > 0
-                    ? ` - ${formatBytes(cachedUsage.bytes)}`
-                    : ""}
-                  {bulk ? ` - downloading ${bulk.done}/${bulk.total}` : ""}
-                </Text>
-              </View>
+              <Text className="text-xs font-semibold text-muted">
+                {formatTrackCount(tracks.length)}
+                {collection === "downloads" ? " offline" : ""}
+                {collection === "cached" && cachedUsage.bytes > 0
+                  ? ` · ${formatBytes(cachedUsage.bytes)}`
+                  : ""}
+                {bulk ? ` · ${bulk.done}/${bulk.total}` : ""}
+              </Text>
               <View className="flex-row flex-wrap items-center gap-2">
                 {collection === "downloads" ? (
                   <HeaderActionPill
@@ -333,6 +345,14 @@ export default function LibraryFolderScreen() {
                 )}
               </View>
             </View>
+            {bulk ? (
+              <View className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
+                <View
+                  style={{ width: `${Math.round(bulkRatio * 100)}%` }}
+                  className="h-full rounded-full bg-primary"
+                />
+              </View>
+            ) : null}
             <CollectionActionsBar
               className="mt-3"
               playLabel="Play all"
@@ -342,30 +362,12 @@ export default function LibraryFolderScreen() {
               onPlay={() => void playCollection(tracks, false)}
               onShuffle={() => void playCollection(tracks, true)}
             />
-            <View className="mt-3 flex-row items-center gap-2">
-              {(["recent", "title", "artist"] as const).map((mode) => (
-                <Pressable
-                  key={mode}
-                  onPress={() => setSortMode(mode)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: sortMode === mode }}
-                  accessibilityLabel={`Sort by ${mode}`}
-                  className={cn(
-                    "min-h-11 justify-center rounded-full border px-3.5 py-2",
-                    sortMode === mode
-                      ? "border-primary bg-moment-soft"
-                      : "border-border bg-surface",
-                  )}
-                >
-                  <Text className="text-caption font-semibold text-foreground">
-                    {mode === "recent"
-                      ? "Recent"
-                      : mode === "title"
-                        ? "Title"
-                        : "Artist"}
-                  </Text>
-                </Pressable>
-              ))}
+            <View className="mt-3 self-start">
+              <SegmentedControl
+                items={SORT_ITEMS}
+                value={sortMode}
+                onChange={setSortMode}
+              />
             </View>
           </View>
         }
@@ -374,18 +376,20 @@ export default function LibraryFolderScreen() {
             <Text className="text-base font-bold text-foreground">
               Nothing here yet
             </Text>
-            <Text className="mt-1 text-center font-sans text-xs text-muted">
+            <Text className="mt-1 text-center text-xs font-medium text-muted">
               {meta.empty}
             </Text>
           </View>
         }
         renderItem={({ item, index }) => (
-          <TrackRow
-            track={item}
-            className="mx-2"
-            onPress={() => void playTrack(item, tracks, index)}
-            onMorePress={setSheetTrack}
-          />
+          <View className="w-full max-w-5xl self-center">
+            <TrackRow
+              track={item}
+              className="mx-2"
+              onPress={() => void playTrack(item, tracks, index)}
+              onMorePress={setSheetTrack}
+            />
+          </View>
         )}
       />
       <TrackActionSheet

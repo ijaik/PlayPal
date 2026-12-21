@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Text, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
 import {
   GestureDetector,
   useCompetingGestures,
@@ -8,19 +8,21 @@ import {
 } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { EASE_OUT } from "@/lib/motion";
 import { formatDuration } from "@/services/ytmusic/mappers";
 import { useProgressStore } from "@/stores/use-progress-store";
-type SeekBarProps = {
-  onSeek: (seconds: number) => void;
-};
-export function SeekBar({ onSeek }: SeekBarProps) {
+export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
   const currentSec = useProgressStore((s) => Math.floor(s.currentTime));
   const duration = useProgressStore((s) => s.duration);
   const [scrubSeconds, setScrubSeconds] = useState<number | null>(null);
+  const [showRemaining, setShowRemaining] = useState(false);
   const lastSecRef = useRef(-1);
+  const reduced = useReducedMotion();
   const widthSV = useSharedValue(1);
   const isDraggingSV = useSharedValue(false);
   const dragRatioSV = useSharedValue(0);
@@ -73,9 +75,7 @@ export function SeekBar({ onSeek }: SeekBarProps) {
       if (!e.canceled) {
         progressRatioSV.set(ratio);
         scheduleOnRN(commitSeek, ratio);
-      } else {
-        scheduleOnRN(clearDragState);
-      }
+      } else scheduleOnRN(clearDragState);
     },
     onFinalize: () => {
       isDraggingSV.set(false);
@@ -91,23 +91,34 @@ export function SeekBar({ onSeek }: SeekBarProps) {
     },
   });
   const gesture = useCompetingGestures(pan, tap);
+  const trackStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        scaleY: withTiming(isDraggingSV.get() && !reduced ? 1.5 : 1, {
+          duration: 140,
+          easing: EASE_OUT,
+        }),
+      },
+    ],
+  }));
   const fillStyle = useAnimatedStyle(() => {
     const ratio = isDraggingSV.get()
       ? dragRatioSV.get()
       : progressRatioSV.get();
-    return {
-      width: Math.max(0, ratio * widthSV.get()),
-    };
+    return { width: Math.max(0, ratio * widthSV.get()) };
   });
   const thumbStyle = useAnimatedStyle(() => {
     const width = widthSV.get();
-    const ratio = isDraggingSV.get()
-      ? dragRatioSV.get()
-      : progressRatioSV.get();
+    const dragging = isDraggingSV.get();
+    const ratio = dragging ? dragRatioSV.get() : progressRatioSV.get();
     return {
       transform: [
+        { translateX: Math.max(0, Math.min(width - 16, ratio * width - 8)) },
         {
-          translateX: Math.max(0, Math.min(width - 16, ratio * width - 8)),
+          scale: withTiming(dragging && !reduced ? 1.35 : 1, {
+            duration: 140,
+            easing: EASE_OUT,
+          }),
         },
       ],
     };
@@ -116,6 +127,7 @@ export function SeekBar({ onSeek }: SeekBarProps) {
     widthSV.set(Math.max(1, e.nativeEvent.layout.width));
   };
   const displayedTime = scrubSeconds ?? currentSec;
+  const remainingSec = Math.max(0, Math.floor(duration) - displayedTime);
   return (
     <View
       accessible
@@ -135,19 +147,21 @@ export function SeekBar({ onSeek }: SeekBarProps) {
         if (duration <= 0) return;
         const liveTime = useProgressStore.getState().currentTime;
         const delta = evt.nativeEvent.actionName === "increment" ? 10 : -10;
-        const nextSec = Math.min(duration, Math.max(0, liveTime + delta));
-        onSeek(nextSec);
+        onSeek(Math.min(duration, Math.max(0, liveTime + delta)));
       }}
       className="w-full"
     >
       <GestureDetector gesture={gesture}>
         <View onLayout={handleLayout} className="h-12 justify-center">
-          <View className="h-1.5 w-full overflow-hidden rounded-full bg-border">
+          <Animated.View
+            style={trackStyle}
+            className="h-1.5 w-full overflow-hidden rounded-full bg-border"
+          >
             <Animated.View
               className="h-full rounded-full bg-primary"
               style={fillStyle}
             />
-          </View>
+          </Animated.View>
           <Animated.View
             pointerEvents="none"
             className="absolute left-0 h-4 w-4 rounded-full bg-primary shadow"
@@ -156,12 +170,25 @@ export function SeekBar({ onSeek }: SeekBarProps) {
         </View>
       </GestureDetector>
       <View className="flex-row items-center justify-between">
-        <Text className="text-caption font-medium text-muted">
+        <Text className="font-mono text-caption text-muted">
           {formatDuration(displayedTime)}
         </Text>
-        <Text className="text-caption font-medium text-muted">
-          {formatDuration(duration)}
-        </Text>
+        <Pressable
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={
+            showRemaining
+              ? `Time remaining ${formatDuration(remainingSec)}. Tap to show total duration.`
+              : `Total duration ${formatDuration(duration)}. Tap to show time remaining.`
+          }
+          onPress={() => setShowRemaining((prev) => !prev)}
+        >
+          <Text className="font-mono text-caption text-muted">
+            {showRemaining
+              ? `-${formatDuration(remainingSec)}`
+              : formatDuration(duration)}
+          </Text>
+        </Pressable>
       </View>
     </View>
   );

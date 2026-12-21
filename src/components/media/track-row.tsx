@@ -8,6 +8,7 @@ import {
 } from "lucide-react-native";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
+import { EqualizerBars } from "@/components/ui/equalizer-bars";
 import { ExpoImage } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { useLibraryStore } from "@/stores/use-library-store";
@@ -90,11 +91,7 @@ export function TrackRow({
         {isActive ? (
           <View className="absolute inset-0 items-center justify-center bg-scrim">
             {isPlaying ? (
-              <View className="flex-row items-end gap-0.5">
-                <View className="h-2.5 w-1 rounded-full bg-primary" />
-                <View className="h-4 w-1 rounded-full bg-primary" />
-                <View className="h-3 w-1 rounded-full bg-primary" />
-              </View>
+              <EqualizerBars playing color={onMedia} height={14} />
             ) : (
               <Play size={14} color={onMedia} fill={onMedia} />
             )}
@@ -132,7 +129,7 @@ export function TrackRow({
           </Text>
         ) : null}
         <Pressable
-          hitSlop={4}
+          hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={
             isLiked
@@ -143,7 +140,7 @@ export function TrackRow({
           onPress={() => {
             void toggleLike(track);
           }}
-          className="h-10 w-10 items-center justify-center rounded-full active:bg-surface-elevated"
+          className="h-11 w-11 items-center justify-center rounded-full active:bg-surface-elevated"
         >
           <Heart
             size={16}
@@ -153,11 +150,11 @@ export function TrackRow({
         </Pressable>
         {onMorePress ? (
           <Pressable
-            hitSlop={4}
+            hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel={`More options for ${track.title}`}
             onPress={() => onMorePress(track)}
-            className="h-10 w-10 items-center justify-center rounded-full active:bg-surface-elevated"
+            className="h-11 w-11 items-center justify-center rounded-full active:bg-surface-elevated"
           >
             {typeof downloadProgress === "number" ? (
               <Download size={16} color={primary} />

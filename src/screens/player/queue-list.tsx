@@ -1,5 +1,5 @@
 import { FlashList } from "@shopify/flash-list";
-import { GripVertical, MoreVertical, Trash2 } from "lucide-react-native";
+import { GripVertical, MoreVertical, Play, Trash2 } from "lucide-react-native";
 import {
   createContext,
   forwardRef,
@@ -37,6 +37,8 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { EqualizerBars } from "@/components/ui/equalizer-bars";
+import { FadeEdgeMask } from "@/components/ui/fade-edge-mask";
 import { ExpoImage } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
@@ -87,17 +89,20 @@ QueueScrollView.displayName = "QueueScrollView";
 type QueueListProps = {
   queue: Track[];
   queueIndex: number;
+  isPlaying?: boolean;
   onSelect: (index: number) => void;
   onRemove: (index: number) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
-  onMorePress: (track: Track) => void;
+  onMorePress: (track: Track, index: number) => void;
 };
 type QueueRowContentProps = {
   item: Track;
   isCurrent: boolean;
+  isPlaying?: boolean;
   canDrag: boolean;
   mutedColor: string;
   foregroundColor: string;
+  onMediaColor: string;
   isGhost?: boolean;
   onPress?: () => void;
   onMorePress?: () => void;
@@ -110,9 +115,11 @@ type QueueRowContentProps = {
 function QueueRowCard({
   item,
   isCurrent,
+  isPlaying = false,
   canDrag,
   mutedColor,
   foregroundColor,
+  onMediaColor,
   isGhost = false,
   onPress,
   onMorePress,
@@ -173,12 +180,23 @@ function QueueRowCard({
             : "border border-border bg-surface active:bg-surface-elevated",
       )}
     >
-      <ExpoImage
-        source={{ uri: item.artworkThumbUrl || item.artworkUrl }}
-        recyclingKey={item.videoId}
-        className="h-10 w-10 rounded-lg bg-surface-elevated"
-        contentFit="cover"
-      />
+      <View className="relative h-10 w-10 overflow-hidden rounded-lg bg-surface-elevated">
+        <ExpoImage
+          source={{ uri: item.artworkThumbUrl || item.artworkUrl }}
+          recyclingKey={item.videoId}
+          className="h-full w-full"
+          contentFit="cover"
+        />
+        {isCurrent ? (
+          <View className="absolute inset-0 items-center justify-center bg-scrim">
+            {isPlaying ? (
+              <EqualizerBars playing color={onMediaColor} height={12} />
+            ) : (
+              <Play size={12} color={onMediaColor} fill={onMediaColor} />
+            )}
+          </View>
+        ) : null}
+      </View>
       <View className="flex-1 pr-1">
         <Text
           numberOfLines={1}
@@ -189,10 +207,7 @@ function QueueRowCard({
         >
           {item.title}
         </Text>
-                    <Text
-              numberOfLines={1}
-              className="font-sans text-xs text-muted"
-            >
+        <Text numberOfLines={1} className="text-xs font-medium text-muted">
           {item.artistNames}
         </Text>
       </View>
@@ -222,6 +237,7 @@ function QueueRowCard({
 export function QueueList({
   queue,
   queueIndex,
+  isPlaying = false,
   onSelect,
   onRemove,
   onReorder,
@@ -229,7 +245,7 @@ export function QueueList({
 }: QueueListProps) {
   const { fontScale } = useLayoutMetrics();
   const reducedMotion = useReducedMotion();
-  const { secondary, foreground, onMedia } = useThemeTokens();
+  const { secondary, foreground, onMedia, background } = useThemeTokens();
   const rowHeight = Math.round(
     ROW_HEIGHT * Math.min(Math.max(fontScale, 1), 1.6),
   );
@@ -543,8 +559,8 @@ export function QueueList({
     ],
   }));
   const listExtraData = useMemo(
-    () => ({ queue, queueIndex, swipedRowIndex }),
-    [queue, queueIndex, swipedRowIndex],
+    () => ({ queue, queueIndex, swipedRowIndex, isPlaying }),
+    [queue, queueIndex, swipedRowIndex, isPlaying],
   );
   const keyExtractor = useCallback(
     (_: Track, idx: number) => rowKeys[idx] ?? String(idx),
@@ -558,6 +574,7 @@ export function QueueList({
         queueLength={queue.length}
         rowHeight={rowHeight}
         isCurrent={index === queueIndex}
+        isPlaying={isPlaying}
         isSwiping={swipedRowIndex === index}
         mutedColor={secondary}
         foregroundColor={foreground}
@@ -577,6 +594,7 @@ export function QueueList({
       queue.length,
       rowHeight,
       queueIndex,
+      isPlaying,
       swipedRowIndex,
       secondary,
       foreground,
@@ -602,6 +620,7 @@ export function QueueList({
             listWidthSV.set(e.nativeEvent.layout.width);
           }}
         >
+          <FadeEdgeMask edge="top" color={background} height={14} />
           <FlashList
             data={queue}
             extraData={listExtraData}
@@ -612,14 +631,17 @@ export function QueueList({
             showsVerticalScrollIndicator={false}
             scrollEventThrottle={16}
             renderScrollComponent={QueueScrollView}
-            contentContainerStyle={{ paddingBottom: LIST_BOTTOM_PADDING }}
+            contentContainerStyle={{
+              paddingTop: 4,
+              paddingBottom: LIST_BOTTOM_PADDING + 12,
+            }}
             onScroll={(e) => {
-              if (draggingIndexSV.get() < 0) {
+              if (draggingIndexSV.get() < 0)
                 scrollYSV.set(e.nativeEvent.contentOffset.y);
-              }
             }}
             renderItem={renderQueueItem}
           />
+          <FadeEdgeMask edge="bottom" color={background} height={22} />
           {activeDrag ? (
             <Animated.View
               pointerEvents="none"
@@ -629,9 +651,11 @@ export function QueueList({
               <QueueRowCard
                 item={activeDrag.track}
                 isCurrent={activeDrag.index === queueIndex}
+                isPlaying={isPlaying}
                 canDrag={queue.length > 1}
                 mutedColor={secondary}
                 foregroundColor={foreground}
+                onMediaColor={onMedia}
                 rowHeight={rowHeight}
                 isGhost
               />
@@ -648,6 +672,7 @@ type QueueRowProps = {
   queueLength: number;
   rowHeight: number;
   isCurrent: boolean;
+  isPlaying: boolean;
   isSwiping: boolean;
   mutedColor: string;
   foregroundColor: string;
@@ -660,7 +685,7 @@ type QueueRowProps = {
   onSelect: (index: number) => void;
   onRemove: (index: number) => void;
   onReorder: (from: number, to: number) => void;
-  onMorePress: (track: Track) => void;
+  onMorePress: (track: Track, index: number) => void;
 };
 const QueueRow = memo(function QueueRow({
   item,
@@ -668,6 +693,7 @@ const QueueRow = memo(function QueueRow({
   queueLength,
   rowHeight,
   isCurrent,
+  isPlaying,
   isSwiping,
   mutedColor,
   foregroundColor,
@@ -750,9 +776,11 @@ const QueueRow = memo(function QueueRow({
           <QueueRowCard
             item={item}
             isCurrent={isCurrent}
+            isPlaying={isPlaying}
             canDrag={queueLength > 1}
             mutedColor={mutedColor}
             foregroundColor={foregroundColor}
+            onMediaColor={onMediaColor}
             rowHeight={rowHeight}
             index={index}
             queueLength={queueLength}
@@ -762,7 +790,7 @@ const QueueRow = memo(function QueueRow({
               onSelect(index);
             }}
             onMorePress={() => {
-              onMorePress(item);
+              onMorePress(item, index);
             }}
           />
         </Animated.View>

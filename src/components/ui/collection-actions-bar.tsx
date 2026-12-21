@@ -1,5 +1,6 @@
 import { Play, Shuffle } from "lucide-react-native";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { PressableScale } from "@/components/ui/pressable-scale";
 import { cn } from "@/lib/cn";
 import { useThemeTokens } from "@/theme/tokens";
 type CollectionActionsBarProps = {
@@ -23,13 +24,13 @@ export function CollectionActionsBar({
   const { primaryForeground, foreground } = useThemeTokens();
   return (
     <View className={cn("flex-row gap-3", className)}>
-      <Pressable
+      <PressableScale
         disabled={disabled}
         onPress={onPlay}
         accessibilityRole="button"
         accessibilityLabel={playAccessibilityLabel ?? playLabel}
-        className={cn(
-          "min-h-12 flex-row items-center gap-2 rounded-full bg-primary px-6 py-3 active:opacity-85",
+        containerClassName={cn(
+          "min-h-12 flex-row items-center gap-2 rounded-full bg-primary px-6 py-3",
           disabled && "opacity-40",
         )}
       >
@@ -37,20 +38,20 @@ export function CollectionActionsBar({
         <Text className="text-xs font-bold text-primary-foreground">
           {playLabel}
         </Text>
-      </Pressable>
-      <Pressable
+      </PressableScale>
+      <PressableScale
         disabled={disabled}
         onPress={onShuffle}
         accessibilityRole="button"
         accessibilityLabel={shuffleAccessibilityLabel}
-        className={cn(
-          "min-h-12 flex-row items-center gap-2 rounded-full border border-border bg-surface px-5 py-3 active:bg-surface-elevated",
+        containerClassName={cn(
+          "min-h-12 flex-row items-center gap-2 rounded-full border border-border bg-surface px-5 py-3",
           disabled && "opacity-40",
         )}
       >
         <Shuffle size={16} color={foreground} />
         <Text className="text-xs font-bold text-foreground">Shuffle</Text>
-      </Pressable>
+      </PressableScale>
     </View>
   );
 }
