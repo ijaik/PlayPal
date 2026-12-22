@@ -63,7 +63,7 @@ Pick the APK that matches your phone's CPU architecture:
 
 ## Screenshots
 
-### Phone
+### Phone (`1080×2400`)
 
 <div align="center">
 
@@ -75,10 +75,10 @@ Pick the APK that matches your phone's CPU architecture:
     <td align="center"><strong>Player</strong></td>
   </tr>
   <tr>
-    <td><img src="assets/screenshots/home.png" width="210" alt="PlayPal Home screen showing Afternoon Moments, mood filters, Song mixes, and MiniPlayer"></td>
-    <td><img src="assets/screenshots/explore.png" width="210" alt="PlayPal Explore screen with charts, new releases, and moods"></td>
-    <td><img src="assets/screenshots/search.png" width="210" alt="PlayPal Search screen with scoped filters and suggestions"></td>
-    <td><img src="assets/screenshots/player.png" width="210" alt="PlayPal Full Player screen with artwork and controls"></td>
+    <td><img src="assets/screenshots/phone/home.png" width="210" alt="PlayPal Home screen showing Afternoon Moments, mood filters, Song mixes, and MiniPlayer"></td>
+    <td><img src="assets/screenshots/phone/explore.png" width="210" alt="PlayPal Explore screen with charts, new releases, and moods"></td>
+    <td><img src="assets/screenshots/phone/search.png" width="210" alt="PlayPal Search screen with scoped filters and mood browsing"></td>
+    <td><img src="assets/screenshots/phone/player.png" width="210" alt="PlayPal Full Player screen with artwork and controls"></td>
   </tr>
 </table>
 
@@ -89,21 +89,46 @@ Pick the APK that matches your phone's CPU architecture:
     <td align="center"><strong>Library</strong></td>
   </tr>
   <tr>
-    <td><img src="assets/screenshots/lyrics.png" width="210" alt="PlayPal synced lyrics view"></td>
-    <td><img src="assets/screenshots/queue.png" width="210" alt="PlayPal interactive queue with drag-to-reorder and swipe-to-remove"></td>
-    <td><img src="assets/screenshots/library.png" width="210" alt="PlayPal local Library with likes, downloads, cached songs, and playlists"></td>
+    <td><img src="assets/screenshots/phone/lyrics.png" width="210" alt="PlayPal synced lyrics view"></td>
+    <td><img src="assets/screenshots/phone/queue.png" width="210" alt="PlayPal interactive queue with drag-to-reorder and swipe-to-remove"></td>
+    <td><img src="assets/screenshots/phone/library.png" width="210" alt="PlayPal local Library with likes, downloads, cached songs, and playlists"></td>
   </tr>
 </table>
 
 </div>
 
-### Tablet
+### Tablet (`2560×1600`)
 
 <div align="center">
 
-<img src="assets/screenshots/tablet.png" width="840" alt="PlayPal adaptive tablet layout with left navigation rail and persistent MiniPlayer">
+<table>
+  <tr>
+    <td align="center"><strong>Home</strong></td>
+    <td align="center"><strong>Explore</strong></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/tablet/home.png" width="420" alt="PlayPal tablet Home screen with left navigation rail and persistent MiniPlayer"></td>
+    <td><img src="assets/screenshots/tablet/explore.png" width="420" alt="PlayPal tablet Explore screen with charts, new releases, and moods"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Search</strong></td>
+    <td align="center"><strong>Library</strong></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/tablet/search.png" width="420" alt="PlayPal tablet Search screen with multi-column browse grid"></td>
+    <td><img src="assets/screenshots/tablet/library.png" width="420" alt="PlayPal tablet Library screen with local collections and playlists"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Player &amp; Lyrics</strong></td>
+    <td align="center"><strong>Player &amp; Queue</strong></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/tablet/player-and-lyrics.png" width="420" alt="PlayPal tablet two-column Player with synced lyrics"></td>
+    <td><img src="assets/screenshots/tablet/player-and-queue.png" width="420" alt="PlayPal tablet two-column Player with interactive queue"></td>
+  </tr>
+</table>
 
-<sub>Adaptive left navigation rail and persistent MiniPlayer on screens <code>&gt;= 600dp</code>.</sub>
+<sub>Adaptive left navigation rail, persistent MiniPlayer, and two-column Player studio layout on screens <code>&gt;= 600dp</code>.</sub>
 
 </div>
 
