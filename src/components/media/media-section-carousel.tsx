@@ -4,7 +4,7 @@ import { MediaCard } from "@/components/media/media-card";
 import { SectionHeader } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { openMediaCard } from "@/lib/navigation";
-import type { HomeSection, MediaCardItem, Track } from "@/types/music";
+import type { MediaCardItem, Track } from "@/types/music";
 function HorizontalCardGap() {
   return <View className="w-3.5" />;
 }
@@ -59,13 +59,4 @@ export function MediaRail({
       />
     </View>
   );
-}
-export function MediaSectionCarousel({
-  section,
-  subtitle,
-}: {
-  section: HomeSection;
-  subtitle?: string;
-}) {
-  return <MediaRail title={section.title} items={section.items} subtitle={subtitle} />;
 }

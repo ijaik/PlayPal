@@ -48,7 +48,6 @@ import {
   GITHUB_PROFILE_URL,
 } from "@/services/updates/release-utils";
 import { useLibraryStore } from "@/stores/use-library-store";
-import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { StreamQualityPreference, ThemePreference } from "@/types/music";
 const THEMES: { key: ThemePreference; label: string; desc: string }[] = [
@@ -264,7 +263,6 @@ export default function SettingsScreen() {
   const setQuality = useLibraryStore((s) => s.setQuality);
   const setAutoRadio = useLibraryStore((s) => s.setAutoRadio);
   const setCacheSongs = useLibraryStore((s) => s.setCacheSongs);
-  const clearCache = useLibraryStore((s) => s.clearCache);
   const [clearing, setClearing] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const { data: cacheUsage = { bytes: 0, files: 0 } } = useQuery({
@@ -277,24 +275,12 @@ export default function SettingsScreen() {
   const cacheFiles = cacheUsage.files;
   const appVersion = getInstalledAppVersion();
   const tokens = useThemeTokens();
-  const showToast = useUiStore((s) => s.showToast);
   const cacheRatio = Math.min(
     1,
     Math.max(0, cacheBytes / MAX_AUDIO_CACHE_BYTES),
   );
-  const confirmClearCache = () => {
-    confirmClearSongCache({
-      clearing,
-      onConfirm: () => {
-        setClearing(true);
-        void clearCache()
-          .then(() =>
-            showToast({ message: "Song cache cleared", tone: "success" }),
-          )
-          .finally(() => setClearing(false));
-      },
-    });
-  };
+  const confirmClearCache = () =>
+    confirmClearSongCache({ clearing, setClearing });
   const handleCheckUpdates = () => {
     if (checkingUpdates) return;
     setCheckingUpdates(true);

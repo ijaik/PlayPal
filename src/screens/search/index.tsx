@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
+import { chunkItems } from "@/lib/format";
 import { openMediaCard } from "@/lib/navigation";
 import {
   exploreQueryOptions,
@@ -76,12 +77,6 @@ type ResultRow =
   | { type: "header"; key: string; title: string; count: number }
   | { type: "track"; key: string; track: Track; index: number }
   | { type: "cardRow"; key: string; cards: MediaCardItem[] };
-function chunkRows<T>(items: readonly T[], size: number): T[][] {
-  const rows: T[][] = [];
-  for (let i = 0; i < items.length; i += size)
-    rows.push(items.slice(i, i + size));
-  return rows;
-}
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string }>();
   const router = useRouter();
@@ -105,14 +100,14 @@ export default function SearchScreen() {
     const moods = exploreQuery.data?.moods ?? [];
     return moods.length > 0 ? moods.slice(0, 12) : STARTER_VIBES;
   }, [exploreQuery.data?.moods]);
-  const gridCols = isExpanded ? 4 : isWide ? 3 : 2;
+  const gridCols = isWide ? 4 : isExpanded ? 3 : 2;
   const contentWidth = Math.min(width, 1024);
   const gridCardWidth = Math.max(
     120,
     Math.floor((contentWidth - 32 - 12 * (gridCols - 1)) / gridCols),
   );
   const moodRows = useMemo(
-    () => chunkRows(browseMoods, isExpanded ? 3 : 2),
+    () => chunkItems(browseMoods, isExpanded ? 3 : 2),
     [browseMoods, isExpanded],
   );
   const clearConsumedParam = useCallback(() => {
@@ -197,6 +192,7 @@ export default function SearchScreen() {
   const handleQueryChange = (text: string) => {
     clearConsumedParam();
     setQuery(text);
+    if (!text.trim()) setDebouncedQuery("");
     if (shouldResetSubmittedSearch(text, submittedQuery)) {
       setDebouncedQuery("");
       setSubmittedQuery("");
@@ -238,7 +234,7 @@ export default function SearchScreen() {
         title: section.title,
         count: section.items.length,
       });
-      chunkRows(section.items, gridCols).forEach((cards, rIdx) =>
+      chunkItems(section.items, gridCols).forEach((cards, rIdx) =>
         rows.push({
           type: "cardRow",
           key: `row-${section.key}-${rIdx}`,

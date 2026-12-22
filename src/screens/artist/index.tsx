@@ -4,7 +4,7 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { Play, Radio } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import { MediaSectionCarousel } from "@/components/media/media-section-carousel";
+import { MediaRail } from "@/components/media/media-section-carousel";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import { PressableScale } from "@/components/ui/pressable-scale";
@@ -111,7 +111,12 @@ export default function ArtistScreen() {
           ListFooterComponent={
             <View className="w-full max-w-5xl self-center">
               {artist.sections.map((section) => (
-                <MediaSectionCarousel key={section.id} section={section} />
+                <MediaRail
+                  key={section.id}
+                  title={section.title}
+                  items={section.items}
+                  subtitle={section.strapline}
+                />
               ))}
             </View>
           }

@@ -59,7 +59,7 @@ function PromptDialogBody({
   return (
     <ComposeOverlayHost>
       <AlertDialog
-        onDismissRequest={onDismiss}
+        onDismissRequest={submitting ? () => {} : onDismiss}
         colors={{
           containerColor: tokens.surface,
           titleContentColor: tokens.foreground,

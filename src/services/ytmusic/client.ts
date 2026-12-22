@@ -1,17 +1,17 @@
-import type { Innertube, Parser as YTMParser } from 'youtubei.js/react-native';
-import { PlayPalInnertubeCache } from './cache';
+import type { Innertube, Parser as YTMParser } from "youtubei.js/react-native";
+import { PlayPalInnertubeCache } from "./cache";
 let innertubePromise: Promise<Innertube> | null = null;
 let parserRef: typeof YTMParser | null = null;
-const playerCache = new PlayPalInnertubeCache();
+const sessionCache = new PlayPalInnertubeCache();
 export async function getInnertube(): Promise<Innertube> {
   if (!innertubePromise) {
     innertubePromise = (async () => {
-      await import('@/lib/polyfills');
-      const { Innertube: InnertubeClient, Parser } = await import('youtubei.js/react-native');
+      const { Innertube: InnertubeClient, Parser } =
+        await import("youtubei.js/react-native");
       Parser.setParserErrorHandler(() => {});
       parserRef = Parser;
       return InnertubeClient.create({
-        cache: playerCache,
+        cache: sessionCache,
         generate_session_locally: false,
         retrieve_player: false,
       });

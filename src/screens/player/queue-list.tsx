@@ -2,15 +2,15 @@ import { FlashList } from "@shopify/flash-list";
 import { GripVertical, MoreVertical, Play, Trash2 } from "lucide-react-native";
 import {
   createContext,
-  forwardRef,
   memo,
+  use,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type Ref,
 } from "react";
 import { Pressable, Text, View, type ScrollViewProps } from "react-native";
 import {
@@ -20,7 +20,6 @@ import {
   usePanGesture,
 } from "react-native-gesture-handler";
 import Animated, {
-  Easing,
   Extrapolation,
   ReduceMotion,
   cancelAnimation,
@@ -42,6 +41,7 @@ import { FadeEdgeMask } from "@/components/ui/fade-edge-mask";
 import { ExpoImage } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
+import { EASE_OUT, project } from "@/lib/motion";
 import {
   computeEdgeAutoScrollDelta,
   computeTargetQueueIndex,
@@ -50,41 +50,32 @@ import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 const ROW_HEIGHT = 64;
 const LIST_BOTTOM_PADDING = 8;
-const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
-function project(velocity: number, decelerationRate = 0.998): number {
-  "worklet";
-  return ((velocity / 1000) * decelerationRate) / (1 - decelerationRate);
-}
 type QueueScrollContextValue = {
   animatedScrollRef: AnimatedRef<any>;
   simultaneousGesture: ReturnType<typeof useCompetingGestures>;
 };
 const QueueScrollContext = createContext<QueueScrollContextValue | null>(null);
-const QueueScrollView = forwardRef<any, ScrollViewProps>(
-  (props, forwardedRef) => {
-    const ctx = useContext(QueueScrollContext);
-    const combinedRef = useCallback(
-      (node: any) => {
-        if (typeof forwardedRef === "function") {
-          forwardedRef(node);
-        } else if (forwardedRef) {
-          forwardedRef.current = node;
-        }
-        if (ctx) {
-          ctx.animatedScrollRef(node);
-        }
-      },
-      [forwardedRef, ctx],
-    );
-    return (
-      <GHScrollView
-        {...props}
-        ref={combinedRef}
-        simultaneousWith={ctx?.simultaneousGesture}
-      />
-    );
-  },
-);
+function QueueScrollView({
+  ref: forwardedRef,
+  ...props
+}: ScrollViewProps & { ref?: Ref<any> }) {
+  const ctx = use(QueueScrollContext);
+  const combinedRef = useCallback(
+    (node: any) => {
+      if (typeof forwardedRef === "function") forwardedRef(node);
+      else if (forwardedRef) forwardedRef.current = node;
+      if (ctx) ctx.animatedScrollRef(node);
+    },
+    [forwardedRef, ctx],
+  );
+  return (
+    <GHScrollView
+      {...props}
+      ref={combinedRef}
+      simultaneousWith={ctx?.simultaneousGesture}
+    />
+  );
+}
 QueueScrollView.displayName = "QueueScrollView";
 type QueueListProps = {
   queue: Track[];
@@ -537,10 +528,9 @@ export function QueueList({
               velocity: e.velocityX,
               reduceMotion: ReduceMotion.System,
             },
-            () => {
-              if (swipedIndexSV.get() === idx) {
+            (finished) => {
+              if (finished && swipedIndexSV.get() === idx)
                 scheduleOnRN(endSwipeUI);
-              }
             },
           ),
         );
@@ -611,7 +601,7 @@ export function QueueList({
     ],
   );
   return (
-    <QueueScrollContext.Provider value={scrollCtx}>
+    <QueueScrollContext value={scrollCtx}>
       <GestureDetector gesture={listGesture}>
         <View
           className="relative flex-1"
@@ -663,7 +653,7 @@ export function QueueList({
           ) : null}
         </View>
       </GestureDetector>
-    </QueueScrollContext.Provider>
+    </QueueScrollContext>
   );
 }
 type QueueRowProps = {

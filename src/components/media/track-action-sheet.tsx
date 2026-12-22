@@ -86,13 +86,16 @@ export function TrackActionSheet({
   );
   const newPlaylistState = useNativeState("");
   const submittingRef = useRef(false);
+  const sessionRef = useRef(0);
   const [submitting, setSubmitting] = useState(false);
+  const [cachedVideoId, setCachedVideoId] = useState<string | null>(null);
   if (track !== lastTrack) {
     setLastTrack(track);
     if (track) {
       setActiveTrack(track);
       setView("actions");
       setSubmitting(false);
+      setCachedVideoId(null);
     }
   }
   const isLiked = useLibraryStore((s) =>
@@ -116,8 +119,8 @@ export function TrackActionSheet({
   const startRadioFromTrack = usePlayerStore((s) => s.startRadioFromTrack);
   const showToast = useUiStore((s) => s.showToast);
   const tokens = useThemeTokens();
-  const [cachedVideoId, setCachedVideoId] = useState<string | null>(null);
   useEffect(() => {
+    sessionRef.current++;
     if (!track) return;
     let active = true;
     void getCachedEntry(track.videoId)
@@ -143,12 +146,13 @@ export function TrackActionSheet({
     if (submittingRef.current) return;
     const trimmed = newPlaylistState.get().trim();
     if (!trimmed) return;
+    const currentSession = sessionRef.current;
     submittingRef.current = true;
     setSubmitting(true);
     try {
       const id = await createPlaylist(trimmed);
       await addToPlaylist(id, activeTrack);
-      closeAll();
+      if (currentSession === sessionRef.current) closeAll();
       showToast({ message: `Saved to "${trimmed}"`, tone: "success" });
     } catch {
       showToast({
@@ -157,22 +161,23 @@ export function TrackActionSheet({
       });
     } finally {
       submittingRef.current = false;
-      setSubmitting(false);
+      if (currentSession === sessionRef.current) setSubmitting(false);
     }
   };
   const handleAddExisting = async (targetPlaylistId: number, name: string) => {
     if (submittingRef.current) return;
+    const currentSession = sessionRef.current;
     submittingRef.current = true;
     setSubmitting(true);
     try {
       await addToPlaylist(targetPlaylistId, activeTrack);
-      closeAll();
+      if (currentSession === sessionRef.current) closeAll();
       showToast({ message: `Added to "${name}"`, tone: "success" });
     } catch {
       showToast({ message: "Unable to add track to playlist.", tone: "error" });
     } finally {
       submittingRef.current = false;
-      setSubmitting(false);
+      if (currentSession === sessionRef.current) setSubmitting(false);
     }
   };
   return (
@@ -252,7 +257,7 @@ export function TrackActionSheet({
                 keyboardOptions={{ imeAction: "done" }}
                 keyboardActions={{ onDone: () => void handleCreateAndAdd() }}
                 colors={composeFieldColors(tokens)}
-                modifiers={[fillMaxWidth(0.7)]}
+                modifiers={[weight(1)]}
               >
                 <OutlinedTextField.Placeholder>
                   <Text color={tokens.muted}>New playlist name...</Text>
@@ -338,14 +343,22 @@ export function TrackActionSheet({
               textColor={tokens.foreground}
               surfaceColor={tokens.surface}
               onPress={() => {
-                void toggleLike(activeTrack);
                 closeAll();
-                showToast({
-                  message: isLiked
-                    ? "Removed from Liked Songs"
-                    : "Saved to Liked Songs",
-                  tone: "neutral",
-                });
+                void toggleLike(activeTrack)
+                  .then((liked) =>
+                    showToast({
+                      message: liked
+                        ? "Saved to Liked Songs"
+                        : "Removed from Liked Songs",
+                      tone: "neutral",
+                    }),
+                  )
+                  .catch(() =>
+                    showToast({
+                      message: "Unable to update like.",
+                      tone: "error",
+                    }),
+                  );
               }}
             />
             <SheetActionRow
@@ -459,8 +472,16 @@ export function TrackActionSheet({
                 textColor={tokens.danger}
                 surfaceColor={tokens.surface}
                 onPress={() => {
-                  void removeFromPlaylist(playlistId, activeTrack.videoId);
                   closeAll();
+                  void removeFromPlaylist(
+                    playlistId,
+                    activeTrack.videoId,
+                  ).catch(() =>
+                    showToast({
+                      message: "Unable to remove from playlist.",
+                      tone: "error",
+                    }),
+                  );
                 }}
               />
             ) : null}
@@ -502,15 +523,23 @@ export function TrackActionSheet({
                 textColor={tokens.danger}
                 surfaceColor={tokens.surface}
                 onPress={() => {
+                  closeAll();
                   void deleteDownload(
                     activeTrack.videoId,
                     downloaded.download.localUri,
-                  );
-                  closeAll();
-                  showToast({
-                    message: "Removed offline download",
-                    tone: "neutral",
-                  });
+                  )
+                    .then(() =>
+                      showToast({
+                        message: "Removed offline download",
+                        tone: "neutral",
+                      }),
+                    )
+                    .catch(() =>
+                      showToast({
+                        message: "Unable to remove download.",
+                        tone: "error",
+                      }),
+                    );
                 }}
               />
             ) : (
@@ -525,19 +554,16 @@ export function TrackActionSheet({
                     message: "Downloading for offline...",
                     tone: "info",
                   });
-                  void startDownload(activeTrack).then((ok) => {
-                    if (ok) {
+                  void startDownload(activeTrack).then((result) => {
+                    if (result.ok) {
                       showToast({
                         message: "Downloaded for offline",
                         tone: "success",
                       });
                       return;
                     }
-                    const message = useLibraryStore.getState().downloadError;
-                    if (message) {
-                      showToast({ message, tone: "error" });
-                      useLibraryStore.getState().clearDownloadError();
-                    }
+                    if (result.error)
+                      showToast({ message: result.error, tone: "error" });
                   });
                 }}
               />
@@ -549,9 +575,20 @@ export function TrackActionSheet({
                 textColor={tokens.danger}
                 surfaceColor={tokens.surface}
                 onPress={() => {
-                  void removeCachedTrack(activeTrack.videoId);
                   closeAll();
-                  showToast({ message: "Removed from cache", tone: "neutral" });
+                  void removeCachedTrack(activeTrack.videoId)
+                    .then(() =>
+                      showToast({
+                        message: "Removed from cache",
+                        tone: "neutral",
+                      }),
+                    )
+                    .catch(() =>
+                      showToast({
+                        message: "Unable to remove from cache.",
+                        tone: "error",
+                      }),
+                    );
                 }}
               />
             ) : null}

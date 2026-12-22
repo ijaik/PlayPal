@@ -181,9 +181,9 @@ class AudioPlaybackController {
   private ensureAudioMode(
     mode: PlayInterruptionMode = this.interruptionMode,
   ): Promise<void> {
-    const modeEpoch = ++this.audioModeEpoch;
     const prevMode = this.interruptionMode;
     const needsUpdate = !this.audioModeConfigured || prevMode !== mode;
+    const modeEpoch = needsUpdate ? ++this.audioModeEpoch : this.audioModeEpoch;
     if (needsUpdate) {
       this.interruptionMode = mode;
       this.audioModeConfigured = true;
@@ -247,7 +247,12 @@ class AudioPlaybackController {
         ) {
           return;
         }
-        const status = player.currentStatus;
+        let status: AudioPlayer["currentStatus"];
+        try {
+          status = player.currentStatus;
+        } catch {
+          return;
+        }
         if (status.playing || status.isBuffering) return;
         this.pendingPlayEpoch = 0;
         this.emitStatusSnapshot(player);
@@ -275,7 +280,12 @@ class AudioPlaybackController {
       ) {
         return;
       }
-      const status = player.currentStatus;
+      let status: AudioPlayer["currentStatus"];
+      try {
+        status = player.currentStatus;
+      } catch {
+        return;
+      }
       if (status.playing) {
         this.pendingPlayEpoch = 0;
         return;
@@ -492,9 +502,9 @@ class AudioPlaybackController {
     const track = this.activeTrack;
     const epoch = this.playEpoch;
     if (track && !this.activeIsOffline) {
+      this.sourceEpoch = 0;
       if (await isDeviceOffline()) {
         if (epoch !== this.playEpoch) return;
-        this.sourceEpoch = 0;
         this.player?.pause();
         this.callbacks?.onError(OFFLINE_STREAM_MESSAGE, true);
         return;
@@ -508,15 +518,12 @@ class AudioPlaybackController {
         }
       }
       const baseClient = this.activeClientUsed?.replace(/-CACHE$/, "");
-      if (baseClient && baseClient !== "CACHE") {
+      if (baseClient && baseClient !== "CACHE")
         this.failedClients.add(baseClient);
-      }
-      if (this.activeStreamLabel.includes("video/mp4")) {
+      if (this.activeStreamLabel.includes("video/mp4"))
         this.excludedMimePrefixes.add("video/mp4");
-      }
       if (this.failedClients.size < 4 || this.cacheAttempts < 2) {
         clearCachedStream(track.videoId);
-        this.sourceEpoch = 0;
         this.player?.pause();
         void this.retryTrackFresh(
           track,
@@ -640,7 +647,8 @@ class AudioPlaybackController {
         ) {
           return;
         }
-        this.cachePreResolvedStream(track.videoId, resolved);
+        if (!resolved.url.startsWith("file://"))
+          this.cachePreResolvedStream(track.videoId, resolved);
       } catch {}
     }
   }

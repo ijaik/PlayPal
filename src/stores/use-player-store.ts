@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import {
-  isCachedOffline,
   isDeviceOffline,
   isNetworkError,
   OFFLINE_LIBRARY_FALLBACK_MESSAGE,
@@ -8,7 +7,6 @@ import {
   OFFLINE_SKIPPED_MESSAGE,
   OFFLINE_STREAM_MESSAGE,
   OFFLINE_TRACK_UNAVAILABLE_MESSAGE,
-  subscribeNetworkState,
   toUserPlaybackError,
 } from "@/lib/network";
 import { playbackController } from "@/services/audio/playback-controller";
@@ -78,6 +76,7 @@ type PlayerState = {
 };
 let initialized = false;
 let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
+let requestEpoch = 0;
 let activationEpoch = 0;
 let radioEpoch = 0;
 let lyricsAbortController: AbortController | null = null;
@@ -136,19 +135,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       useLibraryStore.getState().quality,
     );
   };
-  const maybeTopUpRadio = (track: Track, queue: Track[], index: number) => {
+  const maybeTopUpRadio = (
+    track: Track,
+    queue: Track[],
+    index: number,
+    expectedActivationEpoch: number,
+  ) => {
     if (
       !useLibraryStore.getState().autoRadio ||
       queue.length - index > 3 ||
       queue.length >= 40
-    ) {
+    )
       return;
-    }
     void (async () => {
       try {
         if (await isDeviceOffline()) return;
         const radioTracks = await fetchUpNextRadio(track.videoId);
         const state = get();
+        if (expectedActivationEpoch !== activationEpoch) return;
         const currentQueue = state.queue;
         const seen = new Set(currentQueue.map((t) => t.videoId));
         const additions = radioTracks
@@ -183,7 +187,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     queue: Track[],
     index: number,
     notice: string | null = null,
+    expectedRequestEpoch?: number,
+    nextOriginalQueue?: Track[],
+    nextShuffle?: boolean,
   ) => {
+    if (
+      expectedRequestEpoch !== undefined &&
+      expectedRequestEpoch !== requestEpoch
+    )
+      return;
     const myActivationEpoch = ++activationEpoch;
     radioEpoch++;
     cancelActiveLyricsFetch();
@@ -201,6 +213,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       offlineNotice: notice,
       lyrics: null,
       lyricsLoading: false,
+      ...(nextOriginalQueue ? { originalQueue: nextOriginalQueue } : {}),
+      ...(nextShuffle !== undefined ? { shuffle: nextShuffle } : {}),
     });
     useProgressStore.getState().setProgress(0, track.durationSec || 0);
     try {
@@ -210,9 +224,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         upcoming,
         isLiked(track.videoId),
       );
-      if (myActivationEpoch !== activationEpoch) {
-        return;
-      }
+      if (myActivationEpoch !== activationEpoch) return;
       if (!started) {
         set({ isResolving: false });
         return;
@@ -220,12 +232,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ isResolving: false });
       void useLibraryStore.getState().logHistory(track);
       void get().loadLyrics();
-      maybeTopUpRadio(track, queue, index);
+      maybeTopUpRadio(track, queue, index, myActivationEpoch);
     } catch (err) {
-      if (myActivationEpoch !== activationEpoch) {
-        return;
-      }
+      if (myActivationEpoch !== activationEpoch) return;
       const offline = isNetworkError(err) || (await isDeviceOffline());
+      if (myActivationEpoch !== activationEpoch) return;
       if (offline) {
         set({
           isResolving: false,
@@ -245,6 +256,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   const navigateOffline = async (
     direction: 1 | -1,
     fromAutoFinish: boolean,
+    expectedRequestEpoch: number,
   ): Promise<void> => {
     const { queue, queueIndex, repeatMode, currentTrack } = get();
     const localQueueIdx = await findLocalTrackIndexInQueue(
@@ -253,26 +265,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       direction,
       repeatMode,
     );
+    if (expectedRequestEpoch !== requestEpoch) return;
     if (localQueueIdx !== -1) {
       await activateTrack(
         queue[localQueueIdx],
         queue,
         localQueueIdx,
         OFFLINE_SKIPPED_MESSAGE,
+        expectedRequestEpoch,
       );
       return;
     }
     const localTracks = await getOfflinePlayableTracks();
+    if (expectedRequestEpoch !== requestEpoch) return;
     const otherLocalTracks = currentTrack
       ? localTracks.filter((t) => t.videoId !== currentTrack.videoId)
       : localTracks;
     if (otherLocalTracks.length > 0) {
-      set({ originalQueue: otherLocalTracks });
       await activateTrack(
         otherLocalTracks[0],
         otherLocalTracks,
         0,
         OFFLINE_LIBRARY_FALLBACK_MESSAGE,
+        expectedRequestEpoch,
+        otherLocalTracks,
+        false,
       );
       return;
     }
@@ -290,7 +307,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       offlineNotice: OFFLINE_NO_SAVED_MESSAGE,
     });
   };
+  const finishWithAutoRadioOrPause = async (
+    seed: Track | null,
+    fromAutoFinish: boolean,
+    expectedRequestEpoch: number,
+  ): Promise<void> => {
+    if (await isDeviceOffline()) {
+      if (expectedRequestEpoch !== requestEpoch) return;
+      if (fromAutoFinish && !useLibraryStore.getState().autoRadio) {
+        playbackController.pause();
+        set({ isPlaying: false });
+        return;
+      }
+      await navigateOffline(1, fromAutoFinish, expectedRequestEpoch);
+      return;
+    }
+    if (expectedRequestEpoch !== requestEpoch) return;
+    if (seed && useLibraryStore.getState().autoRadio)
+      await get().startRadioFromTrack(seed, { advancePastSeed: true });
+    else if (seed) {
+      playbackController.pause();
+      set({ isPlaying: false });
+    }
+  };
   const performSkipNext = async (fromAutoFinish: boolean): Promise<void> => {
+    const myRequestEpoch = ++requestEpoch;
     const { queue, queueIndex, repeatMode, currentTrack } = get();
     if (queue.length === 0) return;
     const nextIdx =
@@ -299,22 +340,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         : repeatMode === "all"
           ? 0
           : -1;
-    if (await isDeviceOffline()) {
-      if (nextIdx >= 0 && (await hasLocalAudioFile(queue[nextIdx].videoId))) {
-        await activateTrack(queue[nextIdx], queue, nextIdx);
-        return;
-      }
-      await navigateOffline(1, fromAutoFinish);
+    if (nextIdx < 0) {
+      await finishWithAutoRadioOrPause(
+        currentTrack,
+        fromAutoFinish,
+        myRequestEpoch,
+      );
       return;
     }
-    if (nextIdx >= 0) {
-      await activateTrack(queue[nextIdx], queue, nextIdx);
-    } else if (currentTrack && useLibraryStore.getState().autoRadio) {
-      await get().startRadioFromTrack(currentTrack, { advancePastSeed: true });
-    } else if (currentTrack) {
-      playbackController.pause();
-      set({ isPlaying: false });
+    if (await isDeviceOffline()) {
+      if (myRequestEpoch !== requestEpoch) return;
+      const hasLocal = await hasLocalAudioFile(queue[nextIdx].videoId);
+      if (myRequestEpoch !== requestEpoch) return;
+      if (hasLocal)
+        await activateTrack(
+          queue[nextIdx],
+          queue,
+          nextIdx,
+          null,
+          myRequestEpoch,
+        );
+      else await navigateOffline(1, fromAutoFinish, myRequestEpoch);
+      return;
     }
+    if (myRequestEpoch !== requestEpoch) return;
+    await activateTrack(queue[nextIdx], queue, nextIdx, null, myRequestEpoch);
   };
   return {
     queue: [],
@@ -360,23 +410,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             state.repeatMode === "all"
           ) {
             void performSkipNext(true);
-          } else if (
-            state.currentTrack &&
-            useLibraryStore.getState().autoRadio
-          ) {
-            void (async () => {
-              if (await isDeviceOffline()) {
-                await navigateOffline(1, true);
-                return;
-              }
-              await get().startRadioFromTrack(state.currentTrack!, {
-                advancePastSeed: true,
-              });
-            })();
-          } else {
-            playbackController.pause();
-            set({ isPlaying: false });
+            return;
           }
+          if (state.currentTrack && useLibraryStore.getState().autoRadio) {
+            const myRequestEpoch = ++requestEpoch;
+            void finishWithAutoRadioOrPause(
+              state.currentTrack,
+              true,
+              myRequestEpoch,
+            );
+            return;
+          }
+          playbackController.pause();
+          set({ isPlaying: false });
         },
         onError: (message, isOffline) => {
           if (isOffline || isNetworkError(message)) {
@@ -410,11 +456,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
       if (initialized) return;
       initialized = true;
-      subscribeNetworkState((offline) => {
-        if (!offline && get().offlineNotice) {
-          set({ offlineNotice: null });
-        }
-      });
       const snapshot = settingsStorage.getLastQueueSnapshot();
       if (snapshot.queue.length > 0) {
         const restored = snapshot.queue[snapshot.index] ?? snapshot.queue[0];
@@ -428,22 +469,26 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
     playTrack: async (track, newQueue, startIndex) => {
-      if (
-        (await isDeviceOffline()) &&
-        !(await hasLocalAudioFile(track.videoId))
-      ) {
-        const { currentTrack, isPlaying } = get();
-        if (
-          currentTrack &&
-          isPlaying &&
-          playbackController.hasLoadedTrack(currentTrack.videoId)
-        ) {
-          set({ offlineNotice: OFFLINE_TRACK_UNAVAILABLE_MESSAGE });
+      const myRequestEpoch = ++requestEpoch;
+      if (await isDeviceOffline()) {
+        if (myRequestEpoch !== requestEpoch) return;
+        const hasLocal = await hasLocalAudioFile(track.videoId);
+        if (myRequestEpoch !== requestEpoch) return;
+        if (!hasLocal) {
+          const { currentTrack, isPlaying } = get();
+          if (
+            currentTrack &&
+            isPlaying &&
+            playbackController.hasLoadedTrack(currentTrack.videoId)
+          ) {
+            set({ offlineNotice: OFFLINE_TRACK_UNAVAILABLE_MESSAGE });
+            return;
+          }
+          set({ offlineNotice: OFFLINE_STREAM_MESSAGE, isResolving: false });
           return;
         }
-        set({ offlineNotice: OFFLINE_STREAM_MESSAGE, isResolving: false });
-        return;
       }
+      if (myRequestEpoch !== requestEpoch) return;
       const state = get();
       let targetQueue =
         newQueue && newQueue.length > 0 ? [...newQueue] : state.queue;
@@ -458,11 +503,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         targetQueue = shufflePreservingCurrent(targetQueue, targetIdx);
         targetIdx = 0;
       }
-      set({ originalQueue });
-      await activateTrack(targetQueue[targetIdx], targetQueue, targetIdx);
+      await activateTrack(
+        targetQueue[targetIdx],
+        targetQueue,
+        targetIdx,
+        null,
+        myRequestEpoch,
+        originalQueue,
+      );
     },
     playCollection: async (tracks, shuffle = false) => {
       if (tracks.length === 0) return;
+      const myRequestEpoch = ++requestEpoch;
       const originalQueue = [...tracks];
       const nextQueue = shuffle
         ? shufflePreservingCurrent(
@@ -471,14 +523,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           )
         : [...tracks];
       if (await isDeviceOffline()) {
+        if (myRequestEpoch !== requestEpoch) return;
         for (let i = 0; i < nextQueue.length; i++) {
-          if (await hasLocalAudioFile(nextQueue[i].videoId)) {
-            set({ shuffle, originalQueue });
+          const hasLocal = await hasLocalAudioFile(nextQueue[i].videoId);
+          if (myRequestEpoch !== requestEpoch) return;
+          if (hasLocal) {
             await activateTrack(
               nextQueue[i],
               nextQueue,
               i,
               i > 0 ? OFFLINE_SKIPPED_MESSAGE : null,
+              myRequestEpoch,
+              originalQueue,
+              shuffle,
             );
             return;
           }
@@ -486,13 +543,27 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         set({ offlineNotice: OFFLINE_STREAM_MESSAGE });
         return;
       }
-      set({ shuffle, originalQueue });
-      await activateTrack(nextQueue[0], nextQueue, 0);
+      if (myRequestEpoch !== requestEpoch) return;
+      await activateTrack(
+        nextQueue[0],
+        nextQueue,
+        0,
+        null,
+        myRequestEpoch,
+        originalQueue,
+        shuffle,
+      );
     },
     togglePlayPause: () => {
-      const { currentTrack, isPlaying, playbackError, queue, queueIndex } =
-        get();
-      if (!currentTrack) return;
+      const {
+        currentTrack,
+        isPlaying,
+        isResolving,
+        playbackError,
+        queue,
+        queueIndex,
+      } = get();
+      if (!currentTrack || isResolving) return;
       if (isPlaying) {
         playbackController.pause();
         set({ isPlaying: false });
@@ -510,6 +581,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       await performSkipNext(false);
     },
     skipPrevious: async () => {
+      const myRequestEpoch = ++requestEpoch;
       const { queue, queueIndex, repeatMode } = get();
       if (queue.length === 0) return;
       const prevIdx =
@@ -520,14 +592,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             : -1;
       if (prevIdx >= 0) {
         if (await isDeviceOffline()) {
-          if (await hasLocalAudioFile(queue[prevIdx].videoId)) {
-            await activateTrack(queue[prevIdx], queue, prevIdx);
-            return;
-          }
-          await navigateOffline(-1, false);
+          if (myRequestEpoch !== requestEpoch) return;
+          const hasLocal = await hasLocalAudioFile(queue[prevIdx].videoId);
+          if (myRequestEpoch !== requestEpoch) return;
+          if (hasLocal)
+            await activateTrack(
+              queue[prevIdx],
+              queue,
+              prevIdx,
+              null,
+              myRequestEpoch,
+            );
+          else await navigateOffline(-1, false, myRequestEpoch);
           return;
         }
-        await activateTrack(queue[prevIdx], queue, prevIdx);
+        if (myRequestEpoch !== requestEpoch) return;
+        await activateTrack(
+          queue[prevIdx],
+          queue,
+          prevIdx,
+          null,
+          myRequestEpoch,
+        );
       } else {
         await playbackController.seekTo(0);
         useProgressStore
@@ -549,22 +635,26 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     jumpToQueueIndex: async (index) => {
       const { queue, currentTrack, isPlaying } = get();
       if (index < 0 || index >= queue.length) return;
-      if (
-        (await isDeviceOffline()) &&
-        !(await hasLocalAudioFile(queue[index].videoId))
-      ) {
-        if (
-          currentTrack &&
-          isPlaying &&
-          playbackController.hasLoadedTrack(currentTrack.videoId)
-        ) {
-          set({ offlineNotice: OFFLINE_TRACK_UNAVAILABLE_MESSAGE });
+      const myRequestEpoch = ++requestEpoch;
+      if (await isDeviceOffline()) {
+        if (myRequestEpoch !== requestEpoch) return;
+        const hasLocal = await hasLocalAudioFile(queue[index].videoId);
+        if (myRequestEpoch !== requestEpoch) return;
+        if (!hasLocal) {
+          if (
+            currentTrack &&
+            isPlaying &&
+            playbackController.hasLoadedTrack(currentTrack.videoId)
+          ) {
+            set({ offlineNotice: OFFLINE_TRACK_UNAVAILABLE_MESSAGE });
+            return;
+          }
+          set({ offlineNotice: OFFLINE_STREAM_MESSAGE });
           return;
         }
-        set({ offlineNotice: OFFLINE_STREAM_MESSAGE });
-        return;
       }
-      await activateTrack(queue[index], queue, index);
+      if (myRequestEpoch !== requestEpoch) return;
+      await activateTrack(queue[index], queue, index, null, myRequestEpoch);
     },
     addToQueue: (track) => {
       const { queue, originalQueue, queueIndex } = get();
@@ -616,9 +706,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const removed = queue[index];
       const nextQueue = queue.filter((_, i) => i !== index);
       const nextIndex = index < queueIndex ? queueIndex - 1 : queueIndex;
-      const nextOriginalQueue = !shuffle
-        ? nextQueue
-        : originalQueue.filter((t) => t.videoId !== removed.videoId);
+      let nextOriginalQueue = nextQueue;
+      if (shuffle) {
+        const origIdx = originalQueue.findIndex(
+          (t) => t.videoId === removed.videoId,
+        );
+        nextOriginalQueue =
+          origIdx >= 0
+            ? originalQueue.filter((_, i) => i !== origIdx)
+            : originalQueue;
+      }
       commitQueueUpdate(
         {
           queue: nextQueue,
@@ -755,11 +852,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
     startRadioFromTrack: async (seed, options = {}) => {
-      if (isCachedOffline()) {
+      const myRadioEpoch = ++radioEpoch;
+      if (await isDeviceOffline()) {
+        if (myRadioEpoch !== radioEpoch) return;
         set({ isResolving: false, offlineNotice: OFFLINE_STREAM_MESSAGE });
         return;
       }
-      const myRadioEpoch = ++radioEpoch;
+      if (myRadioEpoch !== radioEpoch) return;
       set({ isResolving: true, playbackError: null });
       try {
         const radio = await fetchUpNextRadio(seed.videoId);

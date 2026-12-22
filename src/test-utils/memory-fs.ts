@@ -193,7 +193,7 @@ export class File {
       modified: Date.now(),
     });
   }
-  async move(dest: File): Promise<void> {
+  async move(dest: File, _options?: { overwrite?: boolean }): Promise<void> {
     const source = this.dataEntry();
     const destParent = parentKey(dest.key);
     if (entries.get(destParent)?.kind !== "dir") {
@@ -244,18 +244,6 @@ export function memDirExists(uri: string): boolean {
 export function memReadFile(uri: string): Uint8Array | null {
   const e = entries.get(normalize(uri));
   return e?.kind === "file" ? new Uint8Array(e.data) : null;
-}
-export function memListDir(uri: string): string[] {
-  const key = normalize(uri);
-  const prefix = key === "/" ? "/" : `${key}/`;
-  const out: string[] = [];
-  for (const k of entries.keys()) {
-    if (!k.startsWith(prefix)) continue;
-    const rest = k.slice(prefix.length);
-    if (!rest || rest.includes("/")) continue;
-    out.push(rest);
-  }
-  return out;
 }
 export function memDelete(uri: string): void {
   entries.delete(normalize(uri));

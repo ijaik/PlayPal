@@ -6,7 +6,6 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo } from "react";
 import { GestureHandlerRootView as RNGestureHandlerRootView } from "react-native-gesture-handler";
-import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useReducedMotion } from "react-native-reanimated";
 import { useUniwind, withUniwind } from "uniwind";
 import { DialogHost } from "@/components/ui/dialog-host";
@@ -45,50 +44,39 @@ function RootNavigator() {
   }, []);
   return (
     <QueryClientProvider client={queryClient}>
-      <KeyboardProvider>
-        <GestureHandlerRootView className="flex-1 bg-background">
-          <StatusBar style={theme === "light" ? "dark" : "light"} />
-          <Stack activityEnabled={1} screenOptions={screenOptions}>
-            <Stack.Screen
-              name="(tabs)"
-              options={{ headerShown: false, animation: "none" }}
-            />
-            <Stack.Screen
-              name="player"
-              options={{
-                headerShown: false,
-                presentation: "transparentModal",
-                animation: "none",
-                contentStyle: { backgroundColor: "transparent" },
-              }}
-            />
-            <Stack.Screen
-              name="settings"
-              options={{
-                title: "Settings",
-                animation: reduced ? "fade" : "slide_from_right",
-              }}
-            />
-            <Stack.Screen name="album/[id]" options={{ title: "Album" }} />
-            <Stack.Screen
-              name="playlist/[id]"
-              options={{ title: "Playlist" }}
-            />
-            <Stack.Screen name="artist/[id]" options={{ title: "Artist" }} />
-            <Stack.Screen
-              name="local-playlist/[id]"
-              options={{ title: "Local Playlist" }}
-            />
-            <Stack.Screen
-              name="library/[collection]"
-              options={{ title: "Collection" }}
-            />
-            <Stack.Screen name="mood" options={{ title: "Mood & Genre" }} />
-          </Stack>
-          <DialogHost />
-          <ToastHost />
-        </GestureHandlerRootView>
-      </KeyboardProvider>
+      <GestureHandlerRootView className="flex-1 bg-background">
+        <StatusBar style={theme === "light" ? "dark" : "light"} />
+        <Stack activityEnabled screenOptions={screenOptions}>
+          <Stack.Screen
+            name="(tabs)"
+            options={{ headerShown: false, animation: "none" }}
+          />
+          <Stack.Screen
+            name="player"
+            options={{
+              headerShown: false,
+              presentation: "transparentModal",
+              animation: "none",
+              contentStyle: { backgroundColor: "transparent" },
+            }}
+          />
+          <Stack.Screen name="settings" options={{ title: "Settings" }} />
+          <Stack.Screen name="album/[id]" options={{ title: "Album" }} />
+          <Stack.Screen name="playlist/[id]" options={{ title: "Playlist" }} />
+          <Stack.Screen name="artist/[id]" options={{ title: "Artist" }} />
+          <Stack.Screen
+            name="local-playlist/[id]"
+            options={{ title: "Local Playlist" }}
+          />
+          <Stack.Screen
+            name="library/[collection]"
+            options={{ title: "Collection" }}
+          />
+          <Stack.Screen name="mood" options={{ title: "Mood & Genre" }} />
+        </Stack>
+        <DialogHost />
+        <ToastHost />
+      </GestureHandlerRootView>
     </QueryClientProvider>
   );
 }
@@ -97,7 +85,10 @@ export default function RootLayout() {
     void useLibraryStore.getState().hydrate();
     usePlayerStore.getState().init();
     void SplashScreen.hideAsync();
-    return initQueryManagers();
+    return initQueryManagers((offline) => {
+      if (!offline && usePlayerStore.getState().offlineNotice)
+        usePlayerStore.getState().clearOfflineNotice();
+    });
   }, []);
   return (
     <ThemeTokensProvider>

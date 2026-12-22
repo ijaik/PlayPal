@@ -15,6 +15,7 @@ import {
   SkeletonBlock,
 } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
+import { chunkItems } from "@/lib/format";
 import { exploreQueryOptions } from "@/services/ytmusic/queries";
 import { useThemeTokens } from "@/theme/tokens";
 import type { MoodGenreItem, Track } from "@/types/music";
@@ -27,12 +28,6 @@ function openBrowsePage(
     pathname: "/mood",
     params: { browseId, params: params ?? "", title },
   });
-}
-function chunkIntoColumns<T>(items: readonly T[], rows: number): T[][] {
-  const columns: T[][] = [];
-  for (let i = 0; i < items.length; i += rows)
-    columns.push(items.slice(i, i + rows));
-  return columns;
 }
 export default function ExploreScreen() {
   const { data, isPending, isRefetching, error, refetch } = useQuery(
@@ -74,7 +69,7 @@ export default function ExploreScreen() {
   }, [topButtons]);
   const moodRows = isExpanded ? 2 : 3;
   const moodColumns = useMemo<MoodGenreItem[][]>(
-    () => chunkIntoColumns(moods, moodRows),
+    () => chunkItems(moods, moodRows),
     [moodRows, moods],
   );
   return (

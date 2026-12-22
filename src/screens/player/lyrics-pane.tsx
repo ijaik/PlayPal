@@ -14,7 +14,7 @@ import { cn } from "@/lib/cn";
 import { useProgressStore } from "@/stores/use-progress-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { LyricsResult } from "@/types/music";
-function findActiveLyricIndex(
+export function findActiveLyricIndex(
   lines: { timeMs: number }[],
   currentTimeSec: number,
 ): number {
@@ -81,6 +81,13 @@ export function LyricsPane({
   );
   const { secondary, background } = useThemeTokens();
   const [autoSync, setAutoSync] = useState(true);
+  const [lastVideoId, setLastVideoId] = useState<string | undefined>(
+    lyrics?.videoId,
+  );
+  if (lyrics?.videoId !== lastVideoId) {
+    setLastVideoId(lyrics?.videoId);
+    setAutoSync(true);
+  }
   const listRef = useRef<FlatList<{ timeMs: number; text: string }>>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handleRowSeek = useCallback(

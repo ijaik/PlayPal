@@ -1,7 +1,7 @@
 const { withAppBuildGradle } = require("expo/config-plugins");
 const ABI_SPLITS_BLOCK = [
   "    def splitAbis = (findProperty('reactNativeArchitectures') ?: 'armeabi-v7a,arm64-v8a').toString().split(',').collect { it.trim() }.findAll { it }",
-  "    def isReleaseTask = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }",
+  "    def isReleaseTask = gradle.startParameter.taskNames.any { it =~ /(?i)(^|:)assemble.*release$/ }",
   "    splits {",
   "        abi {",
   "            enable isReleaseTask && splitAbis.size() > 1",

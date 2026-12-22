@@ -15,7 +15,11 @@ import { settingsStorage } from "@/services/storage/settings";
 import { resolveAudioStream } from "@/services/ytmusic/stream-resolver";
 import type { StreamQualityPreference, Track } from "@/types/music";
 import { writeChunkedStreamToFile } from "./chunked-writer";
-import { getLocalDownloadUri, upsertTrack } from "./database";
+import {
+  deleteAudioCacheEntry,
+  getLocalDownloadUri,
+  upsertTrack,
+} from "./database";
 const cacheJobs = new Map<string, Promise<void>>();
 const cacheAborts = new Set<AbortController>();
 let cacheQueue: Promise<unknown> = Promise.resolve();
@@ -68,7 +72,12 @@ export async function cacheTrackAudio(
         )
           return;
         safeDeleteFile(part);
-        await writeChunkedStreamToFile(resolved, part, undefined, controller.signal);
+        await writeChunkedStreamToFile(
+          resolved,
+          part,
+          undefined,
+          controller.signal,
+        );
         if (jobEpoch !== cacheEpoch) {
           safeDeleteFile(part);
           return;
@@ -88,16 +97,25 @@ export async function cacheTrackAudio(
         }
         const relPath = cacheRelPath(track.videoId, resolved.mimeType);
         const target = new File(Paths.document, relPath);
-        if (target.exists) target.delete();
-        await part.move(target);
+        await part.move(target, { overwrite: true });
         if (jobEpoch !== cacheEpoch) {
           safeDeleteFile(target);
           return;
         }
         await upsertTrack(track);
-        await saveCachedFile(track.videoId, relPath, resolved.mimeType, sizeBytes);
         if (jobEpoch !== cacheEpoch) {
           safeDeleteFile(target);
+          return;
+        }
+        await saveCachedFile(
+          track.videoId,
+          relPath,
+          resolved.mimeType,
+          sizeBytes,
+        );
+        if (jobEpoch !== cacheEpoch) {
+          safeDeleteFile(target);
+          await deleteAudioCacheEntry(track.videoId).catch(() => undefined);
           return;
         }
         void queryClient.invalidateQueries({ queryKey: ["library", "cached"] });
@@ -107,7 +125,8 @@ export async function cacheTrackAudio(
         cacheAborts.delete(controller);
       }
     } finally {
-      if (cacheJobs.get(track.videoId) === task) cacheJobs.delete(track.videoId);
+      if (cacheJobs.get(track.videoId) === task)
+        cacheJobs.delete(track.videoId);
     }
   });
   cacheJobs.set(track.videoId, task);

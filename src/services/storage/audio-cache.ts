@@ -11,7 +11,7 @@ import {
 import {
   audioFileName,
   ensureSubdir,
-  MIN_VALID_AUDIO_BYTES,
+  isValidAudioFile,
   safeDeleteFile,
 } from "./file-utils";
 export const AUDIO_CACHE_DIR = "audio-cache";
@@ -30,12 +30,7 @@ export function fileForRelPath(relPath: string): File {
   return new File(Paths.document, relPath);
 }
 function fileIsValid(entry: AudioCacheEntry): boolean {
-  try {
-    const file = fileForRelPath(entry.relPath);
-    return file.exists && (file.size ?? 0) > MIN_VALID_AUDIO_BYTES;
-  } catch {
-    return false;
-  }
+  return isValidAudioFile(fileForRelPath(entry.relPath));
 }
 export async function getCachedEntry(
   videoId: string,
@@ -106,31 +101,24 @@ export async function getAudioCacheUsage(): Promise<{
   }
   return { bytes, files };
 }
-export async function sweepPartFiles(): Promise<void> {
-  try {
-    const dir = cacheDir();
-    for (const item of dir.list()) {
-      if (item instanceof File && item.name.endsWith(".part")) {
-        safeDeleteFile(item);
-      }
-    }
-  } catch {}
-}
 export async function enforceCacheLimit(): Promise<void> {
   const entries = await getAudioCacheEntries().catch(() => []);
-  let total = entries.reduce(
-    (sum, entry) => (fileIsValid(entry) ? sum + entry.sizeBytes : sum),
-    0,
-  );
+  const validEntries: AudioCacheEntry[] = [];
+  const invalidIds: string[] = [];
+  let total = 0;
+  for (const entry of entries) {
+    if (fileIsValid(entry)) {
+      validEntries.push(entry);
+      total += entry.sizeBytes;
+    } else invalidIds.push(entry.videoId);
+  }
   if (total <= MAX_AUDIO_CACHE_BYTES) return;
-  for (let i = entries.length - 1; i >= 0; i--) {
+  for (const id of invalidIds)
+    await deleteAudioCacheEntry(id).catch(() => undefined);
+  for (let i = validEntries.length - 1; i >= 0; i--) {
     if (total <= MAX_AUDIO_CACHE_BYTES) break;
-    const entry = entries[i];
+    const entry = validEntries[i];
     if (entry.videoId === pinnedVideoId) continue;
-    if (!fileIsValid(entry)) {
-      await deleteAudioCacheEntry(entry.videoId).catch(() => undefined);
-      continue;
-    }
     safeDeleteFile(fileForRelPath(entry.relPath));
     total -= entry.sizeBytes;
     await deleteAudioCacheEntry(entry.videoId).catch(() => undefined);

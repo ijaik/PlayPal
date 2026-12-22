@@ -48,13 +48,25 @@ export async function writeChunkedStreamToFile(
         });
         status = response.status;
         if (!response.ok) {
-          const err = new Error(`Download chunk failed with status: ${response.status}`);
+          const err = new Error(
+            `Download chunk failed with status: ${response.status}`,
+          );
           (err as Error & { httpStatus?: number }).httpStatus = response.status;
           throw err;
         }
-        const rangeTotal = parseContentRangeTotal(response.headers.get("content-range"));
+        if (status === 200 && offset > 0)
+          throw new Error("Unexpected 200 response during ranged download");
+        const contentRange = response.headers.get("content-range");
+        if (status === 206 && contentRange) {
+          const startMatch = /^bytes\s+(\d+)-/i.exec(contentRange.trim());
+          if (startMatch && Number(startMatch[1]) !== start)
+            throw new Error(
+              `Misaligned Content-Range start (${startMatch[1]} != ${start})`,
+            );
+        }
+        const rangeTotal = parseContentRangeTotal(contentRange);
         if (rangeTotal > 0) totalBytes = rangeTotal;
-        else if (response.status === 200) {
+        else if (status === 200) {
           const cl = Number(response.headers.get("content-length") ?? 0);
           if (Number.isFinite(cl) && cl > 0) totalBytes = cl;
         }
@@ -83,10 +95,11 @@ export async function writeChunkedStreamToFile(
         }
       }
       if (status === 200) break;
-      if (totalBytes === 0 && bytes.byteLength < end - start + 1) break;
     }
     if (totalBytes > 0 && offset < totalBytes)
-      throw new Error(`Downloaded stream incomplete (${offset}/${totalBytes} bytes)`);
+      throw new Error(
+        `Downloaded stream incomplete (${offset}/${totalBytes} bytes)`,
+      );
   } finally {
     try {
       handle?.close();

@@ -33,15 +33,26 @@ export function safeDeleteFile(file: File): void {
     file.delete();
   } catch {}
 }
+export function isValidAudioFile(
+  file: File,
+  minBytes = MIN_VALID_AUDIO_BYTES,
+): boolean {
+  try {
+    return file.exists && (file.size ?? 0) > minBytes;
+  } catch {
+    return false;
+  }
+}
 export function pruneDirectoryByMaxFiles(
   dir: Directory,
   maxFiles: number,
-): void {
+): string[] {
+  const deletedUris: string[] = [];
   try {
     const files = dir
       .list()
       .filter((entry): entry is File => entry instanceof File);
-    if (files.length <= maxFiles) return;
+    if (files.length <= maxFiles) return deletedUris;
     const sorted = files
       .map((file) => {
         let modified = 0;
@@ -53,7 +64,9 @@ export function pruneDirectoryByMaxFiles(
       .sort((a, b) => a.modified - b.modified);
     const excess = sorted.length - maxFiles;
     for (let i = 0; i < excess; i++) {
+      deletedUris.push(sorted[i].file.uri);
       safeDeleteFile(sorted[i].file);
     }
   } catch {}
+  return deletedUris;
 }

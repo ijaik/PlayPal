@@ -37,7 +37,8 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
   }, [progressRatioSV]);
   const syncDragSecond = useCallback((ratio: number) => {
     const d = useProgressStore.getState().duration;
-    const sec = Math.round(ratio * (d > 0 ? d : 1));
+    if (d <= 0) return;
+    const sec = Math.round(ratio * d);
     if (sec !== lastSecRef.current) {
       lastSecRef.current = sec;
       setScrubSeconds(sec);
@@ -52,7 +53,8 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
       lastSecRef.current = -1;
       setScrubSeconds(null);
       const d = useProgressStore.getState().duration;
-      onSeek(ratio * (d > 0 ? d : 1));
+      if (d <= 0) return;
+      onSeek(ratio * d);
     },
     [onSeek],
   );
@@ -129,30 +131,31 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
   const displayedTime = scrubSeconds ?? currentSec;
   const remainingSec = Math.max(0, Math.floor(duration) - displayedTime);
   return (
-    <View
-      accessible
-      accessibilityRole="adjustable"
-      accessibilityLabel="Playback position"
-      accessibilityValue={{
-        min: 0,
-        max: Math.max(0, Math.round(duration)),
-        now: Math.round(displayedTime),
-        text: `${formatDuration(displayedTime)} of ${formatDuration(duration)}`,
-      }}
-      accessibilityActions={[
-        { name: "increment", label: "Seek forward 10 seconds" },
-        { name: "decrement", label: "Seek back 10 seconds" },
-      ]}
-      onAccessibilityAction={(evt) => {
-        if (duration <= 0) return;
-        const liveTime = useProgressStore.getState().currentTime;
-        const delta = evt.nativeEvent.actionName === "increment" ? 10 : -10;
-        onSeek(Math.min(duration, Math.max(0, liveTime + delta)));
-      }}
-      className="w-full"
-    >
+    <View className="w-full">
       <GestureDetector gesture={gesture}>
-        <View onLayout={handleLayout} className="h-12 justify-center">
+        <View
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel="Playback position"
+          accessibilityValue={{
+            min: 0,
+            max: Math.max(0, Math.round(duration)),
+            now: Math.round(displayedTime),
+            text: `${formatDuration(displayedTime)} of ${formatDuration(duration)}`,
+          }}
+          accessibilityActions={[
+            { name: "increment", label: "Seek forward 10 seconds" },
+            { name: "decrement", label: "Seek back 10 seconds" },
+          ]}
+          onAccessibilityAction={(evt) => {
+            if (duration <= 0) return;
+            const liveTime = useProgressStore.getState().currentTime;
+            const delta = evt.nativeEvent.actionName === "increment" ? 10 : -10;
+            onSeek(Math.min(duration, Math.max(0, liveTime + delta)));
+          }}
+          onLayout={handleLayout}
+          className="h-12 justify-center"
+        >
           <Animated.View
             style={trackStyle}
             className="h-1.5 w-full overflow-hidden rounded-full bg-border"

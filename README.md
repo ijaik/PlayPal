@@ -212,8 +212,8 @@ To build only a single architecture APK (e.g. for fast device testing):
 Pushing a version tag matching `app.json` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds **both** `arm64-v8a` and `armeabi-v7a` APKs in a single EAS Cloud build and publishes them to GitHub Releases:
 
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
 ---

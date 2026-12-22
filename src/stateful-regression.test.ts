@@ -167,9 +167,7 @@ mock.module("expo-network", () => ({
     isConnected: true,
     isInternetReachable: true,
   }),
-}));
-mock.module("react-native", () => ({
-  Alert: { alert: () => {} },
+  addNetworkStateListener: () => ({ remove: () => {} }),
 }));
 mock.module("@/lib/query-client", () => ({
   queryClient: { invalidateQueries: async () => {} },
@@ -1095,6 +1093,7 @@ describe("Player queue and radio store", () => {
       isBuffering: false,
       isResolving: false,
       playbackError: null,
+      offlineNotice: null,
       playbackRate: 1,
       shuffle: false,
       repeatMode: "off",
@@ -1206,7 +1205,7 @@ describe("Player queue and radio store", () => {
     const radioPromise = usePlayerStore
       .getState()
       .startRadioFromTrack(seed, { advancePastSeed: true });
-    await Promise.resolve();
+    await wait(0);
     expect(radioDeferred).not.toBeNull();
     await usePlayerStore.getState().playTrack(other, [other], 0);
     radioDeferred?.([makeTrack("stale-radio")]);
@@ -1251,7 +1250,7 @@ describe("Player queue and radio store", () => {
       .getState()
       .queue.findIndex((t) => t.videoId === "c");
     usePlayerStore.getState().removeFromQueue(removeIdx);
-    expect(shuffled.length).toBe(3);
+    expect(shuffled.map((t) => t.videoId).sort()).toEqual(["a", "c", "d"]);
     usePlayerStore.getState().toggleShuffle();
     const finalIds = usePlayerStore.getState().queue.map((t) => t.videoId);
     expect(finalIds).toContain("e");
@@ -1317,5 +1316,215 @@ describe("Player queue and radio store", () => {
     expect(
       usePlayerStore.getState().originalQueue.map((t) => t.videoId),
     ).toEqual(["a", "b", "c"]);
+  });
+  test("togglePlayPause ignores taps while resolving", () => {
+    const a = makeTrack("a");
+    usePlayerStore.setState({
+      queue: [a],
+      originalQueue: [a],
+      queueIndex: 0,
+      currentTrack: a,
+      isPlaying: false,
+      isResolving: true,
+    });
+    usePlayerStore.getState().togglePlayPause();
+    expect(playTrackCalls.length).toBe(0);
+    expect(usePlayerStore.getState().isResolving).toBe(true);
+  });
+  test("removeFromQueue while shuffled removes only one duplicate from originalQueue", () => {
+    const a = makeTrack("a");
+    const b = makeTrack("b");
+    usePlayerStore.setState({
+      queue: [a, b, b],
+      originalQueue: [a, b, b],
+      queueIndex: 0,
+      currentTrack: a,
+      shuffle: true,
+    });
+    usePlayerStore.getState().removeFromQueue(1);
+    expect(usePlayerStore.getState().queue.map((t) => t.videoId)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(
+      usePlayerStore.getState().originalQueue.map((t) => t.videoId),
+    ).toEqual(["a", "b"]);
+  });
+});
+describe("Audit regression guards", () => {
+  test("getDownloadedTracks preserves active downloading rows", async () => {
+    const a = makeTrack("active_dl");
+    await db.upsertTrack(a);
+    await db.saveDownloadRecord({
+      videoId: a.videoId,
+      localUri: "file:///document/downloads/active_dl.m4a",
+      mimeType: "audio/mp4",
+      sizeBytes: 0,
+      status: "downloading",
+      progress: 0.2,
+      downloadedAt: Date.now(),
+    });
+    memFs.memSeedFile("file:///document/downloads/active_dl.m4a", 2048);
+    const completed = await db.getDownloadedTracks();
+    expect(completed).toEqual([]);
+    expect(memFs.memExists("file:///document/downloads/active_dl.m4a")).toBe(
+      true,
+    );
+  });
+  test("addTrackToLocalPlaylist assigns distinct positions under concurrency", async () => {
+    const plId = await db.createLocalPlaylist("Concurrent");
+    const a = makeTrack("cp1");
+    const b = makeTrack("cp2");
+    await Promise.all([
+      db.addTrackToLocalPlaylist(plId, a),
+      db.addTrackToLocalPlaylist(plId, b),
+    ]);
+    const rows = await db.getLocalPlaylistTracks(plId);
+    expect(rows.map((r) => r.videoId).sort()).toEqual(["cp1", "cp2"]);
+  });
+  test("writeChunkedStreamToFile rejects 200 OK after offset > 0 and misaligned 206 start", async () => {
+    const validM4a = new Uint8Array([
+      0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20, 0, 0, 0, 0,
+    ]);
+    const target = new memFs.File("file:///document/test-corrupt.part");
+    let call = 0;
+    expoFetchImpl = async () => {
+      call++;
+      if (call === 1)
+        return {
+          ok: true,
+          status: 206,
+          headers: new Headers({ "content-range": "bytes 0-15/32" }),
+          bytes: async () => validM4a,
+        } as unknown as Response;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-length": "32" }),
+        bytes: async () => validM4a,
+      } as unknown as Response;
+    };
+    await expect(
+      downloads.writeChunkedStreamToFile(
+        {
+          videoId: "cw1",
+          url: "https://example.com/a.m4a",
+          mimeType: "audio/mp4",
+          clientUsed: "NEWPIPE-140",
+          expiresAt: Date.now() + 60_000,
+          isOffline: false,
+        },
+        target as unknown as Parameters<
+          typeof downloads.writeChunkedStreamToFile
+        >[1],
+      ),
+    ).rejects.toThrow("Unexpected 200");
+    call = 0;
+    expoFetchImpl = async () =>
+      ({
+        ok: true,
+        status: 206,
+        headers: new Headers({ "content-range": "bytes 5-20/32" }),
+        bytes: async () => validM4a,
+      }) as unknown as Response;
+    await expect(
+      downloads.writeChunkedStreamToFile(
+        {
+          videoId: "cw2",
+          url: "https://example.com/b.m4a",
+          mimeType: "audio/mp4",
+          clientUsed: "NEWPIPE-140",
+          expiresAt: Date.now() + 60_000,
+          isOffline: false,
+        },
+        target as unknown as Parameters<
+          typeof downloads.writeChunkedStreamToFile
+        >[1],
+      ),
+    ).rejects.toThrow("Misaligned Content-Range");
+  });
+  test("writeChunkedStreamToFile continues past short 206 when totalBytes is unknown", async () => {
+    const chunk1 = new Uint8Array(2048);
+    chunk1.set([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
+    const chunk2 = new Uint8Array(1024);
+    let call = 0;
+    expoFetchImpl = async () => {
+      call++;
+      if (call === 1)
+        return {
+          ok: true,
+          status: 206,
+          headers: new Headers(),
+          bytes: async () => chunk1,
+        } as unknown as Response;
+      if (call === 2)
+        return {
+          ok: true,
+          status: 206,
+          headers: new Headers(),
+          bytes: async () => chunk2,
+        } as unknown as Response;
+      return {
+        ok: true,
+        status: 206,
+        headers: new Headers(),
+        bytes: async () => new Uint8Array(0),
+      } as unknown as Response;
+    };
+    const target = new memFs.File("file:///document/test-short206.part");
+    const size = await downloads.writeChunkedStreamToFile(
+      {
+        videoId: "cw3",
+        url: "https://example.com/c.m4a",
+        mimeType: "audio/mp4",
+        clientUsed: "NEWPIPE-140",
+        expiresAt: Date.now() + 60_000,
+        isOffline: false,
+      },
+      target as unknown as Parameters<
+        typeof downloads.writeChunkedStreamToFile
+      >[1],
+    );
+    expect(size).toBe(3072);
+    expect(call).toBe(3);
+  });
+  test("bufferStreamToCache hit preserves client prefix instead of CACHE", async () => {
+    const validM4a = new Uint8Array(2048);
+    validM4a.set([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
+    extractImpl = async () => [
+      {
+        url: "https://example.com/hit.m4a",
+        mimeType: "audio/mp4",
+        bitrate: 128_000,
+        itag: 140,
+        contentLength: 2048,
+        isAudioOnly: true,
+        isOriginalTrack: true,
+        deliveryMethod: "PROGRESSIVE_HTTP",
+      },
+    ];
+    expoFetchImpl = async () =>
+      ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-length": "2048" }),
+        bytes: async () => validM4a,
+      }) as unknown as Response;
+    const first = await downloads.bufferStreamToCache("hit_test");
+    const second = await downloads.bufferStreamToCache("hit_test");
+    expect(first.clientUsed).toBe("NEWPIPE-140-CACHE");
+    expect(second.clientUsed).toBe("NEWPIPE-140-CACHE");
+  });
+  test("ensureAudioMode still runs on back-to-back calls with same mode", async () => {
+    const modeCalls: unknown[] = [];
+    audioModeImpl = async (opts) => {
+      modeCalls.push(opts.interruptionMode);
+    };
+    (playbackController as any).audioModeConfigured = false;
+    (playbackController as any).interruptionMode = "doNotMixPersistent";
+    const p1 = (playbackController as any).ensureAudioMode("doNotMixPersistent");
+    const p2 = (playbackController as any).ensureAudioMode("doNotMixPersistent");
+    await Promise.all([p1, p2]);
+    expect(modeCalls).toEqual(["doNotMixPersistent"]);
   });
 });

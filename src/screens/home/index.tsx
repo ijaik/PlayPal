@@ -1,14 +1,8 @@
 import { FlashList } from "@shopify/flash-list";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import {
-  Dices,
-  Download,
-  Play,
-  Settings,
-  Sparkles,
-} from "lucide-react-native";
-import { memo, useCallback, useMemo, useState } from "react";
+import { Dices, Download, Play, Settings, Sparkles } from "lucide-react-native";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -159,8 +153,11 @@ export default function HomeScreen() {
   );
   const sections = useMemo(() => data?.sections ?? [], [data?.sections]);
   const filters = useMemo(() => data?.filters ?? [], [data?.filters]);
+  const surpriseInFlightRef = useRef(false);
+  const refreshInFlightRef = useRef(false);
   const handleSurprise = useCallback(async () => {
-    if (surpriseLoading) return;
+    if (surpriseInFlightRef.current) return;
+    surpriseInFlightRef.current = true;
     setSurpriseLoading(true);
     try {
       const { likedTracks } = useLibraryStore.getState();
@@ -183,6 +180,7 @@ export default function HomeScreen() {
           : "Unable to discover a new song right now.";
       showToast({ message, tone: "warning" });
     } finally {
+      surpriseInFlightRef.current = false;
       setSurpriseLoading(false);
     }
   }, [
@@ -193,10 +191,10 @@ export default function HomeScreen() {
     recentHistory,
     sections,
     showToast,
-    surpriseLoading,
   ]);
   const reloadFeed = useCallback(async () => {
-    if (refreshing) return;
+    if (refreshInFlightRef.current) return;
+    refreshInFlightRef.current = true;
     setRefreshing(true);
     try {
       const fresh = await fetchHomeFeed(selectedFilter, true);
@@ -206,9 +204,10 @@ export default function HomeScreen() {
         err instanceof Error ? err.message : "Unable to refresh feed.";
       showToast({ message, tone: "error" });
     } finally {
+      refreshInFlightRef.current = false;
       setRefreshing(false);
     }
-  }, [queryClient, refreshing, selectedFilter, showToast]);
+  }, [queryClient, selectedFilter, showToast]);
   return (
     <SafeArea edges={["top"]} className="flex-1 bg-background">
       <FlashList
@@ -235,7 +234,10 @@ export default function HomeScreen() {
                   accessibilityLabel="Discover a new song"
                   accessibilityState={{ busy: surpriseLoading }}
                   hitSlop={4}
-                  containerClassName="min-h-11 flex-row items-center gap-1.5 rounded-full bg-primary px-3.5 disabled:opacity-60"
+                  containerClassName={cn(
+                    "min-h-11 flex-row items-center gap-1.5 rounded-full bg-primary px-3.5",
+                    surpriseLoading && "opacity-60",
+                  )}
                 >
                   {surpriseLoading ? (
                     <ActivityIndicator

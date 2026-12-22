@@ -1,6 +1,6 @@
 import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { ListMusic, MoreVertical } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
@@ -17,6 +17,8 @@ import {
   type TrackSortMode,
 } from "@/components/ui/track-collection-header";
 import { useBulkDownload } from "@/hooks/use-bulk-download";
+import { confirmDeleteLocalPlaylist } from "@/lib/confirm-clear-cache";
+import { goBackOrHome } from "@/lib/navigation";
 import { localPlaylistTracksQueryOptions } from "@/services/ytmusic/queries";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
@@ -26,21 +28,20 @@ import type { LocalPlaylist, Track } from "@/types/music";
 export default function LocalPlaylistScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const playlistId = Number(id);
+  const isValidId = Number.isInteger(playlistId) && playlistId > 0;
   const playlist = useLibraryStore((s) =>
-    s.localPlaylists.find((p) => p.id === playlistId),
+    isValidId ? s.localPlaylists.find((p) => p.id === playlistId) : undefined,
   );
-  const { data: tracks = [] } = useQuery(
-    localPlaylistTracksQueryOptions(playlistId),
+  const { data: tracks = [], isPending } = useQuery(
+    localPlaylistTracksQueryOptions(isValidId ? playlistId : -1),
   );
   const [sortMode, setSortMode] = useState<TrackSortMode>("recent");
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const renamePlaylist = useLibraryStore((s) => s.renamePlaylist);
-  const deletePlaylist = useLibraryStore((s) => s.deletePlaylist);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
-  const showDialog = useUiStore((s) => s.showDialog);
   const showToast = useUiStore((s) => s.showToast);
   const { foreground, muted } = useThemeTokens();
   const sortedTracks = useMemo(
@@ -69,21 +70,31 @@ export default function LocalPlaylistScreen() {
     }),
     [foreground, playlist],
   );
-  const handleDelete = (pl: LocalPlaylist) => {
-    showDialog({
-      title: "Delete playlist?",
-      message: `"${pl.name}" and its saved tracks will be removed from this device.`,
-      cancelLabel: "Cancel",
-      confirmLabel: "Delete",
-      destructive: true,
-      onConfirm: () => {
-        void deletePlaylist(pl.id).then(() => {
-          showToast({ message: `Deleted "${pl.name}"`, tone: "neutral" });
-          router.back();
-        });
-      },
-    });
-  };
+  const handleDelete = (pl: LocalPlaylist) =>
+    confirmDeleteLocalPlaylist(pl, goBackOrHome);
+  if (!isValidId) {
+    return (
+      <ScreenShell>
+        <Stack.Screen options={{ title: "Local Playlist" }} />
+        <View className="flex-1 items-center justify-center px-6">
+          <ListMusic size={34} color={muted} />
+          <Text className="mt-3 text-base font-bold text-foreground">
+            Playlist not found
+          </Text>
+          <PressableScale
+            onPress={goBackOrHome}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            containerClassName="mt-5 min-h-11 justify-center rounded-full bg-primary px-5 py-2.5"
+          >
+            <Text className="text-xs font-bold text-primary-foreground">
+              Go back
+            </Text>
+          </PressableScale>
+        </View>
+      </ScreenShell>
+    );
+  }
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
@@ -130,15 +141,17 @@ export default function LocalPlaylistScreen() {
           </View>
         }
         ListEmptyComponent={
-          <View className="items-center px-6 py-12">
-            <ListMusic size={34} color={muted} />
-            <Text className="mt-3 text-base font-bold text-foreground">
-              Playlist is empty
-            </Text>
-            <Text className="mt-1 text-center text-xs font-medium text-muted">
-              Use the menu on any song to add it to this playlist.
-            </Text>
-          </View>
+          isPending ? null : (
+            <View className="items-center px-6 py-12">
+              <ListMusic size={34} color={muted} />
+              <Text className="mt-3 text-base font-bold text-foreground">
+                Playlist is empty
+              </Text>
+              <Text className="mt-1 text-center text-xs font-medium text-muted">
+                Use the menu on any song to add it to this playlist.
+              </Text>
+            </View>
+          )
         }
         renderItem={({ item, index }) => (
           <View className="w-full max-w-5xl self-center">
@@ -153,7 +166,7 @@ export default function LocalPlaylistScreen() {
       />
       <TrackActionSheet
         track={sheetTrack}
-        playlistId={Number.isFinite(playlistId) ? playlistId : undefined}
+        playlistId={isValidId ? playlistId : undefined}
         onClose={() => setSheetTrack(null)}
       />
       <PlaylistActionSheet
@@ -180,7 +193,7 @@ export default function LocalPlaylistScreen() {
         submitLabel="Save"
         onDismiss={() => setRenameOpen(false)}
         onSubmit={async (nextName) => {
-          if (!Number.isFinite(playlistId)) return;
+          if (!isValidId) return;
           await renamePlaylist(playlistId, nextName);
           setRenameOpen(false);
           showToast({ message: "Playlist renamed", tone: "success" });

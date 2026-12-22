@@ -7,6 +7,7 @@ import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
@@ -25,6 +26,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
+private val VIDEO_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
 private class NetworkOfflineException(cause: Throwable? = null) :
   CodedException("ERR_NETWORK_OFFLINE", "You are offline. Connect to the internet.", cause)
 class NewPipeExtractorModule : Module() {
@@ -111,9 +113,7 @@ class NewPipeExtractorModule : Module() {
       return null
     }
     val url = stream.content
-    if (url.isNullOrBlank()) {
-      return null
-    }
+    if (url.isNullOrBlank() || !url.startsWith("https://")) return null
     val mimeType = stream.format?.mimeType ?: fallbackMime
     return toStreamMap(
       url = url,
@@ -130,15 +130,15 @@ class NewPipeExtractorModule : Module() {
     Name("NewPipeExtractor")
     AsyncFunction("extractAudioStreams") Coroutine { videoId: String ->
       withContext(Dispatchers.IO) {
-        if (isNetworkOffline()) {
-          throw NetworkOfflineException()
-        }
+        if (!VIDEO_ID_REGEX.matches(videoId))
+          throw CodedException("ERR_INVALID_VIDEO_ID", "Invalid video ID", null)
+        if (isNetworkOffline()) throw NetworkOfflineException()
         val wakeLock =
           (appContext.reactContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PlayPal:NewPipeExtract")
             ?.apply {
               setReferenceCounted(false)
-              acquire(15_000L)
+              acquire(45_000L)
             }
         try {
           ensureInitialized()
@@ -147,10 +147,11 @@ class NewPipeExtractorModule : Module() {
               ServiceList.YouTube,
               "https://www.youtube.com/watch?v=$videoId"
             )
-          } catch (err: Throwable) {
-            if (isNetworkOffline() || isNetworkCause(err)) {
+          } catch (err: CancellationException) {
+            throw err
+          } catch (err: Exception) {
+            if (isNetworkOffline() || isNetworkCause(err))
               throw NetworkOfflineException(err)
-            }
             throw err
           }
           val candidates = mutableListOf<Map<String, Any?>>()
@@ -178,7 +179,7 @@ class NewPipeExtractorModule : Module() {
             )?.let { candidates.add(it) }
           }
           val hlsUrl = streamInfo.hlsUrl
-          if (!hlsUrl.isNullOrBlank()) {
+          if (!hlsUrl.isNullOrBlank() && hlsUrl.startsWith("https://")) {
             candidates.add(
               toStreamMap(
                 url = hlsUrl,

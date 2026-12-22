@@ -1,10 +1,12 @@
 import { File, Paths } from "expo-file-system";
 import * as SQLite from "expo-sqlite";
-import { MIN_VALID_AUDIO_BYTES } from "@/services/storage/file-utils";
+import {
+  isValidAudioFile,
+  safeDeleteFile,
+} from "@/services/storage/file-utils";
 import type { DownloadRecord, LocalPlaylist, Track } from "@/types/music";
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 const MAX_HISTORY_ROWS = 250;
-const SCHEMA_VERSION = 1;
 const SCHEMA_SQL = `
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -65,25 +67,13 @@ CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status);
 CREATE INDEX IF NOT EXISTS idx_playlist_tracks_order ON playlist_tracks(playlist_id, position);
 CREATE INDEX IF NOT EXISTS idx_tracks_liked ON tracks(is_liked, liked_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audio_cache_last_played ON audio_cache(last_played_at DESC);
+PRAGMA user_version = 1;
 `;
-async function runMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
-  const row = await db.getFirstAsync<{ user_version: number }>(
-    "PRAGMA user_version",
-  );
-  const version = row?.user_version ?? 0;
-  if (version >= SCHEMA_VERSION) return;
-  try {
-    await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
-  } catch (err) {
-    console.warn("PlayPal DB migration failed", err);
-  }
-}
 async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
     dbPromise = (async () => {
       const db = await SQLite.openDatabaseAsync("playpal.db");
       await db.execAsync(SCHEMA_SQL);
-      await runMigrations(db);
       return db;
     })().catch((err) => {
       dbPromise = null;
@@ -131,13 +121,6 @@ async function queryTracks(
   const db = await getDatabase();
   const rows = await db.getAllAsync<TrackRow>(sql, ...params);
   return rows.map(rowToTrack);
-}
-function deleteFileByUri(uri: string | null | undefined): void {
-  if (!uri) return;
-  try {
-    const file = new File(uri);
-    if (file.exists) file.delete();
-  } catch {}
 }
 export async function upsertTrack(track: Track): Promise<void> {
   const db = await getDatabase();
@@ -316,14 +299,6 @@ export async function deleteAudioCacheEntry(videoId: string): Promise<void> {
   const db = await getDatabase();
   await db.runAsync("DELETE FROM audio_cache WHERE video_id = ?", videoId);
 }
-function audioCacheFileExists(relPath: string): boolean {
-  try {
-    const file = new File(Paths.document, relPath);
-    return file.exists && (file.size ?? 0) > MIN_VALID_AUDIO_BYTES;
-  } catch {
-    return false;
-  }
-}
 export async function pruneInvalidAudioCache(): Promise<void> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{
@@ -332,7 +307,7 @@ export async function pruneInvalidAudioCache(): Promise<void> {
     size_bytes: number;
   }>("SELECT video_id, rel_path, size_bytes FROM audio_cache");
   for (const row of rows) {
-    if (!audioCacheFileExists(row.rel_path))
+    if (!isValidAudioFile(new File(Paths.document, row.rel_path)))
       await db
         .runAsync("DELETE FROM audio_cache WHERE video_id = ?", row.video_id)
         .catch(() => {});
@@ -404,18 +379,15 @@ export async function addTrackToLocalPlaylist(
 ): Promise<void> {
   await upsertTrack(track);
   const db = await getDatabase();
-  const posRow = await db.getFirstAsync<{ max_pos: number | null }>(
-    "SELECT MAX(position) AS max_pos FROM playlist_tracks WHERE playlist_id = ?",
-    playlistId,
-  );
-  const nextPos = (posRow?.max_pos ?? -1) + 1;
   await db.runAsync(
     `INSERT OR IGNORE INTO playlist_tracks (playlist_id, video_id, position, added_at)
-     VALUES (?, ?, ?, ?)`,
+     SELECT ?, ?, COALESCE(MAX(position), -1) + 1, ?
+     FROM playlist_tracks
+     WHERE playlist_id = ?`,
     playlistId,
     track.videoId,
-    nextPos,
     Date.now(),
+    playlistId,
   );
 }
 export async function removeTrackFromLocalPlaylist(
@@ -490,17 +462,14 @@ export async function cleanupStaleDownloads(): Promise<void> {
       await db
         .runAsync("DELETE FROM downloads WHERE video_id = ?", row.video_id)
         .catch(() => {});
-      deleteFileByUri(row.local_uri);
+      if (row.local_uri) {
+        try {
+          safeDeleteFile(new File(row.local_uri));
+        } catch {}
+      }
       continue;
     }
-    let exists = false;
-    try {
-      const file = new File(row.local_uri);
-      exists = file.exists && (file.size ?? 0) > 0;
-    } catch {
-      exists = false;
-    }
-    if (!exists) {
+    if (!isValidAudioFile(new File(row.local_uri), 0)) {
       await db
         .runAsync("DELETE FROM downloads WHERE video_id = ?", row.video_id)
         .catch(() => {});
@@ -510,7 +479,6 @@ export async function cleanupStaleDownloads(): Promise<void> {
 export async function getDownloadedTracks(): Promise<
   (Track & { download: DownloadRecord })[]
 > {
-  await cleanupStaleDownloads();
   const db = await getDatabase();
   const rows = await db.getAllAsync<
     TrackRow & {

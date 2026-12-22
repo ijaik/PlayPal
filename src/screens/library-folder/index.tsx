@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
+import { PressableScale } from "@/components/ui/pressable-scale";
 import { ScreenShell } from "@/components/ui/screen-shell";
 import {
   sortTracks,
@@ -13,6 +14,7 @@ import {
 } from "@/components/ui/track-collection-header";
 import { useBulkDownload } from "@/hooks/use-bulk-download";
 import { confirmClearSongCache } from "@/lib/confirm-clear-cache";
+import { goBackOrHome } from "@/lib/navigation";
 import {
   formatBytes,
   getAudioCacheUsage,
@@ -47,11 +49,18 @@ const META: Record<Collection, { title: string; empty: string }> = {
 };
 export default function LibraryFolderScreen() {
   const params = useLocalSearchParams<{ collection?: string }>();
+  const rawCollection = params.collection;
+  const isValidCollection =
+    !rawCollection ||
+    rawCollection === "liked" ||
+    rawCollection === "downloads" ||
+    rawCollection === "cached" ||
+    rawCollection === "history";
   const collection: Collection =
-    params.collection === "downloads" ||
-    params.collection === "cached" ||
-    params.collection === "history"
-      ? params.collection
+    rawCollection === "downloads" ||
+    rawCollection === "cached" ||
+    rawCollection === "history"
+      ? rawCollection
       : "liked";
   const meta = META[collection];
   const [sortMode, setSortMode] = useState<TrackSortMode>("recent");
@@ -60,7 +69,6 @@ export default function LibraryFolderScreen() {
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
   const clearDownloads = useLibraryStore((s) => s.clearDownloads);
-  const clearCache = useLibraryStore((s) => s.clearCache);
   const showDialog = useUiStore((s) => s.showDialog);
   const showToast = useUiStore((s) => s.showToast);
   const playTrack = usePlayerStore((s) => s.playTrack);
@@ -158,16 +166,34 @@ export default function LibraryFolderScreen() {
     if (tracks.length === 0) return;
     confirmClearSongCache({
       clearing: clearingCache,
-      onConfirm: () => {
-        setClearingCache(true);
-        void clearCache()
-          .then(() =>
-            showToast({ message: "Song cache cleared", tone: "success" }),
-          )
-          .finally(() => setClearingCache(false));
-      },
+      setClearing: setClearingCache,
     });
   };
+  const pagedTotal = localPagedQuery.data?.pages[0]?.total ?? -1;
+  const displayedCount =
+    isPagedCollection && pagedTotal >= 0 ? pagedTotal : tracks.length;
+  if (!isValidCollection) {
+    return (
+      <ScreenShell>
+        <Stack.Screen options={{ title: "Collection" }} />
+        <View className="flex-1 items-center justify-center px-6">
+          <Text className="text-base font-bold text-foreground">
+            Collection not found
+          </Text>
+          <PressableScale
+            onPress={goBackOrHome}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            containerClassName="mt-5 min-h-11 justify-center rounded-full bg-primary px-5 py-2.5"
+          >
+            <Text className="text-xs font-bold text-primary-foreground">
+              Go back
+            </Text>
+          </PressableScale>
+        </View>
+      </ScreenShell>
+    );
+  }
   const metaSuffix =
     collection === "downloads"
       ? "Offline"
@@ -202,7 +228,7 @@ export default function LibraryFolderScreen() {
         ListHeaderComponent={
           <TrackCollectionHeader
             className="w-full max-w-5xl self-center px-4 pb-3 pt-3"
-            trackCount={tracks.length}
+            trackCount={displayedCount}
             metaSuffix={metaSuffix}
             sortMode={sortMode}
             onSortChange={setSortMode}
@@ -217,14 +243,16 @@ export default function LibraryFolderScreen() {
           />
         }
         ListEmptyComponent={
-          <View className="items-center px-6 py-16">
-            <Text className="text-base font-bold text-foreground">
-              Nothing here yet
-            </Text>
-            <Text className="mt-1 text-center text-xs font-medium text-muted">
-              {meta.empty}
-            </Text>
-          </View>
+          isPagedCollection && localPagedQuery.isPending ? null : (
+            <View className="items-center px-6 py-16">
+              <Text className="text-base font-bold text-foreground">
+                Nothing here yet
+              </Text>
+              <Text className="mt-1 text-center text-xs font-medium text-muted">
+                {meta.empty}
+              </Text>
+            </View>
+          )
         }
         renderItem={({ item, index }) => (
           <View className="w-full max-w-5xl self-center">

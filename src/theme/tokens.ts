@@ -1,7 +1,7 @@
 import {
   createContext,
   createElement,
-  useContext,
+  use,
   useMemo,
   type ReactNode,
 } from "react";
@@ -221,7 +221,9 @@ const FALLBACK_DARK_TOKENS: ThemeTokens = {
 function asColor(value: string | number | undefined, fallback: string): string {
   return typeof value === "string" ? value : fallback;
 }
-function buildThemeTokens(values: (string | number | undefined)[]): ThemeTokens {
+function buildThemeTokens(
+  values: (string | number | undefined)[],
+): ThemeTokens {
   const foreground = asColor(values[3], FALLBACK_DARK_TOKENS.foreground);
   const muted = asColor(values[5], FALLBACK_DARK_TOKENS.muted);
   const primaryForeground = asColor(
@@ -258,8 +260,8 @@ const ThemeTokensContext = createContext<ThemeTokens | null>(null);
 export function ThemeTokensProvider({ children }: { children: ReactNode }) {
   const values = useCSSVariable(COLOR_VAR_NAMES);
   const tokens = useMemo(() => buildThemeTokens(values), [values]);
-  return createElement(ThemeTokensContext.Provider, { value: tokens }, children);
+  return createElement(ThemeTokensContext, { value: tokens }, children);
 }
 export function useThemeTokens(): ThemeTokens {
-  return useContext(ThemeTokensContext) ?? FALLBACK_DARK_TOKENS;
+  return use(ThemeTokensContext) ?? FALLBACK_DARK_TOKENS;
 }

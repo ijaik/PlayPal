@@ -88,10 +88,7 @@ export function SegmentedControl<T extends string>({
             accessibilityLabel={label}
             accessibilityState={{ selected: active }}
             hitSlop={4}
-            className={cn(
-              "min-h-10 flex-row items-center justify-center gap-1.5 rounded-full py-2",
-              compact ? "px-3.5" : "px-3.5",
-            )}
+            className="min-h-10 flex-row items-center justify-center gap-1.5 rounded-full px-3.5 py-2"
           >
             {Icon ? (
               <Icon

@@ -1,6 +1,7 @@
 import { Column, HorizontalDivider, Text } from "@expo/ui/jetpack-compose";
 import { fillMaxWidth, padding } from "@expo/ui/jetpack-compose/modifiers";
 import { Pencil, Play, Shuffle, Trash2 } from "lucide-react-native";
+import { useState } from "react";
 import { ComposeModalSheet } from "@/components/ui/compose-host";
 import { SheetActionRow } from "@/components/ui/sheet-action-row";
 import { formatTrackCount } from "@/lib/format";
@@ -22,7 +23,17 @@ export function PlaylistActionSheet({
   onDelete: (playlist: LocalPlaylist) => void;
 }) {
   const tokens = useThemeTokens();
-  if (!playlist) return null;
+  const [activePlaylist, setActivePlaylist] = useState<LocalPlaylist | null>(
+    playlist,
+  );
+  const [lastPlaylist, setLastPlaylist] = useState<LocalPlaylist | null>(
+    playlist,
+  );
+  if (playlist !== lastPlaylist) {
+    setLastPlaylist(playlist);
+    if (playlist) setActivePlaylist(playlist);
+  }
+  if (!activePlaylist) return null;
   return (
     <ComposeModalSheet visible={Boolean(playlist)} onDismiss={onClose}>
       <Column modifiers={[fillMaxWidth(), padding(0, 0, 0, 12)]}>
@@ -33,14 +44,14 @@ export function PlaylistActionSheet({
             overflow="ellipsis"
             style={{ typography: "titleMedium", fontWeight: "700" }}
           >
-            {playlist.name}
+            {activePlaylist.name}
           </Text>
           <Text color={tokens.muted} style={{ typography: "bodySmall" }}>
-            {formatTrackCount(playlist.trackCount)}
+            {formatTrackCount(activePlaylist.trackCount)}
           </Text>
         </Column>
         <HorizontalDivider color={tokens.border} />
-        {onPlay && playlist.trackCount > 0 ? (
+        {onPlay && activePlaylist.trackCount > 0 ? (
           <SheetActionRow
             icon={<Play size={20} color={tokens.foreground} />}
             label="Play Playlist"
@@ -48,11 +59,11 @@ export function PlaylistActionSheet({
             surfaceColor={tokens.surface}
             onPress={() => {
               onClose();
-              onPlay(playlist);
+              onPlay(activePlaylist);
             }}
           />
         ) : null}
-        {onShuffle && playlist.trackCount > 0 ? (
+        {onShuffle && activePlaylist.trackCount > 0 ? (
           <SheetActionRow
             icon={<Shuffle size={20} color={tokens.foreground} />}
             label="Shuffle Playlist"
@@ -60,7 +71,7 @@ export function PlaylistActionSheet({
             surfaceColor={tokens.surface}
             onPress={() => {
               onClose();
-              onShuffle(playlist);
+              onShuffle(activePlaylist);
             }}
           />
         ) : null}
@@ -71,7 +82,7 @@ export function PlaylistActionSheet({
           surfaceColor={tokens.surface}
           onPress={() => {
             onClose();
-            onRename(playlist);
+            onRename(activePlaylist);
           }}
         />
         <SheetActionRow
@@ -81,7 +92,7 @@ export function PlaylistActionSheet({
           surfaceColor={tokens.surface}
           onPress={() => {
             onClose();
-            onDelete(playlist);
+            onDelete(activePlaylist);
           }}
         />
       </Column>

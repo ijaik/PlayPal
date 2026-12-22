@@ -16,14 +16,20 @@ export const queryClient = new QueryClient({
   },
 });
 let managersInitialized = false;
-export function initQueryManagers(): () => void {
-  if (managersInitialized) {
-    return () => {};
-  }
+export function initQueryManagers(
+  onNetworkChange?: (offline: boolean) => void,
+): () => void {
+  if (managersInitialized) return () => {};
   managersInitialized = true;
   onlineManager.setEventListener((setOnline) => {
-    void isDeviceOffline().then((offline) => setOnline(!offline));
-    return subscribeNetworkState((offline) => setOnline(!offline));
+    void isDeviceOffline().then((offline) => {
+      setOnline(!offline);
+      onNetworkChange?.(offline);
+    });
+    return subscribeNetworkState((offline) => {
+      setOnline(!offline);
+      onNetworkChange?.(offline);
+    });
   });
   const onAppStateChange = (status: AppStateStatus) => {
     focusManager.setFocused(status === "active");
@@ -31,6 +37,7 @@ export function initQueryManagers(): () => void {
   const appStateSub = AppState.addEventListener("change", onAppStateChange);
   return () => {
     appStateSub.remove();
+    onlineManager.setEventListener(() => undefined);
     managersInitialized = false;
   };
 }

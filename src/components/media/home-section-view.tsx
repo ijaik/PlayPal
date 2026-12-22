@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import { MediaSectionCarousel } from "@/components/media/media-section-carousel";
+import { MediaRail } from "@/components/media/media-section-carousel";
 import { TrackRow } from "@/components/media/track-row";
 import { SectionHeader } from "@/components/ui/primitives";
 import { usePlayerStore } from "@/stores/use-player-store";
@@ -42,5 +42,11 @@ export function HomeSectionView({
       </View>
     );
   }
-  return <MediaSectionCarousel section={section} subtitle={section.strapline} />;
+  return (
+    <MediaRail
+      title={section.title}
+      items={section.items}
+      subtitle={section.strapline}
+    />
+  );
 }

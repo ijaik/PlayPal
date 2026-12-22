@@ -16,6 +16,7 @@ import { PlaylistPromptDialog } from "@/components/ui/playlist-prompt-dialog";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import { ExpoImage, SafeArea, ScreenTitle } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
+import { confirmDeleteLocalPlaylist } from "@/lib/confirm-clear-cache";
 import { formatTrackCount } from "@/lib/format";
 import { FolderCard } from "@/screens/library/folder-card";
 import {
@@ -38,10 +39,8 @@ export default function LibraryScreen() {
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
   const recentHistory = useLibraryStore((s) => s.recentHistory);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
-  const deletePlaylist = useLibraryStore((s) => s.deletePlaylist);
   const renamePlaylist = useLibraryStore((s) => s.renamePlaylist);
   const playCollection = usePlayerStore((s) => s.playCollection);
-  const showDialog = useUiStore((s) => s.showDialog);
   const showToast = useUiStore((s) => s.showToast);
   const tokens = useThemeTokens();
   const { isExpanded } = useLayoutMetrics();
@@ -64,27 +63,22 @@ export default function LibraryScreen() {
     });
   };
   const playSavedPlaylist = async (pl: LocalPlaylist, shuffle: boolean) => {
-    const tracks = await getLocalPlaylistTracks(pl.id).catch(() => []);
-    if (tracks.length === 0) {
-      showToast({ message: "This playlist is empty.", tone: "info" });
-      return;
+    try {
+      const tracks = await getLocalPlaylistTracks(pl.id);
+      if (tracks.length === 0) {
+        showToast({ message: "This playlist is empty.", tone: "info" });
+        return;
+      }
+      void playCollection(tracks, shuffle);
+    } catch {
+      showToast({
+        message: "Unable to load playlist right now.",
+        tone: "error",
+      });
     }
-    void playCollection(tracks, shuffle);
   };
-  const confirmDeletePlaylist = (pl: LocalPlaylist) => {
-    showDialog({
-      title: "Delete playlist?",
-      message: `"${pl.name}" and its saved tracks will be removed from this device.`,
-      cancelLabel: "Cancel",
-      confirmLabel: "Delete",
-      destructive: true,
-      onConfirm: () => {
-        void deletePlaylist(pl.id).then(() =>
-          showToast({ message: `Deleted "${pl.name}"`, tone: "neutral" }),
-        );
-      },
-    });
-  };
+  const confirmDeletePlaylist = (pl: LocalPlaylist) =>
+    confirmDeleteLocalPlaylist(pl);
   const folders = [
     {
       key: "liked" as const,

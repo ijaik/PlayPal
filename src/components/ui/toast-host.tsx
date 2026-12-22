@@ -15,6 +15,7 @@ import Animated, {
   useReducedMotion,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { EASE_OUT } from "@/lib/motion";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { type ToastTone, useUiStore } from "@/stores/use-ui-store";
@@ -41,6 +42,7 @@ export function ToastHost() {
   const hasTrack = usePlayerStore((s) => Boolean(s.currentTrack));
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const { isExpanded } = useLayoutMetrics();
   const reduced = useReducedMotion();
   useEffect(() => {
     if (!toast) return;
@@ -49,7 +51,7 @@ export function ToastHost() {
   }, [toast, dismissToast]);
   if (!toast) return null;
   const isPlayer = pathname === "/player";
-  const isTab = TAB_PATHS.has(pathname);
+  const isTab = TAB_PATHS.has(pathname) && !isExpanded;
   const bottomOffset =
     insets.bottom + (isTab ? (hasTrack ? 152 : 82) : hasTrack ? 96 : 20);
   const entering = reduced ? undefined : isPlayer ? TOP_ENTER : BOT_ENTER;

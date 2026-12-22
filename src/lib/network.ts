@@ -12,7 +12,6 @@ export const OFFLINE_TRACK_UNAVAILABLE_MESSAGE =
 const NETWORK_ERROR_RE =
   /ERR_NETWORK_OFFLINE|UnknownHostException|ConnectException|NoRouteToHostException|SocketTimeoutException|SocketException|SSLException|Network is unreachable|Unable to resolve host|Failed to connect|Network request failed|Software caused connection abort|Connection reset|ERR_INTERNET_DISCONNECTED|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|HttpDataSource|Failed to fetch|you are offline/i;
 const NATIVE_WRAPPER_RE = /Call to function '[^']+' has been rejected[\s\S]*/i;
-let cachedOffline: boolean | null = null;
 function stateIsOffline(state: Network.NetworkState): boolean {
   return state.isConnected === false || state.isInternetReachable === false;
 }
@@ -23,15 +22,10 @@ export class OfflineNetworkError extends Error {
     this.name = "OfflineNetworkError";
   }
 }
-export function isCachedOffline(): boolean {
-  return cachedOffline === true;
-}
 export async function isDeviceOffline(): Promise<boolean> {
   try {
     const state = await Network.getNetworkStateAsync();
-    const offline = stateIsOffline(state);
-    cachedOffline = offline;
-    return offline;
+    return stateIsOffline(state);
   } catch {
     return false;
   }
@@ -39,13 +33,8 @@ export async function isDeviceOffline(): Promise<boolean> {
 export function subscribeNetworkState(
   listener: (offline: boolean) => void,
 ): () => void {
-  if (typeof Network.addNetworkStateListener !== "function") {
-    return () => {};
-  }
   const sub = Network.addNetworkStateListener((state) => {
-    const offline = stateIsOffline(state);
-    cachedOffline = offline;
-    listener(offline);
+    listener(stateIsOffline(state));
   });
   return () => sub.remove();
 }

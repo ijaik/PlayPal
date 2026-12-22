@@ -35,18 +35,17 @@ const INFLIGHT_RESOLUTIONS = new Map<string, Promise<ResolvedStream>>();
 const EXPIRY_SAFETY_BUFFER_MS = 5 * 60 * 1000;
 const HLS_MIME_TYPE = "application/x-mpegURL";
 const MAX_STREAM_CACHE_ENTRIES = 30;
+let streamCacheEpoch = 0;
 function toClientTag(item: NativeExtractedStream): string {
   if (item.deliveryMethod === "HLS") return "NEWPIPE-HLS";
   return item.itag > 0 ? `NEWPIPE-${item.itag}` : "NEWPIPE";
 }
 export function clearCachedStream(videoId: string): void {
-  for (const key of STREAM_CACHE.keys()) {
-    if (key.startsWith(`${videoId}:`)) {
-      STREAM_CACHE.delete(key);
-    }
-  }
+  for (const key of STREAM_CACHE.keys())
+    if (key.startsWith(`${videoId}:`)) STREAM_CACHE.delete(key);
 }
 export function clearResolvedStreamCache(): void {
+  streamCacheEpoch++;
   STREAM_CACHE.clear();
 }
 export async function resolveAudioStream(
@@ -97,21 +96,25 @@ export async function resolveAudioStream(
   if (inflight) {
     return inflight;
   }
+  const resolveEpoch = streamCacheEpoch;
   const promise = resolveViaNewPipe(videoId, quality, excluded, excludedMimes)
     .then((resolved) => {
-      if (excluded.size === 0 && excludedMimes.size === 0) {
+      if (
+        resolveEpoch === streamCacheEpoch &&
+        excluded.size === 0 &&
+        excludedMimes.size === 0
+      ) {
         STREAM_CACHE.set(cacheKey, resolved);
         if (STREAM_CACHE.size > MAX_STREAM_CACHE_ENTRIES) {
           const oldestKey = STREAM_CACHE.keys().next().value;
-          if (oldestKey) {
-            STREAM_CACHE.delete(oldestKey);
-          }
+          if (oldestKey) STREAM_CACHE.delete(oldestKey);
         }
       }
       return resolved;
     })
     .finally(() => {
-      INFLIGHT_RESOLUTIONS.delete(inflightKey);
+      if (INFLIGHT_RESOLUTIONS.get(inflightKey) === promise)
+        INFLIGHT_RESOLUTIONS.delete(inflightKey);
     });
   INFLIGHT_RESOLUTIONS.set(inflightKey, promise);
   return promise;

@@ -13,6 +13,7 @@ import { ExpoImage } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
+import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 type TrackRowProps = {
@@ -138,7 +139,14 @@ export function TrackRow({
           }
           accessibilityState={{ selected: isLiked }}
           onPress={() => {
-            void toggleLike(track);
+            void toggleLike(track).catch(() =>
+              useUiStore
+                .getState()
+                .showToast({
+                  message: "Unable to update like.",
+                  tone: "error",
+                }),
+            );
           }}
           className="h-11 w-11 items-center justify-center rounded-full active:bg-surface-elevated"
         >

@@ -64,6 +64,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { formatTrackCount } from "@/lib/format";
+import { goBackOrHome } from "@/lib/navigation";
 import {
   EASE_OUT,
   project,
@@ -130,6 +131,7 @@ export default function PlayerScreen() {
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [speedSheetOpen, setSpeedSheetOpen] = useState(false);
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [sheetTarget, setSheetTarget] = useState<{
     track: Track;
     queueIndex: number;
@@ -235,29 +237,20 @@ export default function PlayerScreen() {
       clearOfflineNotice: s.clearOfflineNotice,
     })),
   );
-  const {
-    isLiked,
-    isDownloaded,
-    downloadProgress,
-    toggleLike,
-    startDownload,
-    downloadError,
-    clearDownloadError,
-  } = useLibraryStore(
-    useShallow((s) => ({
-      isLiked: currentTrack ? s.likedIds.has(currentTrack.videoId) : false,
-      isDownloaded: currentTrack
-        ? s.downloadedIds.has(currentTrack.videoId)
-        : false,
-      downloadProgress: currentTrack
-        ? s.downloadProgress[currentTrack.videoId]
-        : undefined,
-      toggleLike: s.toggleLike,
-      startDownload: s.startDownload,
-      downloadError: s.downloadError,
-      clearDownloadError: s.clearDownloadError,
-    })),
-  );
+  const { isLiked, isDownloaded, downloadProgress, toggleLike, startDownload } =
+    useLibraryStore(
+      useShallow((s) => ({
+        isLiked: currentTrack ? s.likedIds.has(currentTrack.videoId) : false,
+        isDownloaded: currentTrack
+          ? s.downloadedIds.has(currentTrack.videoId)
+          : false,
+        downloadProgress: currentTrack
+          ? s.downloadProgress[currentTrack.videoId]
+          : undefined,
+        toggleLike: s.toggleLike,
+        startDownload: s.startDownload,
+      })),
+    );
   const showToast = useUiStore((s) => s.showToast);
   const tokens = useThemeTokens();
   useEffect(() => {
@@ -270,7 +263,7 @@ export default function PlayerScreen() {
   const finishClose = useCallback(() => {
     if (dismissingRef.current) return;
     dismissingRef.current = true;
-    router.back();
+    goBackOrHome();
   }, []);
   const animateDismiss = useCallback(
     (velocityY = 0) => {
@@ -395,12 +388,20 @@ export default function PlayerScreen() {
     },
     onDeactivate: (e) => {
       const projected = e.translationY + project(e.velocityY, 0.996);
-      sheetY.set(withSpring(0, { ...SPRING_SHEET, velocity: e.velocityY }));
-      if (e.canceled) return;
-      if (projected > height * 0.25 || e.translationY > height * 0.28)
+      if (
+        !e.canceled &&
+        (projected > height * 0.25 || e.translationY > height * 0.28)
+      )
         scheduleOnRN(animateDismiss, e.velocityY);
-      else if (!isWide && (projected < -140 || e.translationY < -72))
-        scheduleOnRN(handleSelectMode, "queue");
+      else {
+        sheetY.set(withSpring(0, { ...SPRING_SHEET, velocity: e.velocityY }));
+        if (
+          !e.canceled &&
+          !isWide &&
+          (projected < -140 || e.translationY < -72)
+        )
+          scheduleOnRN(handleSelectMode, "queue");
+      }
     },
   });
   const artworkSwipePan = usePanGesture({
@@ -457,7 +458,7 @@ export default function PlayerScreen() {
             Pick any song from Home, Explore, or Search to start listening.
           </Text>
           <PressableScale
-            onPress={() => router.back()}
+            onPress={goBackOrHome}
             accessibilityRole="button"
             accessibilityLabel="Go back"
             containerClassName="mt-6 min-h-12 justify-center rounded-full bg-primary px-6 py-3"
@@ -487,7 +488,9 @@ export default function PlayerScreen() {
         ),
       );
     }
-    void toggleLike(currentTrack);
+    void toggleLike(currentTrack).catch(() =>
+      showToast({ message: "Unable to update like.", tone: "error" }),
+    );
   };
   const queueSheetContext: QueueSheetContext | undefined = sheetTarget
     ? {
@@ -548,7 +551,7 @@ export default function PlayerScreen() {
         <Pressable
           onPress={() => {
             if (playbackError) clearError();
-            if (downloadError) clearDownloadError();
+            if (downloadError) setDownloadError(null);
             if (offlineNotice) clearOfflineNotice();
           }}
           accessibilityRole="button"
@@ -601,7 +604,7 @@ export default function PlayerScreen() {
                   accessibilityLabel={`Open artist ${artist.name}`}
                   onPress={() => {
                     if (!artist.id) return;
-                    router.back();
+                    goBackOrHome();
                     router.push({
                       pathname: "/artist/[id]",
                       params: { id: artist.id },
@@ -626,16 +629,18 @@ export default function PlayerScreen() {
           <PressableScale
             onPress={() => {
               if (!isDownloaded && typeof downloadProgress !== "number") {
+                setDownloadError(null);
                 showToast({
                   message: "Downloading for offline...",
                   tone: "info",
                 });
-                void startDownload(currentTrack).then((ok) => {
-                  if (ok)
+                void startDownload(currentTrack).then((result) => {
+                  if (result.ok)
                     showToast({
                       message: "Downloaded for offline",
                       tone: "success",
                     });
+                  else if (result.error) setDownloadError(result.error);
                 });
               }
             }}
@@ -986,7 +991,7 @@ export default function PlayerScreen() {
               }
         }
         sleepTimerActive={!sheetTarget && Boolean(sleepTimerEndsAt)}
-        onBeforeNavigate={() => router.back()}
+        onBeforeNavigate={goBackOrHome}
       />
       <SleepTimerSheet
         visible={sleepSheetOpen}
