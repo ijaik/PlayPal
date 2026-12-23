@@ -5,7 +5,7 @@
     "version": "1.0.3",
     "platforms": ["android"],
     "orientation": "default",
-    "icon": "./assets/images/icon-light.png",
+    "icon": "./assets/icons/icon-light.png",
     "scheme": "playpal",
     "userInterfaceStyle": "automatic",
     "android": {
@@ -13,9 +13,9 @@
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#F8F9FA",
-        "foregroundImage": "./assets/images/icon-foreground-light.png",
-        "backgroundImage": "./assets/images/icon-background-light.png",
-        "monochromeImage": "./assets/images/icon-monochrome.png"
+        "foregroundImage": "./assets/icons/icon-foreground-light.png",
+        "backgroundImage": "./assets/icons/icon-background-light.png",
+        "monochromeImage": "./assets/icons/icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": ["POST_NOTIFICATIONS", "WAKE_LOCK"],
@@ -40,11 +40,11 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#F8F9FA",
-          "image": "./assets/images/icon-foreground-light.png",
+          "image": "./assets/icons/icon-foreground-light.png",
           "imageWidth": 200,
           "dark": {
             "backgroundColor": "#212529",
-            "image": "./assets/images/icon-foreground-dark.png"
+            "image": "./assets/icons/icon-foreground-dark.png"
           }
         }
       ],

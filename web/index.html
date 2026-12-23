@@ -6,10 +6,10 @@
     <meta name="color-scheme" content="light dark" />
     <meta
       name="description"
-      content="PlayPal — Play Your Moment. An open-source, ad-free, guest-first YouTube Music player for Android with synced lyrics, interactive queue, and offline downloads."
+      content="PlayPal — Free, ad-free, open-source YouTube Music player for Android. No login required."
     />
     <title>PlayPal — Play Your Moment</title>
-    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="icon" type="image/svg+xml" href="../assets/icons/icon.svg" />
     <link rel="stylesheet" href="./styles.css" />
     <script>
       try {
@@ -21,25 +21,20 @@
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
-    <header class="site-header">
-      <div class="container nav-inner">
+    <header class="header">
+      <div class="container nav">
         <a class="brand" href="#" aria-label="PlayPal home">
-          <img src="./icon.svg" width="38" height="38" alt="PlayPal Icon" />
-          <span class="brand-text">
-            <span class="brand-name">PlayPal</span>
-            <span class="brand-tag">PLAY YOUR MOMENT</span>
-          </span>
+          <img src="../assets/icons/icon.svg" width="38" height="38" alt="PlayPal Icon" />
+          <span class="brand-name">PlayPal</span>
         </a>
-        <nav class="nav-links" aria-label="Primary">
-          <a href="#">Overview</a>
-          <a href="#download" class="nav-cta">Download</a>
+        <nav class="nav-actions" aria-label="Primary">
+          <a href="#download" class="btn btn-primary btn-sm">Download</a>
           <button
             id="theme-toggle"
             class="icon-btn"
             type="button"
-            aria-label="Toggle light or dark theme"
+            aria-label="Toggle theme"
             aria-pressed="false"
-            title="Toggle theme"
           >
             <svg
               class="icon-sun"
@@ -78,53 +73,216 @@
     </header>
     <main id="main">
       <section class="hero">
-        <div class="container hero-grid">
-          <div class="hero-copy">
-            <div class="eyebrow-row">
-              <span class="pill-tag"
-                ><span class="status-dot" aria-hidden="true"></span>Android
-                7.0+</span
+        <div class="container hero-inner">
+          <p class="hero-kicker mono">
+            <span id="hero-version">Android 7.0+</span> · GPL-3.0
+          </p>
+          <h1 class="hero-title">Play Your Moment.</h1>
+          <p class="hero-lead">
+            Free, ad-free, open-source YouTube Music player for Android. No
+            login, no server.
+          </p>
+          <div class="hero-actions">
+            <a href="#download" class="btn btn-primary">Download APK</a>
+            <a
+              href="https://github.com/ijaik/PlayPal"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-ghost"
+              >GitHub</a
+            >
+          </div>
+          <div class="hero-screens" aria-label="App preview">
+            <button
+              type="button"
+              class="shot-frame hero-side"
+              data-shot="0"
+              aria-label="View Home screenshot"
+            >
+              <img
+                src="../assets/screenshots/phone/home.png"
+                width="1080"
+                height="2400"
+                alt="PlayPal Home screen"
+              />
+            </button>
+            <button
+              type="button"
+              class="shot-frame hero-main"
+              data-shot="3"
+              aria-label="View Player screenshot"
+            >
+              <img
+                src="../assets/screenshots/phone/player.png"
+                width="1080"
+                height="2400"
+                alt="PlayPal Player screen"
+              />
+            </button>
+            <button
+              type="button"
+              class="shot-frame hero-side"
+              data-shot="4"
+              aria-label="View Lyrics screenshot"
+            >
+              <img
+                src="../assets/screenshots/phone/lyrics.png"
+                width="1080"
+                height="2400"
+                alt="PlayPal synced lyrics screen"
+              />
+            </button>
+          </div>
+        </div>
+      </section>
+      <section class="section">
+        <div class="container">
+          <div class="section-bar">
+            <h2>Screenshots</h2>
+            <div class="tabs" role="tablist" aria-label="Device screenshots">
+              <button
+                id="tab-phone"
+                class="tab"
+                type="button"
+                role="tab"
+                aria-selected="true"
+                aria-controls="panel-phone"
+                tabindex="0"
               >
-              <span id="hero-version" class="pill-tag mono"
-                >Latest Release</span
+                Phone
+              </button>
+              <button
+                id="tab-tablet"
+                class="tab"
+                type="button"
+                role="tab"
+                aria-selected="false"
+                aria-controls="panel-tablet"
+                tabindex="-1"
               >
-              <span class="pill-tag">GPL-3.0</span>
+                Tablet
+              </button>
             </div>
-            <h1 class="hero-title">Play Your Moment.</h1>
-            <p class="hero-lead">
-              <strong>Pal (पल)</strong> means moment. An open-source, ad-free
-              YouTube Music player built natively for Android—calm
-              <strong>Light Steel</strong> surfaces so album artwork brings the
-              colour.
-            </p>
-            <div class="hero-actions">
-              <a href="#download" class="btn btn-primary">
+          </div>
+          <div id="panel-phone" role="tabpanel" aria-labelledby="tab-phone">
+            <div id="phone-strip" class="strip">
+              <button
+                type="button"
+                class="gallery-item"
+                data-shot="0"
+                aria-label="View phone Home screenshot"
+              >
+                <img
+                  class="shot-frame"
+                  src="../assets/screenshots/phone/home.png"
+                  width="1080"
+                  height="2400"
+                  loading="lazy"
+                  alt="PlayPal phone Home screen"
+                />
+              </button>
+              <button
+                type="button"
+                class="gallery-item"
+                data-shot="1"
+                aria-label="View phone Explore screenshot"
+              >
+                <img
+                  class="shot-frame"
+                  src="../assets/screenshots/phone/explore.png"
+                  width="1080"
+                  height="2400"
+                  loading="lazy"
+                  alt="PlayPal phone Explore screen"
+                />
+              </button>
+              <button
+                type="button"
+                class="gallery-item"
+                data-shot="2"
+                aria-label="View phone Search screenshot"
+              >
+                <img
+                  class="shot-frame"
+                  src="../assets/screenshots/phone/search.png"
+                  width="1080"
+                  height="2400"
+                  loading="lazy"
+                  alt="PlayPal phone Search screen"
+                />
+              </button>
+              <button
+                type="button"
+                class="gallery-item"
+                data-shot="3"
+                aria-label="View phone Player screenshot"
+              >
+                <img
+                  class="shot-frame"
+                  src="../assets/screenshots/phone/player.png"
+                  width="1080"
+                  height="2400"
+                  loading="lazy"
+                  alt="PlayPal phone Player screen"
+                />
+              </button>
+              <button
+                type="button"
+                class="gallery-item"
+                data-shot="4"
+                aria-label="View phone Lyrics screenshot"
+              >
+                <img
+                  class="shot-frame"
+                  src="../assets/screenshots/phone/lyrics.png"
+                  width="1080"
+                  height="2400"
+                  loading="lazy"
+                  alt="PlayPal phone Lyrics screen"
+                />
+              </button>
+              <button
+                type="button"
+                class="gallery-item"
+                data-shot="5"
+                aria-label="View phone Queue screenshot"
+              >
+                <img
+                  class="shot-frame"
+                  src="../assets/screenshots/phone/queue.png"
+                  width="1080"
+                  height="2400"
+                  loading="lazy"
+                  alt="PlayPal phone Queue screen"
+                />
+              </button>
+              <button
+                type="button"
+                class="gallery-item"
+                data-shot="6"
+                aria-label="View phone Library screenshot"
+              >
+                <img
+                  class="shot-frame"
+                  src="../assets/screenshots/phone/library.png"
+                  width="1080"
+                  height="2400"
+                  loading="lazy"
+                  alt="PlayPal phone Library screen"
+                />
+              </button>
+            </div>
+            <div class="strip-controls">
+              <button
+                class="icon-btn"
+                type="button"
+                data-strip="phone-strip"
+                data-dir="-1"
+                aria-label="Scroll phone screenshots left"
+              >
                 <svg
                   width="18"
                   height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span>Download APK</span>
-              </a>
-              <a
-                href="https://github.com/ijaik/PlayPal"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="btn btn-secondary"
-              >
-                <svg
-                  width="17"
-                  height="17"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -133,465 +291,29 @@
                   stroke-linejoin="round"
                   aria-hidden="true"
                 >
-                  <path
-                    d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"
-                  />
+                  <polyline points="15 18 9 12 15 6" />
                 </svg>
-                <span>GitHub Source</span>
-              </a>
-            </div>
-            <ul class="hero-meta" aria-label="Core commitments">
-              <li>No login required</li>
-              <li>No backend server</li>
-              <li>No ads or trackers</li>
-            </ul>
-          </div>
-          <div class="hero-stage" aria-label="PlayPal app preview">
-            <button
-              type="button"
-              class="stage-phone stage-side stage-left"
-              data-shot="0"
-              aria-label="Open Home screenshot"
-            >
-              <img
-                src="../assets/screenshots/phone/home.png"
-                width="1080"
-                height="2400"
-                alt="PlayPal Home screen showing moments, mood pills, and MiniPlayer"
-              />
-            </button>
-            <button
-              type="button"
-              class="stage-phone stage-center"
-              data-shot="3"
-              aria-label="Open Player screenshot"
-            >
-              <img
-                src="../assets/screenshots/phone/player.png"
-                width="1080"
-                height="2400"
-                alt="PlayPal full-screen player with album artwork and playback controls"
-              />
-            </button>
-            <button
-              type="button"
-              class="stage-phone stage-side stage-right"
-              data-shot="4"
-              aria-label="Open Lyrics screenshot"
-            >
-              <img
-                src="../assets/screenshots/phone/lyrics.png"
-                width="1080"
-                height="2400"
-                alt="PlayPal time-synced lyrics view"
-              />
-            </button>
-          </div>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          <div class="section-head">
-            <span class="eyebrow mono">01 / FEATURES</span>
-            <h2 class="section-title">
-              Designed for everyday Android listening
-            </h2>
-            <p class="section-sub">
-              Calm monochrome chrome, instant playback, and local-first control
-              on both phones and tablets.
-            </p>
-          </div>
-          <div class="bento-grid">
-            <article class="bento-card bento-wide bento-media-card">
-              <div class="bento-copy">
-                <span class="card-kicker mono">TABLET &amp; PHONE</span>
-                <h3>Adaptive studio layout on big screens</h3>
-                <p>
-                  Bottom navigation on phones shifts to a persistent left rail
-                  and two-column Player studio on tablets—keeping artwork,
-                  synced lyrics, and queue side by side.
-                </p>
-              </div>
-              <button
-                type="button"
-                class="bento-shot"
-                data-shot="11"
-                aria-label="Open Tablet Player and Lyrics screenshot"
-              >
-                <img
-                  src="../assets/screenshots/tablet/player-and-lyrics.png"
-                  width="2560"
-                  height="1600"
-                  loading="lazy"
-                  alt="PlayPal tablet two-column Player alongside synced lyrics"
-                />
-              </button>
-            </article>
-            <article class="bento-card bento-tall bento-media-card">
-              <div class="bento-copy">
-                <span class="card-kicker mono">DISCOVERY</span>
-                <h3>Moments &amp; Surprise</h3>
-                <p>
-                  Mood pills, quick resume, and a Surprise button tuned to play
-                  unheard music instead of repeating your history or downloads.
-                </p>
-              </div>
-              <button
-                type="button"
-                class="bento-shot bento-phone-crop"
-                data-shot="0"
-                aria-label="Open Home screenshot"
-              >
-                <img
-                  src="../assets/screenshots/phone/home.png"
-                  width="1080"
-                  height="2400"
-                  loading="lazy"
-                  alt="PlayPal Home screen showing Afternoon Moments and Surprise button"
-                />
-              </button>
-            </article>
-            <article class="bento-card">
-              <span class="card-kicker mono">LRCLIB + YTMUSIC</span>
-              <h3>Synced lyrics</h3>
-              <p>
-                Line-by-line synced lyrics with YouTube Music fallback. Tap any
-                verse to jump straight to that moment.
-              </p>
-              <div class="mini-lyrics" aria-hidden="true">
-                <span class="lyric-line">Calm surface, quiet chrome</span>
-                <span class="lyric-line lyric-active"
-                  >Let the music bring the colour</span
-                >
-                <span class="lyric-line">Tap any line to seek</span>
-              </div>
-            </article>
-            <article class="bento-card">
-              <span class="card-kicker mono">GESTURES</span>
-              <h3>Interactive queue</h3>
-              <p>
-                Hold and drag to reorder with edge auto-scroll, swipe to remove
-                with undo, or open Moment Radio for endless flow.
-              </p>
-              <div class="mini-chips" aria-hidden="true">
-                <span class="mini-chip">Drag reorder</span>
-                <span class="mini-chip">Edge scroll</span>
-                <span class="mini-chip">Swipe undo</span>
-                <span class="mini-chip">Moment Radio</span>
-              </div>
-            </article>
-            <article class="bento-card">
-              <span class="card-kicker mono">SQLITE + FILESYSTEM</span>
-              <h3>Offline library &amp; cache</h3>
-              <p>
-                Likes, playlists, downloads, cached tracks, and history live
-                locally on your device—works cleanly without internet.
-              </p>
-              <div class="mini-chips" aria-hidden="true">
-                <span class="mini-chip">Bulk downloads</span>
-                <span class="mini-chip">Cached folder</span>
-                <span class="mini-chip">Sort &amp; filter</span>
-              </div>
-            </article>
-            <article class="bento-card bento-full">
-              <div class="media-bar-copy">
-                <span class="card-kicker mono">MEDIA3 EXOPLAYER</span>
-                <h3>
-                  Predictable background audio &amp; notification controls
-                </h3>
-                <p>
-                  Lock-screen and shade controls expose Previous, Play/Pause,
-                  Next, and a two-way Like heart—with call-safe AudioFocus
-                  handling so playback behaves the way you expect.
-                </p>
-              </div>
-              <div class="notif-mock" aria-hidden="true">
-                <div class="notif-meta">
-                  <span class="notif-badge">
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 1024 1024"
-                      fill="none"
-                    >
-                      <path
-                        fill="none"
-                        d="M 359 856 C 349 780 313 722 271 654 C 229 586 221 502 221 396 C 221 346 271 338 289 386 C 319 466 359 568 441 598 C 501 620 605 616 701 616"
-                        stroke="currentColor"
-                        stroke-width="76"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                      <path
-                        fill="none"
-                        d="M 701 678 L 701 516 C 701 462 753 456 769 510 C 793 591 811 672 797 736 C 785 790 737 806 649 756 M 683 773 L 683 856"
-                        stroke="currentColor"
-                        stroke-width="76"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                      <ellipse
-                        fill="none"
-                        cx="533"
-                        cy="464"
-                        rx="92"
-                        ry="66"
-                        transform="rotate(-24 533 464)"
-                        stroke="currentColor"
-                        stroke-width="76"
-                      />
-                      <path
-                        fill="none"
-                        d="M 621.2 446.7 L 621.2 174 C 621.2 162 631 159 640 166 C 692 206 751 254 751 320 C 751 344 745 366 733 384"
-                        stroke="currentColor"
-                        stroke-width="76"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                    <span>PlayPal</span>
-                  </span>
-                  <span class="mono notif-time">Now Playing</span>
-                </div>
-                <div class="notif-controls">
-                  <span class="notif-btn">
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <polygon points="19 20 9 12 19 4 19 20" />
-                      <line x1="5" y1="19" x2="5" y2="5" />
-                    </svg>
-                  </span>
-                  <span class="notif-btn notif-play">
-                    <svg
-                      width="18"
-                      height="18"
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                    >
-                      <rect x="6" y="4" width="4" height="16" rx="1" />
-                      <rect x="14" y="4" width="4" height="16" rx="1" />
-                    </svg>
-                  </span>
-                  <span class="notif-btn">
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <polygon points="5 4 15 12 5 20 5 4" />
-                      <line x1="19" y1="5" x2="19" y2="19" />
-                    </svg>
-                  </span>
-                  <span class="notif-btn">
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <path
-                        d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
-                      />
-                    </svg>
-                  </span>
-                </div>
-              </div>
-            </article>
-          </div>
-        </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          <div class="gallery-header">
-            <div class="section-head">
-              <span class="eyebrow mono">02 / SCREENSHOTS</span>
-              <h2 class="section-title">Every screen, phone &amp; tablet</h2>
-              <p class="section-sub">
-                Switch views or tap any screenshot to inspect it full
-                resolution.
-              </p>
-            </div>
-            <div
-              class="segmented-bar"
-              role="tablist"
-              aria-label="Screenshot device type"
-            >
-              <button
-                id="tab-phone"
-                class="segmented-tab"
-                type="button"
-                role="tab"
-                aria-selected="true"
-                aria-controls="panel-phone"
-                tabindex="0"
-              >
-                Phone <span class="tab-count mono">7</span>
               </button>
               <button
-                id="tab-tablet"
-                class="segmented-tab"
+                class="icon-btn"
                 type="button"
-                role="tab"
-                aria-selected="false"
-                aria-controls="panel-tablet"
-                tabindex="-1"
+                data-strip="phone-strip"
+                data-dir="1"
+                aria-label="Scroll phone screenshots right"
               >
-                Tablet <span class="tab-count mono">6</span>
-              </button>
-            </div>
-          </div>
-          <div id="panel-phone" role="tabpanel" aria-labelledby="tab-phone">
-            <div class="strip-meta">
-              <span class="pill-tag mono">1080×2400</span>
-              <div class="strip-nav">
-                <button
-                  id="strip-prev"
-                  class="icon-btn"
-                  type="button"
-                  aria-label="Scroll phone screenshots left"
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
                 >
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.9"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <polyline points="15 18 9 12 15 6" />
-                  </svg>
-                </button>
-                <button
-                  id="strip-next"
-                  class="icon-btn"
-                  type="button"
-                  aria-label="Scroll phone screenshots right"
-                >
-                  <svg
-                    width="18"
-                    height="18"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.9"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <polyline points="9 18 15 12 9 6" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <div id="phone-strip" class="phone-strip">
-              <button type="button" class="shot-card" data-shot="0">
-                <img
-                  src="../assets/screenshots/phone/home.png"
-                  width="1080"
-                  height="2400"
-                  loading="lazy"
-                  alt="PlayPal Home screen showing moments, mood filters, and MiniPlayer"
-                />
-                <span class="shot-label"
-                  ><span>Home</span><span class="mono shot-idx">01</span></span
-                >
-              </button>
-              <button type="button" class="shot-card" data-shot="1">
-                <img
-                  src="../assets/screenshots/phone/explore.png"
-                  width="1080"
-                  height="2400"
-                  loading="lazy"
-                  alt="PlayPal Explore screen with charts, new releases, and moods"
-                />
-                <span class="shot-label"
-                  ><span>Explore</span
-                  ><span class="mono shot-idx">02</span></span
-                >
-              </button>
-              <button type="button" class="shot-card" data-shot="2">
-                <img
-                  src="../assets/screenshots/phone/search.png"
-                  width="1080"
-                  height="2400"
-                  loading="lazy"
-                  alt="PlayPal Search screen with scoped filters and mood browsing"
-                />
-                <span class="shot-label"
-                  ><span>Search</span
-                  ><span class="mono shot-idx">03</span></span
-                >
-              </button>
-              <button type="button" class="shot-card" data-shot="3">
-                <img
-                  src="../assets/screenshots/phone/player.png"
-                  width="1080"
-                  height="2400"
-                  loading="lazy"
-                  alt="PlayPal Full Player screen with artwork and controls"
-                />
-                <span class="shot-label"
-                  ><span>Player</span
-                  ><span class="mono shot-idx">04</span></span
-                >
-              </button>
-              <button type="button" class="shot-card" data-shot="4">
-                <img
-                  src="../assets/screenshots/phone/lyrics.png"
-                  width="1080"
-                  height="2400"
-                  loading="lazy"
-                  alt="PlayPal synced lyrics view"
-                />
-                <span class="shot-label"
-                  ><span>Lyrics</span
-                  ><span class="mono shot-idx">05</span></span
-                >
-              </button>
-              <button type="button" class="shot-card" data-shot="5">
-                <img
-                  src="../assets/screenshots/phone/queue.png"
-                  width="1080"
-                  height="2400"
-                  loading="lazy"
-                  alt="PlayPal interactive queue with drag-to-reorder and swipe-to-remove"
-                />
-                <span class="shot-label"
-                  ><span>Queue</span><span class="mono shot-idx">06</span></span
-                >
-              </button>
-              <button type="button" class="shot-card" data-shot="6">
-                <img
-                  src="../assets/screenshots/phone/library.png"
-                  width="1080"
-                  height="2400"
-                  loading="lazy"
-                  alt="PlayPal local Library with likes, downloads, cached songs, and playlists"
-                />
-                <span class="shot-label"
-                  ><span>Library</span
-                  ><span class="mono shot-idx">07</span></span
-                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
               </button>
             </div>
           </div>
@@ -601,397 +323,253 @@
             aria-labelledby="tab-tablet"
             hidden
           >
-            <div class="strip-meta">
-              <span class="pill-tag mono">2560×1600</span>
-            </div>
-            <div class="tablet-grid">
-              <button type="button" class="shot-card tablet-shot" data-shot="7">
+            <div id="tablet-strip" class="strip strip-tablet">
+              <button
+                type="button"
+                class="gallery-item"
+                data-shot="7"
+                aria-label="View tablet Home screenshot"
+              >
                 <img
+                  class="shot-frame tablet-img"
                   src="../assets/screenshots/tablet/home.png"
                   width="2560"
                   height="1600"
                   loading="lazy"
-                  alt="PlayPal tablet Home screen with left navigation rail and persistent MiniPlayer"
+                  alt="PlayPal tablet Home screen"
                 />
-                <span class="shot-label"
-                  ><span>Home</span><span class="mono shot-idx">01</span></span
-                >
               </button>
-              <button type="button" class="shot-card tablet-shot" data-shot="8">
+              <button
+                type="button"
+                class="gallery-item"
+                data-shot="8"
+                aria-label="View tablet Explore screenshot"
+              >
                 <img
+                  class="shot-frame tablet-img"
                   src="../assets/screenshots/tablet/explore.png"
                   width="2560"
                   height="1600"
                   loading="lazy"
-                  alt="PlayPal tablet Explore screen with charts, new releases, and moods"
+                  alt="PlayPal tablet Explore screen"
                 />
-                <span class="shot-label"
-                  ><span>Explore</span
-                  ><span class="mono shot-idx">02</span></span
-                >
               </button>
-              <button type="button" class="shot-card tablet-shot" data-shot="9">
+              <button
+                type="button"
+                class="gallery-item"
+                data-shot="9"
+                aria-label="View tablet Search screenshot"
+              >
                 <img
+                  class="shot-frame tablet-img"
                   src="../assets/screenshots/tablet/search.png"
                   width="2560"
                   height="1600"
                   loading="lazy"
-                  alt="PlayPal tablet Search screen with multi-column browse grid"
+                  alt="PlayPal tablet Search screen"
                 />
-                <span class="shot-label"
-                  ><span>Search</span
-                  ><span class="mono shot-idx">03</span></span
-                >
               </button>
               <button
                 type="button"
-                class="shot-card tablet-shot"
+                class="gallery-item"
                 data-shot="10"
+                aria-label="View tablet Library screenshot"
               >
                 <img
+                  class="shot-frame tablet-img"
                   src="../assets/screenshots/tablet/library.png"
                   width="2560"
                   height="1600"
                   loading="lazy"
-                  alt="PlayPal tablet Library screen with local collections and playlists"
+                  alt="PlayPal tablet Library screen"
                 />
-                <span class="shot-label"
-                  ><span>Library</span
-                  ><span class="mono shot-idx">04</span></span
-                >
               </button>
               <button
                 type="button"
-                class="shot-card tablet-shot"
+                class="gallery-item"
                 data-shot="11"
+                aria-label="View tablet Player and Lyrics screenshot"
               >
                 <img
+                  class="shot-frame tablet-img"
                   src="../assets/screenshots/tablet/player-and-lyrics.png"
                   width="2560"
                   height="1600"
                   loading="lazy"
-                  alt="PlayPal tablet two-column Player with synced lyrics"
+                  alt="PlayPal tablet Player and Lyrics screen"
                 />
-                <span class="shot-label"
-                  ><span>Player &amp; Lyrics</span
-                  ><span class="mono shot-idx">05</span></span
-                >
               </button>
               <button
                 type="button"
-                class="shot-card tablet-shot"
+                class="gallery-item"
                 data-shot="12"
+                aria-label="View tablet Player and Queue screenshot"
               >
                 <img
+                  class="shot-frame tablet-img"
                   src="../assets/screenshots/tablet/player-and-queue.png"
                   width="2560"
                   height="1600"
                   loading="lazy"
-                  alt="PlayPal tablet two-column Player with interactive queue"
+                  alt="PlayPal tablet Player and Queue screen"
                 />
-                <span class="shot-label"
-                  ><span>Player &amp; Queue</span
-                  ><span class="mono shot-idx">06</span></span
+              </button>
+            </div>
+            <div class="strip-controls">
+              <button
+                class="icon-btn"
+                type="button"
+                data-strip="tablet-strip"
+                data-dir="-1"
+                aria-label="Scroll tablet screenshots left"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
                 >
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+              </button>
+              <button
+                class="icon-btn"
+                type="button"
+                data-strip="tablet-strip"
+                data-dir="1"
+                aria-label="Scroll tablet screenshots right"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
               </button>
             </div>
           </div>
         </div>
       </section>
       <section class="section">
-        <div class="container philosophy-grid">
-          <div>
-            <span class="eyebrow mono">03 / PHILOSOPHY &amp; ARCHITECTURE</span>
-            <h2 class="section-title">Less noise. More music. More moments.</h2>
-            <blockquote class="quote">
-              “Let the music bring the colour; let PlayPal provide the canvas.”
-            </blockquote>
-            <p class="section-sub">
-              No decorative gradients, no login walls, and no companion backend.
-              Every step from discovery to offline playback executes right on
-              your Android device.
-            </p>
-            <ol class="pipeline">
-              <li>
-                <span class="pipe-num mono">01</span>
-                <div>
-                  <strong>Discovery</strong
-                  ><span
-                    >Unauthenticated browsing via
-                    <code class="inline-code">youtubei.js</code></span
-                  >
-                </div>
-              </li>
-              <li>
-                <span class="pipe-num mono">02</span>
-                <div>
-                  <strong>Stream extraction</strong
-                  ><span
-                    >Native Kotlin
-                    <code class="inline-code"
-                      >NewPipeExtractorModule</code
-                    ></span
-                  >
-                </div>
-              </li>
-              <li>
-                <span class="pipe-num mono">03</span>
-                <div>
-                  <strong>Playback &amp; lyrics</strong
-                  ><span
-                    >Media3 <code class="inline-code">ExoPlayer</code> + LRCLIB
-                    synced lyrics</span
-                  >
-                </div>
-              </li>
-              <li>
-                <span class="pipe-num mono">04</span>
-                <div>
-                  <strong>Local persistence</strong
-                  ><span
-                    >On-device <code class="inline-code">expo-sqlite</code> +
-                    chunked file downloads</span
-                  >
-                </div>
-              </li>
-            </ol>
-          </div>
-          <div class="palette-panel" aria-label="Light Steel color palette">
-            <div class="palette-head">
-              <div>
-                <strong>Light Steel</strong>
-                <span class="palette-sub">Tap any swatch to copy HEX</span>
-              </div>
-              <span class="mono pill-tag">9 tokens</span>
-            </div>
-            <ul class="swatch-list">
-              <li>
-                <button type="button" class="swatch-btn" data-copy="#F8F9FA">
-                  <span class="swatch" style="background: #f8f9fa"></span
-                  ><span class="swatch-name">Bright Snow</span
-                  ><span class="mono swatch-hex">#F8F9FA</span>
-                </button>
-              </li>
-              <li>
-                <button type="button" class="swatch-btn" data-copy="#E9ECEF">
-                  <span class="swatch" style="background: #e9ecef"></span
-                  ><span class="swatch-name">Platinum</span
-                  ><span class="mono swatch-hex">#E9ECEF</span>
-                </button>
-              </li>
-              <li>
-                <button type="button" class="swatch-btn" data-copy="#DEE2E6">
-                  <span class="swatch" style="background: #dee2e6"></span
-                  ><span class="swatch-name">Alabaster Grey</span
-                  ><span class="mono swatch-hex">#DEE2E6</span>
-                </button>
-              </li>
-              <li>
-                <button type="button" class="swatch-btn" data-copy="#CED4DA">
-                  <span class="swatch" style="background: #ced4da"></span
-                  ><span class="swatch-name">Pale Slate</span
-                  ><span class="mono swatch-hex">#CED4DA</span>
-                </button>
-              </li>
-              <li>
-                <button type="button" class="swatch-btn" data-copy="#ADB5BD">
-                  <span class="swatch" style="background: #adb5bd"></span
-                  ><span class="swatch-name">Steel Slate</span
-                  ><span class="mono swatch-hex">#ADB5BD</span>
-                </button>
-              </li>
-              <li>
-                <button type="button" class="swatch-btn" data-copy="#6C757D">
-                  <span class="swatch" style="background: #6c757d"></span
-                  ><span class="swatch-name">Slate Grey</span
-                  ><span class="mono swatch-hex">#6C757D</span>
-                </button>
-              </li>
-              <li>
-                <button type="button" class="swatch-btn" data-copy="#495057">
-                  <span class="swatch" style="background: #495057"></span
-                  ><span class="swatch-name">Iron Grey</span
-                  ><span class="mono swatch-hex">#495057</span>
-                </button>
-              </li>
-              <li>
-                <button type="button" class="swatch-btn" data-copy="#343A40">
-                  <span class="swatch" style="background: #343a40"></span
-                  ><span class="swatch-name">Gunmetal</span
-                  ><span class="mono swatch-hex">#343A40</span>
-                </button>
-              </li>
-              <li>
-                <button type="button" class="swatch-btn" data-copy="#212529">
-                  <span class="swatch" style="background: #212529"></span
-                  ><span class="swatch-name">Shadow Grey</span
-                  ><span class="mono swatch-hex">#212529</span>
-                </button>
-              </li>
-            </ul>
-            <p
-              id="palette-status"
-              class="palette-status mono"
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              Theme preview follows the top-right toggle.
+        <div class="container split">
+          <div class="split-head">
+            <h2>Less noise.<br />More music.</h2>
+            <p class="muted">
+              Calm Light Steel surfaces. Album artwork brings the colour.
             </p>
           </div>
+          <ul class="feature-list">
+            <li>
+              <strong>Synced lyrics</strong
+              ><span
+                >LRCLIB lyrics with tap-to-seek and YouTube Music
+                fallback.</span
+              >
+            </li>
+            <li>
+              <strong>Queue control</strong
+              ><span>Drag to reorder, swipe to remove, and Moment Radio.</span>
+            </li>
+            <li>
+              <strong>Offline first</strong
+              ><span
+                >Local likes, playlists, history, cache, and downloads.</span
+              >
+            </li>
+            <li>
+              <strong>Background audio</strong
+              ><span
+                >Lock-screen and notification controls with call-safe
+                focus.</span
+              >
+            </li>
+            <li>
+              <strong>Phones &amp; tablets</strong
+              ><span>Responsive bottom tabs and two-column tablet studio.</span>
+            </li>
+          </ul>
         </div>
       </section>
-      <section id="download" class="section">
-        <div class="container">
-          <div class="download-surface">
-            <div class="download-head">
-              <div>
-                <span class="eyebrow mono">04 / DOWNLOAD &amp; UPDATE</span>
-                <h2 class="section-title">Install PlayPal for Android</h2>
-                <p
-                  id="release-status"
-                  class="section-sub"
-                  role="status"
-                  aria-atomic="true"
-                >
-                  Fetching latest release from GitHub…
-                </p>
-              </div>
-              <span id="release-tag" class="pill-tag mono"
-                ><span
-                  id="release-dot"
-                  class="status-dot"
-                  hidden
-                  aria-hidden="true"
-                ></span
-                >Latest</span
-              >
-            </div>
-            <div class="apk-grid">
-              <article class="apk-card apk-recommended">
-                <div class="apk-top">
-                  <span class="pill-tag pill-solid">Recommended</span>
-                  <span id="arm64-size" class="mono apk-size"></span>
-                </div>
-                <h3 class="mono">arm64-v8a</h3>
-                <p>
-                  For modern 64-bit Android phones and tablets (most devices
-                  from 2018 onward).
-                </p>
-                <a
-                  id="arm64-link"
-                  class="btn btn-primary btn-block"
-                  href="https://github.com/ijaik/PlayPal/releases/latest"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >Download arm64-v8a APK</a
-                >
-              </article>
-              <article class="apk-card">
-                <div class="apk-top">
-                  <span class="pill-tag">Legacy</span>
-                  <span id="armv7-size" class="mono apk-size"></span>
-                </div>
-                <h3 class="mono">armeabi-v7a</h3>
-                <p>
-                  For older 32-bit Android phones if the 64-bit package reports
-                  incompatible.
-                </p>
-                <a
-                  id="armv7-link"
-                  class="btn btn-secondary btn-block"
-                  href="https://github.com/ijaik/PlayPal/releases/latest"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >Download armeabi-v7a APK</a
-                >
-              </article>
-            </div>
-            <div id="release-notes-wrap" class="release-notes" hidden>
-              <div class="release-notes-head">
-                <span>What's new</span>
-                <a
-                  id="release-page-link"
-                  href="https://github.com/ijaik/PlayPal/releases/latest"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >View full release →</a
-                >
-              </div>
-              <p id="release-notes"></p>
-            </div>
+      <section id="download" class="section download-section">
+        <div class="container download-inner">
+          <div class="download-copy">
+            <h2>Download</h2>
+            <p
+              id="release-status"
+              class="muted"
+              role="status"
+              aria-atomic="true"
+            >
+              Fetching latest release from GitHub…
+            </p>
           </div>
-          <div class="faq-layout">
-            <div class="faq-intro">
-              <span class="eyebrow mono">FAQ</span>
-              <h3>Common questions</h3>
-              <p class="section-sub">
-                Straight answers on APK variants, updates, and privacy.
-              </p>
-            </div>
-            <div class="faq-list">
-              <details>
-                <summary>Which APK should I install?</summary>
-                <p>
-                  Start with <strong>arm64-v8a</strong>. If Android says the
-                  package is incompatible with your device, download and install
-                  <strong>armeabi-v7a</strong> instead.
-                </p>
-              </details>
-              <details>
-                <summary>
-                  Why does Google Play Protect ask to scan the APK?
-                </summary>
-                <p>
-                  PlayPal ships directly from GitHub Releases instead of the
-                  Play Store, so Play Protect may request a one-time scan when a
-                  newly built version is installed.
-                </p>
-              </details>
-              <details>
-                <summary>How do updates work after installing?</summary>
-                <p>
-                  PlayPal checks GitHub Releases on launch and manually under
-                  <strong>Settings → App Updates</strong>, opening the latest
-                  release APK link in your browser.
-                </p>
-              </details>
-              <details>
-                <summary>
-                  Does PlayPal collect data or require an account?
-                </summary>
-                <p>
-                  No. Discovery, stream extraction, lyrics lookup, library
-                  storage, and downloads run directly on your Android device.
-                </p>
-              </details>
-            </div>
+          <div class="apk-links">
+            <a
+              id="arm64-link"
+              class="apk-btn apk-primary"
+              href="https://github.com/ijaik/PlayPal/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span class="apk-title">arm64-v8a</span>
+              <span id="arm64-size" class="apk-sub mono">Recommended</span>
+            </a>
+            <a
+              id="armv7-link"
+              class="apk-btn apk-secondary"
+              href="https://github.com/ijaik/PlayPal/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span class="apk-title">armeabi-v7a</span>
+              <span id="armv7-size" class="apk-sub mono">Older 32-bit</span>
+            </a>
           </div>
+          <p class="download-note muted">
+            Most phones use <strong>arm64-v8a</strong>. Updates check inside
+            <strong>Settings → App Updates</strong>.
+          </p>
+          <details id="notes-wrap" class="notes-toggle" hidden>
+            <summary>Release notes</summary>
+            <p id="release-notes"></p>
+            <a
+              id="release-page-link"
+              href="https://github.com/ijaik/PlayPal/releases/latest"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Open on GitHub →</a
+            >
+          </details>
         </div>
       </section>
     </main>
-    <footer class="site-footer">
+    <footer class="footer">
       <div class="container footer-inner">
-        <div class="footer-brand">
-          <a class="brand" href="#" aria-label="Back to top">
-            <img src="./icon.svg" width="28" height="28" alt="PlayPal Icon" />
-            <span class="brand-name">PlayPal</span>
-          </a>
-          <p class="footer-note">
-            Made by
-            <a
-              href="https://github.com/ijaik"
-              target="_blank"
-              rel="noopener noreferrer"
-              >Jai</a
-            >
-            · Independent open-source project, not affiliated with Google or
-            YouTube.
-          </p>
-        </div>
+        <a class="brand" href="#" aria-label="Back to top">
+          <img src="../assets/icons/icon.svg" width="28" height="28" alt="PlayPal Icon" />
+          <span class="footer-copy"
+            >PlayPal · Made by <span class="author">Jai</span></span
+          >
+        </a>
         <div class="footer-links">
-          <a href="#">Top</a>
-          <a href="#download">Download</a>
+          <a
+            href="https://github.com/ijaik"
+            target="_blank"
+            rel="noopener noreferrer"
+            >ijaik</a
+          >
           <a
             href="https://github.com/ijaik/PlayPal"
             target="_blank"
@@ -1009,15 +587,37 @@
     </footer>
     <dialog id="lightbox" class="lightbox" aria-label="Screenshot preview">
       <div class="lightbox-bar">
-        <div class="lightbox-title-group">
-          <span id="lightbox-label"></span>
-          <span id="lightbox-meta" class="mono muted-text"></span>
+        <span id="lightbox-label"></span>
+        <div class="lightbox-actions">
+          <span id="lightbox-meta" class="mono muted"></span>
+          <button
+            id="lightbox-close"
+            class="icon-btn"
+            type="button"
+            aria-label="Close"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
         </div>
+      </div>
+      <div class="lightbox-body">
         <button
-          id="lightbox-close"
+          id="lightbox-prev"
           class="icon-btn"
           type="button"
-          aria-label="Close preview"
+          aria-label="Previous screenshot"
         >
           <svg
             width="18"
@@ -1025,29 +625,7 @@
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            aria-hidden="true"
-          >
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
-      </div>
-      <div class="lightbox-body">
-        <button
-          id="lightbox-prev"
-          class="icon-btn lightbox-nav"
-          type="button"
-          aria-label="Previous screenshot"
-        >
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.9"
+            stroke-width="1.8"
             stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
@@ -1058,17 +636,17 @@
         <img id="lightbox-img" alt="" />
         <button
           id="lightbox-next"
-          class="icon-btn lightbox-nav"
+          class="icon-btn"
           type="button"
           aria-label="Next screenshot"
         >
           <svg
-            width="20"
-            height="20"
+            width="18"
+            height="18"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            stroke-width="1.9"
+            stroke-width="1.8"
             stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"

@@ -2,70 +2,30 @@ const RELEASE_API_URL =
   "https://api.github.com/repos/ijaik/PlayPal/releases/latest";
 const RELEASE_PAGE_URL = "https://github.com/ijaik/PlayPal/releases/latest";
 const SHOTS = [
-  {
-    src: "../assets/screenshots/phone/home.png",
-    label: "Phone · Home",
-    res: "1080×2400",
-  },
-  {
-    src: "../assets/screenshots/phone/explore.png",
-    label: "Phone · Explore",
-    res: "1080×2400",
-  },
-  {
-    src: "../assets/screenshots/phone/search.png",
-    label: "Phone · Search",
-    res: "1080×2400",
-  },
-  {
-    src: "../assets/screenshots/phone/player.png",
-    label: "Phone · Player",
-    res: "1080×2400",
-  },
-  {
-    src: "../assets/screenshots/phone/lyrics.png",
-    label: "Phone · Lyrics",
-    res: "1080×2400",
-  },
-  {
-    src: "../assets/screenshots/phone/queue.png",
-    label: "Phone · Queue",
-    res: "1080×2400",
-  },
-  {
-    src: "../assets/screenshots/phone/library.png",
-    label: "Phone · Library",
-    res: "1080×2400",
-  },
-  {
-    src: "../assets/screenshots/tablet/home.png",
-    label: "Tablet · Home",
-    res: "2560×1600",
-  },
+  { src: "../assets/screenshots/phone/home.png", label: "Phone · Home" },
+  { src: "../assets/screenshots/phone/explore.png", label: "Phone · Explore" },
+  { src: "../assets/screenshots/phone/search.png", label: "Phone · Search" },
+  { src: "../assets/screenshots/phone/player.png", label: "Phone · Player" },
+  { src: "../assets/screenshots/phone/lyrics.png", label: "Phone · Lyrics" },
+  { src: "../assets/screenshots/phone/queue.png", label: "Phone · Queue" },
+  { src: "../assets/screenshots/phone/library.png", label: "Phone · Library" },
+  { src: "../assets/screenshots/tablet/home.png", label: "Tablet · Home" },
   {
     src: "../assets/screenshots/tablet/explore.png",
     label: "Tablet · Explore",
-    res: "2560×1600",
   },
-  {
-    src: "../assets/screenshots/tablet/search.png",
-    label: "Tablet · Search",
-    res: "2560×1600",
-  },
+  { src: "../assets/screenshots/tablet/search.png", label: "Tablet · Search" },
   {
     src: "../assets/screenshots/tablet/library.png",
     label: "Tablet · Library",
-    res: "2560×1600",
   },
   {
     src: "../assets/screenshots/tablet/player-and-lyrics.png",
     label: "Tablet · Player & Lyrics",
-    res: "2560×1600",
   },
   {
     src: "../assets/screenshots/tablet/player-and-queue.png",
     label: "Tablet · Player & Queue",
-    res: "2560×1600",
   },
 ];
 const root = document.documentElement;
@@ -77,88 +37,66 @@ function currentTheme() {
     ? "dark"
     : "light";
 }
-function syncThemeButton() {
+function syncTheme() {
   if (!themeToggle) return;
   const dark = currentTheme() === "dark";
   themeToggle.setAttribute("aria-pressed", String(dark));
-  themeToggle.title = dark ? "Switch to light theme" : "Switch to dark theme";
+  themeToggle.title = dark ? "Light theme" : "Dark theme";
 }
-syncThemeButton();
+syncTheme();
 themeToggle?.addEventListener("click", () => {
   const next = currentTheme() === "dark" ? "light" : "dark";
   root.dataset.theme = next;
-  syncThemeButton();
+  syncTheme();
   try {
     localStorage.setItem("playpal-theme", next);
   } catch {}
 });
 const tabs = [...document.querySelectorAll('[role="tab"]')];
-function activateTab(targetTab, focusTab = false) {
+function selectTab(target, focus = false) {
   for (const tab of tabs) {
-    const selected = tab === targetTab;
-    tab.setAttribute("aria-selected", String(selected));
-    tab.tabIndex = selected ? 0 : -1;
+    const active = tab === target;
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
     const panel = document.getElementById(
       tab.getAttribute("aria-controls") || "",
     );
-    if (panel) panel.hidden = !selected;
+    if (panel) panel.hidden = !active;
   }
-  if (focusTab) targetTab.focus();
+  if (focus) target.focus();
 }
-tabs.forEach((tab, index) => {
-  tab.addEventListener("click", () => activateTab(tab));
+tabs.forEach((tab, i) => {
+  tab.addEventListener("click", () => selectTab(tab));
   tab.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowRight")
-      activateTab(tabs[(index + 1) % tabs.length], true);
+    if (e.key === "ArrowRight") selectTab(tabs[(i + 1) % tabs.length], true);
     else if (e.key === "ArrowLeft")
-      activateTab(tabs[(index - 1 + tabs.length) % tabs.length], true);
-    else if (e.key === "Home") activateTab(tabs[0], true);
-    else if (e.key === "End") activateTab(tabs[tabs.length - 1], true);
+      selectTab(tabs[(i - 1 + tabs.length) % tabs.length], true);
+    else if (e.key === "Home") selectTab(tabs[0], true);
+    else if (e.key === "End") selectTab(tabs[tabs.length - 1], true);
   });
 });
-const phoneStrip = document.getElementById("phone-strip");
-const prefersReduced = () =>
+const reducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-function scrollStrip(direction) {
-  if (!phoneStrip) return;
-  const distance = Math.max(240, phoneStrip.clientWidth * 0.72) * direction;
-  phoneStrip.scrollBy({
-    left: distance,
-    behavior: prefersReduced() ? "auto" : "smooth",
-  });
-}
-document
-  .getElementById("strip-prev")
-  ?.addEventListener("click", () => scrollStrip(-1));
-document
-  .getElementById("strip-next")
-  ?.addEventListener("click", () => scrollStrip(1));
-const paletteStatus = document.getElementById("palette-status");
-let copyTimer = 0;
-for (const btn of document.querySelectorAll("[data-copy]"))
-  btn.addEventListener("click", async () => {
-    const hex = btn.getAttribute("data-copy") || "";
-    if (!hex || !paletteStatus) return;
-    clearTimeout(copyTimer);
-    try {
-      await navigator.clipboard.writeText(hex);
-      paletteStatus.textContent = `Copied ${hex} to clipboard.`;
-    } catch {
-      paletteStatus.textContent = `Selected token: ${hex}`;
-    }
-    copyTimer = window.setTimeout(() => {
-      paletteStatus.textContent = "Theme preview follows the top-right toggle.";
-    }, 2400);
+for (const btn of document.querySelectorAll("[data-strip]"))
+  btn.addEventListener("click", () => {
+    const strip = document.getElementById(btn.getAttribute("data-strip") || "");
+    if (!strip) return;
+    const dir = Number(btn.getAttribute("data-dir")) || 1;
+    strip.scrollBy({
+      left: Math.max(240, strip.clientWidth * 0.72) * dir,
+      behavior: reducedMotion() ? "auto" : "smooth",
+    });
   });
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "";
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 function safeGithubUrl(url) {
-  if (typeof url !== "string") return RELEASE_PAGE_URL;
-  return url.startsWith("https://github.com/") ? url : RELEASE_PAGE_URL;
+  return typeof url === "string" && url.startsWith("https://github.com/")
+    ? url
+    : RELEASE_PAGE_URL;
 }
-function cleanReleaseNotes(body) {
+function cleanNotes(body) {
   if (typeof body !== "string") return "";
   return body
     .replace(/\r\n/g, "\n")
@@ -168,26 +106,23 @@ function cleanReleaseNotes(body) {
     .trim()
     .slice(0, 600);
 }
-async function loadLatestRelease() {
+async function loadRelease() {
   const statusEl = document.getElementById("release-status");
-  const tagEl = document.getElementById("release-tag");
-  const dotEl = document.getElementById("release-dot");
-  const heroVersionEl = document.getElementById("hero-version");
+  const versionEl = document.getElementById("hero-version");
   const arm64Link = document.getElementById("arm64-link");
   const armv7Link = document.getElementById("armv7-link");
   const arm64Size = document.getElementById("arm64-size");
   const armv7Size = document.getElementById("armv7-size");
-  const notesWrap = document.getElementById("release-notes-wrap");
+  const notesWrap = document.getElementById("notes-wrap");
   const notesEl = document.getElementById("release-notes");
   const pageLink = document.getElementById("release-page-link");
   try {
     const res = await fetch(RELEASE_API_URL, {
       headers: { Accept: "application/vnd.github+json" },
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error();
     const release = await res.json();
-    if (!release || release.draft || release.prerelease)
-      throw new Error("No stable release");
+    if (!release || release.draft || release.prerelease) throw new Error();
     const tag =
       typeof release.tag_name === "string" ? release.tag_name : "Latest";
     const date = release.published_at
@@ -197,13 +132,8 @@ async function loadLatestRelease() {
           day: "numeric",
         })
       : "";
-    if (tagEl?.lastChild) tagEl.lastChild.textContent = tag;
-    if (dotEl) dotEl.hidden = false;
-    if (heroVersionEl) heroVersionEl.textContent = tag;
-    if (statusEl)
-      statusEl.textContent = date
-        ? `Latest stable release ${tag} · Published ${date}`
-        : `Latest stable release ${tag}`;
+    if (versionEl) versionEl.textContent = tag;
+    if (statusEl) statusEl.textContent = date ? `${tag} · ${date}` : tag;
     if (pageLink) pageLink.href = safeGithubUrl(release.html_url);
     const assets = Array.isArray(release.assets) ? release.assets : [];
     const arm64 = assets.find(
@@ -220,21 +150,22 @@ async function loadLatestRelease() {
     );
     if (arm64 && arm64Link) {
       arm64Link.href = safeGithubUrl(arm64.browser_download_url);
-      if (arm64Size) arm64Size.textContent = formatBytes(arm64.size);
+      const size = formatBytes(arm64.size);
+      if (arm64Size && size) arm64Size.textContent = `Recommended · ${size}`;
     }
     if (armv7 && armv7Link) {
       armv7Link.href = safeGithubUrl(armv7.browser_download_url);
-      if (armv7Size) armv7Size.textContent = formatBytes(armv7.size);
+      const size = formatBytes(armv7.size);
+      if (armv7Size && size) armv7Size.textContent = `Older 32-bit · ${size}`;
     }
-    const notes = cleanReleaseNotes(release.body);
+    const notes = cleanNotes(release.body);
     if (notes && notesEl && notesWrap) {
       notesEl.textContent = notes;
       notesWrap.hidden = false;
     }
   } catch {
     if (statusEl)
-      statusEl.textContent =
-        "Download the latest Android APK directly from GitHub Releases.";
+      statusEl.textContent = "Latest Android APK on GitHub Releases.";
   }
 }
 const lightbox = document.getElementById("lightbox");
@@ -247,11 +178,11 @@ function showShot(index) {
   const shot = SHOTS[shotIndex];
   if (lightboxImg) {
     lightboxImg.src = shot.src;
-    lightboxImg.alt = `${shot.label} (${shot.res})`;
+    lightboxImg.alt = shot.label;
   }
   if (lightboxLabel) lightboxLabel.textContent = shot.label;
   if (lightboxMeta)
-    lightboxMeta.textContent = `${shot.res} · ${shotIndex + 1} / ${SHOTS.length}`;
+    lightboxMeta.textContent = `${shotIndex + 1} / ${SHOTS.length}`;
   if (lightbox && !lightbox.open) lightbox.showModal();
 }
 for (const btn of document.querySelectorAll("[data-shot]"))
@@ -275,4 +206,4 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") showShot(shotIndex - 1);
   else if (e.key === "ArrowRight") showShot(shotIndex + 1);
 });
-void loadLatestRelease();
+void loadRelease();

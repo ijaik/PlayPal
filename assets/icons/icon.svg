@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="PlayPal squircle app icon">
   <style>
     .background {
-      fill: #212529;
+      fill: #F8F9FA;
     }
     .icon-stroke {
-      stroke: #F8F9FA;
+      stroke: #343A40;
     }
     @media (prefers-color-scheme: dark) {
       .background {
-        fill: #F8F9FA;
+        fill: #212529;
       }
       .icon-stroke {
-        stroke: #343A40;
+        stroke: #F8F9FA;
       }
     }
   </style>

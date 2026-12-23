@@ -23,7 +23,7 @@ function withNotificationIcon(config) {
       const srcRoot = path.join(
         mod.modRequest.projectRoot,
         "assets",
-        "images",
+        "icons",
         "notification",
       );
       const xmlPath = path.join(resDir, "drawable", `${ICON_NAME}.xml`);

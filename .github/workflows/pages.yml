@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "web/**"
+      - "assets/icons/icon.svg"
       - "assets/screenshots/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -34,8 +35,9 @@ jobs:
 
       - name: Build static site
         run: |
-          mkdir -p _site/assets
+          mkdir -p _site/assets/icons
           cp -r web/. _site/
+          cp assets/icons/icon.svg _site/assets/icons/icon.svg
           cp -r assets/screenshots _site/assets/screenshots
           sed -i 's|\.\./assets/|./assets/|g' _site/index.html _site/app.js
 

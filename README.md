@@ -1,10 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/icon-dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="assets/images/icon-light.png">
-  <img alt="PlayPal Logo" src="assets/images/icon-light.png" width="128">
-</picture>
+<img alt="PlayPal Logo" src="assets/icons/icon.svg" width="128" height="128">
 
 # PlayPal
 
@@ -52,10 +48,10 @@ No accounts. No backend server. Calm **Light Steel** surfaces so album artwork b
 
 Pick the APK that matches your phone's CPU architecture:
 
-| File | Recommended For |
-| :--- | :--- |
-| **`PlayPal-v*-arm64-v8a.apk`** | Modern 64-bit Android phones (**recommended** — most devices from ~2018+) |
-| **`PlayPal-v*-armeabi-v7a.apk`** | Older 32-bit Android phones |
+| File                             | Recommended For                                                           |
+| :------------------------------- | :------------------------------------------------------------------------ |
+| **`PlayPal-v*-arm64-v8a.apk`**   | Modern 64-bit Android phones (**recommended** — most devices from ~2018+) |
+| **`PlayPal-v*-armeabi-v7a.apk`** | Older 32-bit Android phones                                               |
 
 > **Not sure which to pick?** Install `arm64-v8a` first. If Android reports the package isn't compatible, install `armeabi-v7a` instead. Once installed, check for new releases anytime inside **Settings → App Updates**.
 
@@ -136,37 +132,37 @@ Pick the APK that matches your phone's CPU architecture:
 
 ## Features
 
-| Area | Highlights |
-| :--- | :--- |
-| **Moments & Discovery** | Mood filter pills, quick resume, offline rail, and **Surprise** mode that pulls unheard tracks across genres, moods, and releases instead of repeating history or downloads. |
-| **Explore & Search** | Charts, New Releases, and Moods & Genres browsing, plus scoped search across All, Songs, Videos, Albums, Artists, and Playlists with live suggestions. |
-| **Player & Synced Lyrics** | Full-screen artwork player with synced `LRCLIB` lyrics (plus YouTube Music fallback), playback speed, sleep timer, shuffle, repeat modes, and smart call/audio-focus recovery. |
-| **Interactive Queue** | Drag-to-reorder with edge auto-scroll, swipe-to-remove, jump-to-track, quick action sheets, and optional **Auto Moment Radio** top-up near the end of a queue. |
-| **Local Library & Offline** | Guest-first SQLite library for Liked Songs, Listening History, Local Playlists, Offline Downloads, and Cached Songs (up to 2 GB managed LRU cache). |
-| **Android Media Controls** | Background Media3 playback with PlayPal's monochrome notification icon, Previous / Play-Pause / Next controls, two-way Like heart toggle, and headset/Bluetooth media keys. |
-| **Adaptive Light Steel UI** | Responsive phone bottom bar and tablet navigation rail with System, Light (*Bright Snow*), and Dark (*Shadow Grey*) themes. |
-| **Zero-Wall Updates** | In-app GitHub Releases update check inside **Settings → App Updates** that prompts you to pick the matching ABI APK. |
+| Area                        | Highlights                                                                                                                                                                     |
+| :-------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Moments & Discovery**     | Mood filter pills, quick resume, offline rail, and **Surprise** mode that pulls unheard tracks across genres, moods, and releases instead of repeating history or downloads.   |
+| **Explore & Search**        | Charts, New Releases, and Moods & Genres browsing, plus scoped search across All, Songs, Videos, Albums, Artists, and Playlists with live suggestions.                         |
+| **Player & Synced Lyrics**  | Full-screen artwork player with synced `LRCLIB` lyrics (plus YouTube Music fallback), playback speed, sleep timer, shuffle, repeat modes, and smart call/audio-focus recovery. |
+| **Interactive Queue**       | Drag-to-reorder with edge auto-scroll, swipe-to-remove, jump-to-track, quick action sheets, and optional **Auto Moment Radio** top-up near the end of a queue.                 |
+| **Local Library & Offline** | Guest-first SQLite library for Liked Songs, Listening History, Local Playlists, Offline Downloads, and Cached Songs (up to 2 GB managed LRU cache).                            |
+| **Android Media Controls**  | Background Media3 playback with PlayPal's monochrome notification icon, Previous / Play-Pause / Next controls, two-way Like heart toggle, and headset/Bluetooth media keys.    |
+| **Adaptive Light Steel UI** | Responsive phone bottom bar and tablet navigation rail with System, Light (_Bright Snow_), and Dark (_Shadow Grey_) themes.                                                    |
+| **Zero-Wall Updates**       | In-app GitHub Releases update check inside **Settings → App Updates** that prompts you to pick the matching ABI APK.                                                           |
 
 ---
 
 ## Design Philosophy
 
-> *"Let the music bring the colour; let PlayPal provide the canvas."*
+> _"Let the music bring the colour; let PlayPal provide the canvas."_
 
-**Pal (पल)** means *Moment*. PlayPal keeps the chrome calm and monochrome—**Gunmetal** (`#343A40`), **Slate Grey** (`#6C757D`), **Bright Snow** (`#F8F9FA`), and **Shadow Grey** (`#212529`)—so your album artwork, mood, and listening session take center stage with zero login walls or setup friction.
+**Pal (पल)** means _Moment_. PlayPal keeps the chrome calm and monochrome—**Gunmetal** (`#343A40`), **Slate Grey** (`#6C757D`), **Bright Snow** (`#F8F9FA`), and **Shadow Grey** (`#212529`)—so your album artwork, mood, and listening session take center stage with zero login walls or setup friction.
 
 ---
 
 ## Tech Stack
 
-| Layer | Technology |
-| :--- | :--- |
-| **Core** | Expo SDK `~58.1.4` · React Native `0.88.2` (New Architecture + React Compiler) · React `19.3.0` |
-| **Navigation** | Expo Router `~58.1.1` (file-based typed routes, native stack + tabs) |
-| **UI & Styling** | Uniwind `^1.14.1` (Tailwind CSS `^4.3.5`) · `@expo/ui` `~58.2.0` (Jetpack Compose) · `lucide-react-native` |
-| **State & Data** | Zustand `^5.1.0` · TanStack Query `^5.108.7` · FlashList `~2.3.2` |
-| **Streams & Lyrics** | Local Kotlin module (`modules/newpipe-extractor`) · `youtubei.js` `^18.3.0` · `LRCLIB` |
-| **Audio & Storage** | `expo-audio` `~58.0.12` (Media3 `ExoPlayer` + `MediaSessionService`) · `expo-sqlite` `~58.0.19` · `expo-file-system` `~58.0.18` |
+| Layer                | Technology                                                                                                                      |
+| :------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| **Core**             | Expo SDK `~58.1.4` · React Native `0.88.2` (New Architecture + React Compiler) · React `19.3.0`                                 |
+| **Navigation**       | Expo Router `~58.1.1` (file-based typed routes, native stack + tabs)                                                            |
+| **UI & Styling**     | Uniwind `^1.14.1` (Tailwind CSS `^4.3.5`) · `@expo/ui` `~58.2.0` (Jetpack Compose) · `lucide-react-native`                      |
+| **State & Data**     | Zustand `^5.1.0` · TanStack Query `^5.108.7` · FlashList `~2.3.2`                                                               |
+| **Streams & Lyrics** | Local Kotlin module (`modules/newpipe-extractor`) · `youtubei.js` `^18.3.0` · `LRCLIB`                                          |
+| **Audio & Storage**  | `expo-audio` `~58.0.12` (Media3 `ExoPlayer` + `MediaSessionService`) · `expo-sqlite` `~58.0.19` · `expo-file-system` `~58.0.18` |
 
 <details>
 <summary><strong>Project Structure</strong></summary>
@@ -223,6 +219,7 @@ cd android
 ```
 
 Split release APKs are written to `android/app/build/outputs/apk/release/`:
+
 - `app-arm64-v8a-release.apk`
 - `app-armeabi-v7a-release.apk`
 
