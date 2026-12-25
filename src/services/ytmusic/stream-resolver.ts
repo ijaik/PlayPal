@@ -1,14 +1,18 @@
 import {
   extractAudioStreams,
+  resetExtractor,
   type NativeExtractedStream,
 } from "@modules/newpipe-extractor";
 import {
+  getErrorCode,
   isDeviceOffline,
   isNetworkError,
   OfflineNetworkError,
 } from "@/lib/network";
 import { getCachedStream } from "@/services/storage/audio-cache";
 import { getLocalDownloadUri } from "@/services/storage/database";
+import { clearHomeFeedCache } from "@/services/ytmusic/api";
+import { resetInnertubeSession } from "@/services/ytmusic/client";
 import type { ResolvedStream, StreamQualityPreference } from "@/types/music";
 import {
   extractUrlExpiryMs,
@@ -35,11 +39,35 @@ const INFLIGHT_RESOLUTIONS = new Map<string, Promise<ResolvedStream>>();
 const EXPIRY_SAFETY_BUFFER_MS = 5 * 60 * 1000;
 const HLS_MIME_TYPE = "application/x-mpegURL";
 const MAX_STREAM_CACHE_ENTRIES = 30;
+const AUTO_RESET_COOLDOWN_MS = 60_000;
+const RATE_LIMIT_COOLDOWN_MS = 20_000;
 let streamCacheEpoch = 0;
+let lastAutoResetAt = 0;
+let rateLimitUntilMs = 0;
+let onSessionReset: (() => void) | null = null;
+export function setOnStreamingSessionReset(listener: () => void): void {
+  onSessionReset = listener;
+}
+export async function resetStreamingSession(): Promise<boolean> {
+  const now = Date.now();
+  if (now - lastAutoResetAt < AUTO_RESET_COOLDOWN_MS) return false;
+  lastAutoResetAt = now;
+  clearResolvedStreamCache();
+  INFLIGHT_RESOLUTIONS.clear();
+  onSessionReset?.();
+  clearHomeFeedCache();
+  resetInnertubeSession();
+  try {
+    await resetExtractor();
+  } catch {}
+  return true;
+}
 function toClientTag(item: NativeExtractedStream): string {
   if (item.deliveryMethod === "HLS") return "NEWPIPE-HLS";
   const trackSuffix = item.isOriginalTrack ? "" : "-alt";
-  return item.itag > 0 ? `NEWPIPE-${item.itag}${trackSuffix}` : `NEWPIPE${trackSuffix}`;
+  return item.itag > 0
+    ? `NEWPIPE-${item.itag}${trackSuffix}`
+    : `NEWPIPE${trackSuffix}`;
 }
 export function clearCachedStream(videoId: string): void {
   for (const key of STREAM_CACHE.keys())
@@ -127,13 +155,35 @@ async function resolveViaNewPipe(
   quality: StreamQualityPreference,
   excluded: Set<string>,
   excludedMimes: Set<string>,
+  allowResetRetry = true,
 ): Promise<ResolvedStream> {
+  if (Date.now() < rateLimitUntilMs) {
+    const err = new Error("ERR_RECAPTCHA_429") as Error & { code?: string };
+    err.code = "ERR_RECAPTCHA_429";
+    throw err;
+  }
   let rawStreams: NativeExtractedStream[];
   try {
     rawStreams = await extractAudioStreams(videoId);
   } catch (err) {
-    if (isNetworkError(err) || (await isDeviceOffline())) {
+    if (isNetworkError(err) || (await isDeviceOffline()))
       throw new OfflineNetworkError();
+    const code = getErrorCode(err);
+    if (code === "ERR_RECAPTCHA_429") {
+      rateLimitUntilMs = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+      void resetStreamingSession();
+      throw err;
+    }
+    if (allowResetRetry && code !== "ERR_CONTENT_UNAVAILABLE") {
+      const didReset = await resetStreamingSession();
+      if (didReset)
+        return resolveViaNewPipe(
+          videoId,
+          quality,
+          excluded,
+          excludedMimes,
+          false,
+        );
     }
     throw err;
   }

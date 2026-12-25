@@ -122,6 +122,7 @@ export function ComposeModalSheet({
   const tokens = useThemeTokens();
   const sheetRef = useRef<ModalBottomSheetRef>(null);
   const onHiddenRef = useRef(onHidden);
+  const pendingHiddenRef = useRef(false);
   useEffect(() => {
     onHiddenRef.current = onHidden;
   }, [onHidden]);
@@ -140,14 +141,22 @@ export function ComposeModalSheet({
     }
   }
   useEffect(() => {
-    if (visible || !sheetState.mounted) {
+    if (visible) {
+      pendingHiddenRef.current = false;
+      return;
+    }
+    if (!sheetState.mounted) {
+      if (pendingHiddenRef.current) {
+        pendingHiddenRef.current = false;
+        onHiddenRef.current?.();
+      }
       return;
     }
     let cancelled = false;
     const finish = () => {
       if (!cancelled) {
+        pendingHiddenRef.current = true;
         setSheetState((prev) => ({ ...prev, mounted: false }));
-        onHiddenRef.current?.();
       }
     };
     if (!sheetRef.current) {

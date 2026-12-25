@@ -6,6 +6,8 @@ export default function PlaylistRoute() {
   return (
     <CollectionDetailScreen
       queryOptions={playlistQueryOptions(id ?? "")}
+      collectionKind="playlist"
+      collectionId={id ?? ""}
       fallbackTitle="Playlist"
       playLabel="Play all"
       unavailableText="Playlist unavailable."

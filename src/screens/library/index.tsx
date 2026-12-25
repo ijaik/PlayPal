@@ -1,23 +1,26 @@
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import {
+  Disc3,
   Download,
   FolderPlus,
   HardDrive,
   Heart,
   History,
   ListMusic,
-  MoreVertical,
+  UserRound,
 } from "lucide-react-native";
-import { useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { ScrollView, Text, View } from "react-native";
+import { LibraryItemRow } from "@/components/ui/library-item-row";
 import { PlaylistActionSheet } from "@/components/ui/playlist-action-sheet";
 import {
   PlaylistPromptDialog,
   RenamePlaylistDialog,
 } from "@/components/ui/playlist-prompt-dialog";
 import { PressableScale } from "@/components/ui/pressable-scale";
-import { ExpoImage, SafeArea, ScreenTitle } from "@/components/ui/primitives";
+import { SafeArea, ScreenTitle } from "@/components/ui/primitives";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { confirmDeleteLocalPlaylist } from "@/lib/confirm-clear-cache";
 import { formatTrackCount } from "@/lib/format";
@@ -32,19 +35,35 @@ import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
-import type { LocalPlaylist } from "@/types/music";
+import type {
+  FollowedArtist,
+  LocalPlaylist,
+  SavedCollection,
+} from "@/types/music";
 type FolderKey = "liked" | "downloads" | "cached" | "history";
+type LibraryTab = "playlists" | "albums" | "artists";
+const LIBRARY_TABS = [
+  { key: "playlists" as const, label: "Playlists" },
+  { key: "albums" as const, label: "Albums" },
+  { key: "artists" as const, label: "Artists" },
+];
 export default function LibraryScreen() {
+  const [tab, setTab] = useState<LibraryTab>("playlists");
   const [newPlaylistModal, setNewPlaylistModal] = useState(false);
   const [renaming, setRenaming] = useState<LocalPlaylist | null>(null);
   const [menuPlaylist, setMenuPlaylist] = useState<LocalPlaylist | null>(null);
   const hydrated = useLibraryStore((s) => s.hydrated);
-  const likedTracks = useLibraryStore((s) => s.likedTracks);
-  const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
+  const likedCount = useLibraryStore((s) => s.likedCount);
+  const downloadedCount = useLibraryStore((s) => s.downloadedCount);
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
+  const savedCollections = useLibraryStore((s) => s.savedCollections);
+  const followedArtists = useLibraryStore((s) => s.followedArtists);
   const recentHistory = useLibraryStore((s) => s.recentHistory);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
+  const toggleSaveCollection = useLibraryStore((s) => s.toggleSaveCollection);
+  const toggleFollowArtist = useLibraryStore((s) => s.toggleFollowArtist);
   const playCollection = usePlayerStore((s) => s.playCollection);
+  const showDialog = useUiStore((s) => s.showDialog);
   const showToast = useUiStore((s) => s.showToast);
   const tokens = useThemeTokens();
   const { isExpanded } = useLayoutMetrics();
@@ -60,6 +79,14 @@ export default function LibraryScreen() {
     networkMode: "always",
     staleTime: 30_000,
   });
+  const savedPlaylists = useMemo(
+    () => savedCollections.filter((c) => c.kind === "playlist"),
+    [savedCollections],
+  );
+  const savedAlbums = useMemo(
+    () => savedCollections.filter((c) => c.kind === "album"),
+    [savedCollections],
+  );
   const openFolder = (folder: FolderKey) => {
     router.push({
       pathname: "/library/[collection]",
@@ -81,21 +108,75 @@ export default function LibraryScreen() {
       });
     }
   };
-  const confirmDeletePlaylist = (pl: LocalPlaylist) =>
-    confirmDeleteLocalPlaylist(pl);
+  const confirmRemoveSaved = (item: SavedCollection) => {
+    showDialog({
+      title: `Remove ${item.kind === "album" ? "album" : "playlist"}?`,
+      message: `"${item.title}" will be removed from your Library.`,
+      cancelLabel: "Cancel",
+      confirmLabel: "Remove",
+      destructive: true,
+      onConfirm: () => {
+        void toggleSaveCollection({
+          id: item.id,
+          kind: item.kind,
+          title: item.title,
+          subtitle: item.subtitle,
+          artworkUrl: item.artworkUrl,
+        })
+          .then(() =>
+            showToast({ message: "Removed from Library", tone: "neutral" }),
+          )
+          .catch(() =>
+            showToast({
+              message: "Unable to update Library right now.",
+              tone: "error",
+            }),
+          );
+      },
+    });
+  };
+  const confirmUnfollowArtist = (artist: FollowedArtist) => {
+    showDialog({
+      title: "Unfollow artist?",
+      message: `${artist.name} will be removed from your Library.`,
+      cancelLabel: "Cancel",
+      confirmLabel: "Unfollow",
+      destructive: true,
+      onConfirm: () => {
+        void toggleFollowArtist({
+          artistId: artist.artistId,
+          name: artist.name,
+          subtitle: artist.subtitle,
+          artworkUrl: artist.artworkUrl,
+        })
+          .then(() =>
+            showToast({
+              message: `Unfollowed ${artist.name}`,
+              tone: "neutral",
+            }),
+          )
+          .catch(() =>
+            showToast({
+              message: "Unable to update followed artists right now.",
+              tone: "error",
+            }),
+          );
+      },
+    });
+  };
   const folders = [
     {
       key: "liked" as const,
       label: "Liked",
       subtitle: "Saved",
-      count: likedTracks.length,
+      count: likedCount,
       icon: <Heart size={20} color={tokens.primary} />,
     },
     {
       key: "downloads" as const,
       label: "Downloads",
       subtitle: "Offline",
-      count: downloadedTracks.length,
+      count: downloadedCount,
       icon: <Download size={20} color={tokens.primary} />,
     },
     {
@@ -116,6 +197,12 @@ export default function LibraryScreen() {
   const folderRows = isExpanded
     ? [folders]
     : [folders.slice(0, 2), folders.slice(2, 4)];
+  const activeCount =
+    tab === "playlists"
+      ? localPlaylists.length + savedPlaylists.length
+      : tab === "albums"
+        ? savedAlbums.length
+        : followedArtists.length;
   return (
     <SafeArea edges={["top"]} className="flex-1 bg-background">
       <View className="w-full max-w-5xl flex-1 self-center">
@@ -129,7 +216,9 @@ export default function LibraryScreen() {
             containerClassName="h-11 flex-row items-center gap-1.5 rounded-full bg-primary px-4"
           >
             <FolderPlus size={15} color={tokens.primaryForeground} />
-            <Text className="text-xs font-bold text-primary-foreground">New</Text>
+            <Text className="text-xs font-bold text-primary-foreground">
+              New
+            </Text>
           </PressableScale>
         </View>
         <ScrollView contentContainerClassName="gap-6 px-4 pb-10 pt-2">
@@ -149,90 +238,156 @@ export default function LibraryScreen() {
               </View>
             ))}
           </View>
-          <View>
-            <View className="mb-2.5 flex-row items-center justify-between">
-              <Text className="text-lg font-bold tracking-tight text-foreground">
-                Playlists
-              </Text>
+          <View className="gap-3">
+            <View className="flex-row items-center justify-between gap-3">
+              <SegmentedControl
+                items={LIBRARY_TABS}
+                value={tab}
+                onChange={setTab}
+              />
               <Text className="font-mono text-xs text-muted">
-                {localPlaylists.length}
+                {activeCount}
               </Text>
             </View>
-            <View className="gap-2">
-              {localPlaylists.map((pl) => (
-                <Pressable
-                  key={pl.id}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/local-playlist/[id]",
-                      params: { id: String(pl.id) },
-                    })
-                  }
-                  onLongPress={() => setMenuPlaylist(pl)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open playlist ${pl.name}, ${formatTrackCount(pl.trackCount)}`}
-                  className="flex-row items-center gap-3 rounded-2xl border border-border bg-surface p-3 active:bg-surface-elevated"
-                >
-                  <View className="h-14 w-14 overflow-hidden rounded-xl bg-surface-elevated">
-                    {pl.artworkUrl ? (
-                      <ExpoImage
-                        source={{ uri: pl.artworkUrl }}
-                        className="h-full w-full"
-                        contentFit="cover"
-                      />
-                    ) : (
-                      <View className="h-full w-full items-center justify-center">
-                        <ListMusic size={22} color={tokens.primary} />
-                      </View>
-                    )}
-                  </View>
-                  <View className="flex-1">
-                    <Text
-                      numberOfLines={1}
-                      className="text-base font-bold text-foreground"
+            {tab === "playlists" ? (
+              <View className="gap-2">
+                {localPlaylists.map((pl) => (
+                  <LibraryItemRow
+                    key={`local-${pl.id}`}
+                    title={pl.name}
+                    subtitle={formatTrackCount(pl.trackCount)}
+                    artworkUrl={pl.artworkUrl}
+                    placeholderIcon={
+                      <ListMusic size={22} color={tokens.primary} />
+                    }
+                    accessibilityLabel={`Open playlist ${pl.name}, ${formatTrackCount(pl.trackCount)}`}
+                    moreAccessibilityLabel={`Options for playlist ${pl.name}`}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/local-playlist/[id]",
+                        params: { id: String(pl.id) },
+                      })
+                    }
+                    onLongPress={() => setMenuPlaylist(pl)}
+                    onMorePress={() => setMenuPlaylist(pl)}
+                  />
+                ))}
+                {savedPlaylists.map((pl) => (
+                  <LibraryItemRow
+                    key={`yt-${pl.id}`}
+                    title={pl.title}
+                    subtitle={pl.subtitle || "YouTube Music"}
+                    badge="YouTube"
+                    artworkUrl={pl.artworkUrl}
+                    placeholderIcon={
+                      <ListMusic size={22} color={tokens.primary} />
+                    }
+                    accessibilityLabel={`Open saved playlist ${pl.title}`}
+                    moreAccessibilityLabel={`Remove ${pl.title} from Library`}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/playlist/[id]",
+                        params: { id: pl.id },
+                      })
+                    }
+                    onLongPress={() => confirmRemoveSaved(pl)}
+                    onMorePress={() => confirmRemoveSaved(pl)}
+                  />
+                ))}
+                {hydrated &&
+                localPlaylists.length === 0 &&
+                savedPlaylists.length === 0 ? (
+                  <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
+                    <ListMusic size={30} color={tokens.secondary} />
+                    <Text className="mt-2.5 text-sm font-bold text-foreground">
+                      No playlists yet
+                    </Text>
+                    <Text className="mt-1 text-center text-xs font-medium text-muted">
+                      Create a local playlist or save one from YouTube Music.
+                    </Text>
+                    <PressableScale
+                      onPress={() => setNewPlaylistModal(true)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Create playlist"
+                      containerClassName="mt-4 min-h-11 justify-center rounded-full bg-primary px-5 py-2.5"
                     >
-                      {pl.name}
+                      <Text className="text-xs font-bold text-primary-foreground">
+                        Create Playlist
+                      </Text>
+                    </PressableScale>
+                  </View>
+                ) : null}
+              </View>
+            ) : tab === "albums" ? (
+              <View className="gap-2">
+                {savedAlbums.map((album) => (
+                  <LibraryItemRow
+                    key={`album-${album.id}`}
+                    title={album.title}
+                    subtitle={album.subtitle || "Album"}
+                    artworkUrl={album.artworkUrl}
+                    placeholderIcon={<Disc3 size={22} color={tokens.primary} />}
+                    accessibilityLabel={`Open saved album ${album.title}`}
+                    moreAccessibilityLabel={`Remove ${album.title} from Library`}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/album/[id]",
+                        params: { id: album.id },
+                      })
+                    }
+                    onLongPress={() => confirmRemoveSaved(album)}
+                    onMorePress={() => confirmRemoveSaved(album)}
+                  />
+                ))}
+                {hydrated && savedAlbums.length === 0 ? (
+                  <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
+                    <Disc3 size={30} color={tokens.secondary} />
+                    <Text className="mt-2.5 text-sm font-bold text-foreground">
+                      No saved albums yet
                     </Text>
-                    <Text className="mt-0.5 text-xs font-medium text-muted">
-                      {formatTrackCount(pl.trackCount)}
+                    <Text className="mt-1 text-center text-xs font-medium text-muted">
+                      Tap Save on any album page to keep it here.
                     </Text>
                   </View>
-                  <Pressable
-                    hitSlop={6}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Options for playlist ${pl.name}`}
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      setMenuPlaylist(pl);
-                    }}
-                    className="h-11 w-11 items-center justify-center rounded-full active:bg-surface-elevated"
-                  >
-                    <MoreVertical size={18} color={tokens.secondary} />
-                  </Pressable>
-                </Pressable>
-              ))}
-              {hydrated && localPlaylists.length === 0 ? (
-                <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
-                  <ListMusic size={30} color={tokens.secondary} />
-                  <Text className="mt-2.5 text-sm font-bold text-foreground">
-                    No playlists yet
-                  </Text>
-                  <Text className="mt-1 text-center text-xs font-medium text-muted">
-                    Make a playlist for a drive, a mood, or a late night.
-                  </Text>
-                  <PressableScale
-                    onPress={() => setNewPlaylistModal(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Create playlist"
-                    containerClassName="mt-4 min-h-11 justify-center rounded-full bg-primary px-5 py-2.5"
-                  >
-                    <Text className="text-xs font-bold text-primary-foreground">
-                      Create Playlist
+                ) : null}
+              </View>
+            ) : (
+              <View className="gap-2">
+                {followedArtists.map((artist) => (
+                  <LibraryItemRow
+                    key={`artist-${artist.artistId}`}
+                    title={artist.name}
+                    subtitle={artist.subtitle || "Artist"}
+                    artworkUrl={artist.artworkUrl}
+                    circular
+                    placeholderIcon={
+                      <UserRound size={22} color={tokens.primary} />
+                    }
+                    accessibilityLabel={`Open artist ${artist.name}`}
+                    moreAccessibilityLabel={`Unfollow ${artist.name}`}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/artist/[id]",
+                        params: { id: artist.artistId },
+                      })
+                    }
+                    onLongPress={() => confirmUnfollowArtist(artist)}
+                    onMorePress={() => confirmUnfollowArtist(artist)}
+                  />
+                ))}
+                {hydrated && followedArtists.length === 0 ? (
+                  <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
+                    <UserRound size={30} color={tokens.secondary} />
+                    <Text className="mt-2.5 text-sm font-bold text-foreground">
+                      No followed artists yet
                     </Text>
-                  </PressableScale>
-                </View>
-              ) : null}
-            </View>
+                    <Text className="mt-1 text-center text-xs font-medium text-muted">
+                      Tap Follow on any artist page to keep them close.
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            )}
           </View>
         </ScrollView>
       </View>
@@ -242,7 +397,7 @@ export default function LibraryScreen() {
         onPlay={(pl) => void playSavedPlaylist(pl, false)}
         onShuffle={(pl) => void playSavedPlaylist(pl, true)}
         onRename={(pl) => setRenaming(pl)}
-        onDelete={confirmDeletePlaylist}
+        onDelete={confirmDeleteLocalPlaylist}
       />
       <PlaylistPromptDialog
         visible={newPlaylistModal}

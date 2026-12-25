@@ -12,8 +12,8 @@ import type { BulkDownloadProgress } from "@/hooks/use-bulk-download";
 import { cn } from "@/lib/cn";
 import { formatTrackCount } from "@/lib/format";
 import { useThemeTokens } from "@/theme/tokens";
-import type { Track } from "@/types/music";
-export type TrackSortMode = "recent" | "title" | "artist";
+import type { Track, TrackSortMode } from "@/types/music";
+export type { TrackSortMode };
 const SORT_ITEMS = [
   { key: "recent" as const, label: "Recent" },
   { key: "title" as const, label: "Title" },

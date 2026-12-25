@@ -1,14 +1,13 @@
 import { FlashList } from "@shopify/flash-list";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import { ErrorRetryCard, NotFoundState } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
 import {
-  sortTracks,
   TrackCollectionHeader,
   type TrackSortMode,
 } from "@/components/ui/track-collection-header";
@@ -23,8 +22,12 @@ import {
 import {
   getCachedTracksCount,
   getCachedTracksPage,
+  getDownloadedCount,
+  getDownloadedTracksPage,
   getHistoryCount,
   getHistoryPage,
+  getLikedCount,
+  getLikedTracksPage,
 } from "@/services/storage/database";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
@@ -48,6 +51,42 @@ const META: Record<Collection, { title: string; empty: string }> = {
   },
   history: { title: "History", empty: "Songs you play will show up here." },
 };
+const FETCHERS: Record<
+  Collection,
+  {
+    page: (
+      limit?: number,
+      offset?: number,
+      sortMode?: TrackSortMode,
+    ) => Promise<Track[]>;
+    count: () => Promise<number>;
+  }
+> = {
+  liked: { page: getLikedTracksPage, count: getLikedCount },
+  downloads: { page: getDownloadedTracksPage, count: getDownloadedCount },
+  cached: { page: getCachedTracksPage, count: getCachedTracksCount },
+  history: { page: getHistoryPage, count: getHistoryCount },
+};
+const FolderTrackRow = memo(function FolderTrackRow({
+  track,
+  index,
+  onPressTrack,
+  onMorePress,
+}: {
+  track: Track;
+  index: number;
+  onPressTrack: (track: Track, index: number) => void;
+  onMorePress: (track: Track) => void;
+}) {
+  return (
+    <TrackRow
+      track={track}
+      className="mx-2"
+      onPress={() => onPressTrack(track, index)}
+      onMorePress={onMorePress}
+    />
+  );
+});
 export default function LibraryFolderScreen() {
   const params = useLocalSearchParams<{ collection?: string }>();
   const rawCollection = params.collection;
@@ -67,32 +106,37 @@ export default function LibraryFolderScreen() {
   const [sortMode, setSortMode] = useState<TrackSortMode>("recent");
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
-  const hydrated = useLibraryStore((s) => s.hydrated);
-  const likedTracks = useLibraryStore((s) => s.likedTracks);
-  const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
+  const likedCount = useLibraryStore((s) => s.likedCount);
+  const downloadedCount = useLibraryStore((s) => s.downloadedCount);
   const clearDownloads = useLibraryStore((s) => s.clearDownloads);
   const showDialog = useUiStore((s) => s.showDialog);
   const showToast = useUiStore((s) => s.showToast);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
   const screenOptions = useMemo(() => ({ title: meta.title }), [meta.title]);
-  const isPagedCollection = collection === "history" || collection === "cached";
-  const pagedQueryKey =
-    collection === "cached" ? libraryKeys.cached : libraryKeys.history;
-  const localPagedQuery = useInfiniteQuery({
+  const baseKey =
+    collection === "liked"
+      ? libraryKeys.liked
+      : collection === "downloads"
+        ? libraryKeys.downloads
+        : collection === "cached"
+          ? libraryKeys.cached
+          : libraryKeys.history;
+  const pagedQueryKey = useMemo(
+    () => [...baseKey, sortMode] as const,
+    [baseKey, sortMode],
+  );
+  const pagedQuery = useInfiniteQuery({
     queryKey: pagedQueryKey,
-    enabled: isPagedCollection,
+    enabled: isValidCollection,
     networkMode: "always",
     staleTime: 0,
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
-      const fetchPage =
-        collection === "cached" ? getCachedTracksPage : getHistoryPage;
-      const fetchCount =
-        collection === "cached" ? getCachedTracksCount : getHistoryCount;
+      const fetcher = FETCHERS[collection];
       const [tracks, total] = await Promise.all([
-        fetchPage(PAGE_SIZE, pageParam),
-        pageParam === 0 ? fetchCount() : Promise.resolve(-1),
+        fetcher.page(PAGE_SIZE, pageParam, sortMode),
+        pageParam === 0 ? fetcher.count() : Promise.resolve(-1),
       ]);
       return { tracks, total, nextOffset: pageParam + tracks.length };
     },
@@ -111,8 +155,8 @@ export default function LibraryFolderScreen() {
     networkMode: "always",
     staleTime: 0,
   });
-  const pagedTracks = useMemo(() => {
-    const pages = localPagedQuery.data?.pages ?? [];
+  const tracks = useMemo(() => {
+    const pages = pagedQuery.data?.pages ?? [];
     const seen = new Set<string>();
     const combined: Track[] = [];
     for (const page of pages) {
@@ -124,27 +168,19 @@ export default function LibraryFolderScreen() {
       }
     }
     return combined;
-  }, [localPagedQuery.data]);
-  const tracks = useMemo(() => {
-    const base =
-      collection === "liked"
-        ? likedTracks
-        : collection === "downloads"
-          ? downloadedTracks
-          : pagedTracks;
-    return sortTracks(base, sortMode);
-  }, [collection, downloadedTracks, likedTracks, pagedTracks, sortMode]);
-  const pagedTotal = localPagedQuery.data?.pages[0]?.total ?? -1;
-  const hasUnloaded = isPagedCollection && Boolean(localPagedQuery.hasNextPage);
+  }, [pagedQuery.data]);
+  const tracksRef = useRef<Track[]>(tracks);
+  useEffect(() => {
+    tracksRef.current = tracks;
+  }, [tracks]);
+  const pagedTotal = pagedQuery.data?.pages[0]?.total ?? -1;
+  const hasUnloaded = Boolean(pagedQuery.hasNextPage);
   const loadAllPaged = useCallback(async (): Promise<Track[] | null> => {
-    if (!isPagedCollection || !localPagedQuery.hasNextPage) return tracks;
+    if (!pagedQuery.hasNextPage) return tracksRef.current;
     try {
-      const fetchPage =
-        collection === "cached" ? getCachedTracksPage : getHistoryPage;
-      const fetchCount =
-        collection === "cached" ? getCachedTracksCount : getHistoryCount;
-      const total = await fetchCount();
-      const rows = await fetchPage(Math.max(total, PAGE_SIZE), 0);
+      const fetcher = FETCHERS[collection];
+      const total = await fetcher.count();
+      const rows = await fetcher.page(Math.max(total, PAGE_SIZE), 0, sortMode);
       queryClient.setQueryData(pagedQueryKey, {
         pages: [{ tracks: rows, total: rows.length, nextOffset: rows.length }],
         pageParams: [0],
@@ -157,21 +193,7 @@ export default function LibraryFolderScreen() {
       });
       return null;
     }
-  }, [
-    collection,
-    isPagedCollection,
-    localPagedQuery.hasNextPage,
-    pagedQueryKey,
-    showToast,
-    tracks,
-  ]);
-  const handleSortChange = useCallback(
-    (mode: TrackSortMode) => {
-      setSortMode(mode);
-      if (mode !== "recent" && hasUnloaded) void loadAllPaged();
-    },
-    [hasUnloaded, loadAllPaged],
-  );
+  }, [collection, pagedQuery.hasNextPage, pagedQueryKey, showToast, sortMode]);
   const { bulk, missingCount, downloadDisabled, downloadAll } = useBulkDownload(
     tracks,
     hasUnloaded
@@ -179,15 +201,37 @@ export default function LibraryFolderScreen() {
       : undefined,
   );
   const loadMorePaged = useCallback(() => {
-    if (
-      isPagedCollection &&
-      localPagedQuery.hasNextPage &&
-      !localPagedQuery.isFetchingNextPage
-    )
-      void localPagedQuery.fetchNextPage();
-  }, [isPagedCollection, localPagedQuery]);
+    if (pagedQuery.hasNextPage && !pagedQuery.isFetchingNextPage)
+      void pagedQuery.fetchNextPage();
+  }, [pagedQuery]);
+  const handleTrackPress = useCallback(
+    (track: Track, index: number) => {
+      void playTrack(track, tracksRef.current, index);
+    },
+    [playTrack],
+  );
+  const playFolder = useCallback(
+    (shuffle: boolean) => {
+      if (!hasUnloaded) {
+        void playCollection(tracksRef.current, shuffle);
+        return;
+      }
+      void loadAllPaged().then((all) => {
+        if (all && all.length > 0) void playCollection(all, shuffle);
+      });
+    },
+    [hasUnloaded, loadAllPaged, playCollection],
+  );
+  const displayedCount =
+    collection === "liked"
+      ? likedCount
+      : collection === "downloads"
+        ? downloadedCount
+        : pagedTotal >= 0
+          ? pagedTotal
+          : tracks.length;
   const removeAllDownloads = () => {
-    if (downloadedTracks.length === 0) return;
+    if (downloadedCount === 0) return;
     showDialog({
       title: "Remove all downloads?",
       message: "Downloaded files will be deleted from this device.",
@@ -209,14 +253,12 @@ export default function LibraryFolderScreen() {
     });
   };
   const confirmClearCache = () => {
-    if (tracks.length === 0) return;
+    if (displayedCount === 0) return;
     confirmClearSongCache({
       clearing: clearingCache,
       setClearing: setClearingCache,
     });
   };
-  const displayedCount =
-    isPagedCollection && pagedTotal >= 0 ? pagedTotal : tracks.length;
   if (!isValidCollection) {
     return (
       <ScreenShell>
@@ -240,14 +282,14 @@ export default function LibraryFolderScreen() {
       ? {
           label: "Remove all",
           accessibilityLabel: "Remove all downloads",
-          disabled: downloadedTracks.length === 0,
+          disabled: downloadedCount === 0,
           onPress: removeAllDownloads,
         }
       : collection === "cached"
         ? {
             label: clearingCache ? "Clearing..." : "Clear cache",
             accessibilityLabel: "Clear cached songs",
-            disabled: tracks.length === 0 || clearingCache,
+            disabled: displayedCount === 0 || clearingCache,
             onPress: confirmClearCache,
           }
         : undefined;
@@ -266,9 +308,9 @@ export default function LibraryFolderScreen() {
             trackCount={displayedCount}
             metaSuffix={metaSuffix}
             sortMode={sortMode}
-            onSortChange={handleSortChange}
-            onPlay={() => void playCollection(tracks, false)}
-            onShuffle={() => void playCollection(tracks, true)}
+            onSortChange={setSortMode}
+            onPlay={() => playFolder(false)}
+            onShuffle={() => playFolder(true)}
             showDownloadAll={collection !== "downloads"}
             missingCount={missingCount}
             downloadDisabled={downloadDisabled}
@@ -278,16 +320,13 @@ export default function LibraryFolderScreen() {
           />
         }
         ListEmptyComponent={
-          isPagedCollection && localPagedQuery.error ? (
+          pagedQuery.error ? (
             <ErrorRetryCard
               title="Unable to load songs"
-              message={
-                localPagedQuery.error.message || "Try again in a moment."
-              }
-              onRetry={() => void localPagedQuery.refetch()}
+              message={pagedQuery.error.message || "Try again in a moment."}
+              onRetry={() => void pagedQuery.refetch()}
             />
-          ) : (isPagedCollection && localPagedQuery.isPending) ||
-            (!isPagedCollection && !hydrated) ? null : (
+          ) : pagedQuery.isPending ? null : (
             <View className="items-center px-6 py-16">
               <Text className="text-base font-bold text-foreground">
                 Nothing here yet
@@ -300,10 +339,10 @@ export default function LibraryFolderScreen() {
         }
         renderItem={({ item, index }) => (
           <View className="w-full max-w-5xl self-center">
-            <TrackRow
+            <FolderTrackRow
               track={item}
-              className="mx-2"
-              onPress={() => void playTrack(item, tracks, index)}
+              index={index}
+              onPressTrack={handleTrackPress}
               onMorePress={setSheetTrack}
             />
           </View>

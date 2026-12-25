@@ -49,6 +49,7 @@ import { SheetActionRow } from "@/components/ui/sheet-action-row";
 import { formatTrackCount } from "@/lib/format";
 import { shareTrack } from "@/lib/navigation";
 import { getCachedEntry } from "@/services/storage/audio-cache";
+import { getLocalDownloadUri } from "@/services/storage/database";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useUiStore } from "@/stores/use-ui-store";
@@ -71,26 +72,42 @@ type TrackActionSheetProps = {
   queueContext?: QueueSheetContext;
 };
 export function TrackActionSheet(props: TrackActionSheetProps) {
-  const [activeTrack, setActiveTrack] = useState<Track | null>(props.track);
+  const { onClose, track } = props;
+  const [activeTrack, setActiveTrack] = useState<Track | null>(track);
   const [lastVideoId, setLastVideoId] = useState<string | undefined>(
-    props.track?.videoId,
+    track?.videoId,
   );
-  if (props.track?.videoId !== lastVideoId) {
-    setLastVideoId(props.track?.videoId);
-    if (props.track) setActiveTrack(props.track);
-  } else if (props.track && props.track !== activeTrack) {
-    setActiveTrack(props.track);
+  const pendingNavRef = useRef<(() => void) | null>(null);
+  if (track?.videoId !== lastVideoId) {
+    setLastVideoId(track?.videoId);
+    if (track) setActiveTrack(track);
+  } else if (track && track !== activeTrack) {
+    setActiveTrack(track);
   }
+  useEffect(() => {
+    if (track) pendingNavRef.current = null;
+  }, [track]);
+  const handleNavigate = useCallback(
+    (navigate: () => void) => {
+      pendingNavRef.current = navigate;
+      onClose();
+    },
+    [onClose],
+  );
   const handleHidden = useCallback(() => {
     setActiveTrack(null);
+    const navigate = pendingNavRef.current;
+    pendingNavRef.current = null;
+    navigate?.();
   }, []);
   if (!activeTrack) return null;
   return (
     <TrackActionSheetBody
       {...props}
-      visible={Boolean(props.track)}
+      visible={Boolean(track)}
       activeTrack={activeTrack}
       onHidden={handleHidden}
+      onNavigate={handleNavigate}
     />
   );
 }
@@ -98,6 +115,7 @@ function TrackActionSheetBody({
   visible,
   activeTrack,
   onHidden,
+  onNavigate,
   onClose,
   onOpenSleepTimer,
   sleepTimerActive = false,
@@ -108,6 +126,7 @@ function TrackActionSheetBody({
   visible: boolean;
   activeTrack: Track;
   onHidden: () => void;
+  onNavigate: (navigate: () => void) => void;
 }) {
   const [view, setView] = useState<"actions" | "playlists" | "artists">(
     "actions",
@@ -119,17 +138,22 @@ function TrackActionSheetBody({
   const [submitting, setSubmitting] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [cachedVideoId, setCachedVideoId] = useState<string | null>(null);
+  const [downloadedUri, setDownloadedUri] = useState<{
+    videoId: string;
+    uri: string;
+  } | null>(null);
   if (activeTrack.videoId !== lastVideoId) {
     setLastVideoId(activeTrack.videoId);
     setView("actions");
     setSubmitting(false);
     setInlineError(null);
     setCachedVideoId(null);
+    setDownloadedUri(null);
   }
   const isLiked = useLibraryStore((s) => s.likedIds.has(activeTrack.videoId));
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
-  const downloaded = useLibraryStore((s) =>
-    s.downloadedTracks.find((d) => d.videoId === activeTrack.videoId),
+  const isDownloaded = useLibraryStore((s) =>
+    s.downloadedIds.has(activeTrack.videoId),
   );
   const toggleLike = useLibraryStore((s) => s.toggleLike);
   const startDownload = useLibraryStore((s) => s.startDownload);
@@ -153,6 +177,14 @@ function TrackActionSheetBody({
       })
       .catch(() => {
         if (active) setCachedVideoId(null);
+      });
+    void getLocalDownloadUri(activeTrack.videoId)
+      .then((uri) => {
+        if (active)
+          setDownloadedUri(uri ? { videoId: activeTrack.videoId, uri } : null);
+      })
+      .catch(() => {
+        if (active) setDownloadedUri(null);
       });
     return () => {
       active = false;
@@ -343,14 +375,15 @@ function TrackActionSheetBody({
                 label={artist.name}
                 textColor={tokens.foreground}
                 surfaceColor={tokens.surface}
-                onPress={() => {
-                  onClose();
-                  onBeforeNavigate?.();
-                  router.push({
-                    pathname: "/artist/[id]",
-                    params: { id: artist.id },
-                  });
-                }}
+                onPress={() =>
+                  onNavigate(() => {
+                    onBeforeNavigate?.();
+                    router.push({
+                      pathname: "/artist/[id]",
+                      params: { id: artist.id },
+                    });
+                  })
+                }
               />
             ))}
             <TextButton
@@ -549,7 +582,7 @@ function TrackActionSheetBody({
                 }}
               />
             ) : null}
-            {downloaded ? (
+            {isDownloaded ? (
               <SheetActionRow
                 icon={<Trash2 size={20} color={tokens.danger} />}
                 label="Remove Offline Download"
@@ -559,7 +592,9 @@ function TrackActionSheetBody({
                   onClose();
                   void deleteDownload(
                     activeTrack.videoId,
-                    downloaded.download.localUri,
+                    downloadedUri?.videoId === activeTrack.videoId
+                      ? downloadedUri.uri
+                      : undefined,
                   )
                     .then(() =>
                       showToast({
@@ -636,11 +671,12 @@ function TrackActionSheetBody({
                 surfaceColor={tokens.surface}
                 onPress={() => {
                   const id = linkedArtists[0].id;
-                  onClose();
-                  onBeforeNavigate?.();
-                  router.push({
-                    pathname: "/artist/[id]",
-                    params: { id },
+                  onNavigate(() => {
+                    onBeforeNavigate?.();
+                    router.push({
+                      pathname: "/artist/[id]",
+                      params: { id },
+                    });
                   });
                 }}
               />
@@ -677,14 +713,14 @@ function TrackActionSheetBody({
                 surfaceColor={tokens.surface}
                 onPress={() => {
                   const id = activeTrack.album?.id;
-                  onClose();
-                  if (id) {
+                  if (!id) return;
+                  onNavigate(() => {
                     onBeforeNavigate?.();
                     router.push({
                       pathname: "/album/[id]",
                       params: { id },
                     });
-                  }
+                  });
                 }}
               />
             ) : null}

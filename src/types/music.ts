@@ -15,7 +15,7 @@ export type Track = {
 };
 export type MediaCardItem = {
   id: string;
-  kind: 'song' | 'video' | 'album' | 'playlist' | 'artist';
+  kind: "song" | "video" | "album" | "playlist" | "artist";
   title: string;
   subtitle: string;
   artworkUrl: string;
@@ -28,7 +28,7 @@ export type HomeSection = {
   id: string;
   title: string;
   strapline?: string;
-  layout: 'carousel' | 'tracks';
+  layout: "carousel" | "tracks";
   items: MediaCardItem[];
 };
 export type MoodGenreItem = {
@@ -41,7 +41,13 @@ export type ExploreData = {
   moods: MoodGenreItem[];
   topButtons: MoodGenreItem[];
 };
-export type SearchFilter = 'all' | 'songs' | 'videos' | 'albums' | 'artists' | 'playlists';
+export type SearchFilter =
+  | "all"
+  | "songs"
+  | "videos"
+  | "albums"
+  | "artists"
+  | "playlists";
 export type SearchResults = {
   tracks: Track[];
   albums: MediaCardItem[];
@@ -85,7 +91,7 @@ export type LyricLine = {
 };
 export type LyricsResult = {
   videoId: string;
-  source: 'lrclib' | 'ytmusic' | 'none';
+  source: "lrclib" | "ytmusic" | "none";
   synced: boolean;
   lines: LyricLine[];
   plainText: string;
@@ -96,12 +102,28 @@ export type LocalPlaylist = {
   artworkUrl: string | null;
   trackCount: number;
 };
+export type SavedCollection = {
+  id: string;
+  kind: "album" | "playlist";
+  title: string;
+  subtitle: string;
+  artworkUrl: string;
+  savedAt: number;
+};
+export type FollowedArtist = {
+  artistId: string;
+  name: string;
+  subtitle: string;
+  artworkUrl: string;
+  followedAt: number;
+};
+export type TrackSortMode = "recent" | "title" | "artist";
 export type DownloadRecord = {
   videoId: string;
   localUri: string;
   sizeBytes: number;
   downloadedAt: number;
 };
-export type StreamQualityPreference = 'high' | 'medium' | 'saver';
-export type ThemePreference = 'dark' | 'light' | 'system';
-export type RepeatMode = 'off' | 'all' | 'one';
+export type StreamQualityPreference = "high" | "medium" | "saver";
+export type ThemePreference = "dark" | "light" | "system";
+export type RepeatMode = "off" | "all" | "one";

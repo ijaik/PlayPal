@@ -1,30 +1,5 @@
 import type { HomeSection, Track } from "@/types/music";
 import { stripPlaylistPrefix } from "./mappers";
-const DEFAULT_SURPRISE_QUEUE_LIMIT = 16;
-export function buildExcludedTrackIds(params: {
-  downloadedTracks: readonly Track[];
-  recentHistory: readonly Track[];
-  likedTracks: readonly Track[];
-  queue: readonly Track[];
-  currentTrackId?: string | null;
-  extraExcludedIds?: readonly string[];
-}): Set<string> {
-  const excluded = new Set<string>(params.extraExcludedIds);
-  for (const list of [
-    params.downloadedTracks,
-    params.recentHistory,
-    params.likedTracks,
-    params.queue,
-  ]) {
-    for (const track of list) {
-      excluded.add(track.videoId);
-    }
-  }
-  if (params.currentTrackId) {
-    excluded.add(params.currentTrackId);
-  }
-  return excluded;
-}
 export function filterUnheardTracks(
   tracks: readonly Track[],
   excludedIds: ReadonlySet<string>,
@@ -49,16 +24,6 @@ export function shuffledCopy<T>(
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
-}
-export function pickShuffledSurpriseQueue(
-  candidates: readonly Track[],
-  excludedIds: ReadonlySet<string>,
-  limit = DEFAULT_SURPRISE_QUEUE_LIMIT,
-  rng: () => number = Math.random,
-): Track[] {
-  const unheard = filterUnheardTracks(candidates, excludedIds);
-  if (unheard.length === 0) return [];
-  return shuffledCopy(unheard, rng).slice(0, limit);
 }
 export function extractSectionTracks(sections: readonly HomeSection[]): Track[] {
   const seen = new Set<string>();

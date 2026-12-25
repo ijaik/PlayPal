@@ -53,4 +53,9 @@ export class PlayPalInnertubeCache implements Types.ICache {
       safeDeleteFile(this.safeFile(key));
     } catch {}
   }
+  clear(): void {
+    try {
+      if (this.dir.exists) this.dir.delete();
+    } catch {}
+  }
 }

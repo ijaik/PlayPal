@@ -4,7 +4,14 @@ import {
   isValidAudioFile,
   safeDeleteFile,
 } from "@/services/storage/file-utils";
-import type { DownloadRecord, LocalPlaylist, Track } from "@/types/music";
+import type {
+  DownloadRecord,
+  FollowedArtist,
+  LocalPlaylist,
+  SavedCollection,
+  Track,
+  TrackSortMode,
+} from "@/types/music";
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 const MAX_HISTORY_ROWS = 250;
 const SCHEMA_SQL = `
@@ -66,8 +73,29 @@ CREATE TABLE IF NOT EXISTS audio_cache (
 CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status);
 CREATE INDEX IF NOT EXISTS idx_playlist_tracks_order ON playlist_tracks(playlist_id, position);
 CREATE INDEX IF NOT EXISTS idx_tracks_liked ON tracks(is_liked, liked_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tracks_liked_title ON tracks(is_liked, title COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_tracks_liked_artist ON tracks(is_liked, artist_names COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_play_history_video_played ON play_history(video_id, played_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audio_cache_last_played ON audio_cache(last_played_at DESC);
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS saved_collections (
+  id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('album', 'playlist')),
+  title TEXT NOT NULL,
+  subtitle TEXT NOT NULL DEFAULT '',
+  artwork_url TEXT NOT NULL DEFAULT '',
+  saved_at INTEGER NOT NULL,
+  PRIMARY KEY (kind, id)
+);
+CREATE INDEX IF NOT EXISTS idx_saved_collections_saved_at ON saved_collections(kind, saved_at DESC);
+CREATE TABLE IF NOT EXISTS followed_artists (
+  artist_id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  subtitle TEXT NOT NULL DEFAULT '',
+  artwork_url TEXT NOT NULL DEFAULT '',
+  followed_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_followed_artists_at ON followed_artists(followed_at DESC);
+PRAGMA user_version = 2;
 `;
 async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
@@ -122,6 +150,17 @@ async function queryTracks(
   const rows = await db.getAllAsync<TrackRow>(sql, ...params);
   return rows.map(rowToTrack);
 }
+function trackOrderClause(sortMode: TrackSortMode, recentExpr: string): string {
+  if (sortMode === "title")
+    return `t.title COLLATE NOCASE ASC, ${recentExpr} DESC`;
+  if (sortMode === "artist")
+    return "t.artist_names COLLATE NOCASE ASC, t.title COLLATE NOCASE ASC";
+  return `${recentExpr} DESC`;
+}
+async function yieldIfNeeded(index: number): Promise<void> {
+  if (index > 0 && index % 25 === 0)
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
 export async function upsertTrack(track: Track): Promise<void> {
   const db = await getDatabase();
   await db.runAsync(
@@ -165,13 +204,34 @@ export async function toggleTrackLike(track: Track): Promise<boolean> {
   );
   return row?.is_liked === 1;
 }
-export async function getLikedTracks(): Promise<Track[]> {
+export async function getLikedTracksPage(
+  limit = 50,
+  offset = 0,
+  sortMode: TrackSortMode = "recent",
+): Promise<Track[]> {
   return queryTracks(
     `SELECT t.*
      FROM tracks t
      WHERE t.is_liked = 1
-     ORDER BY t.liked_at DESC`,
+     ORDER BY ${trackOrderClause(sortMode, "t.liked_at")}
+     LIMIT ? OFFSET ?`,
+    limit,
+    offset,
   );
+}
+export async function getLikedIds(): Promise<Set<string>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ video_id: string }>(
+    "SELECT video_id FROM tracks WHERE is_liked = 1",
+  );
+  return new Set(rows.map((r) => r.video_id));
+}
+export async function getLikedCount(): Promise<number> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM tracks WHERE is_liked = 1",
+  );
+  return row?.total ?? 0;
 }
 export async function recordPlayHistory(track: Track): Promise<void> {
   await upsertTrack(track);
@@ -190,13 +250,17 @@ export async function recordPlayHistory(track: Track): Promise<void> {
 export function getRecentHistory(limit = 30): Promise<Track[]> {
   return getHistoryPage(limit, 0);
 }
-export async function getHistoryPage(limit = 50, offset = 0): Promise<Track[]> {
+export async function getHistoryPage(
+  limit = 50,
+  offset = 0,
+  sortMode: TrackSortMode = "recent",
+): Promise<Track[]> {
   return queryTracks(
     `SELECT t.*, MAX(h.played_at) AS last_played
      FROM play_history h
      JOIN tracks t ON t.video_id = h.video_id
      GROUP BY t.video_id
-     ORDER BY last_played DESC
+     ORDER BY ${trackOrderClause(sortMode, "last_played")}
      LIMIT ? OFFSET ?`,
     limit,
     offset,
@@ -305,22 +369,35 @@ export async function pruneInvalidAudioCache(): Promise<void> {
     video_id: string;
     rel_path: string;
   }>("SELECT video_id, rel_path FROM audio_cache");
-  for (const row of rows) {
+  for (let i = 0; i < rows.length; i++) {
+    await yieldIfNeeded(i);
+    const row = rows[i];
     if (!isValidAudioFile(new File(Paths.document, row.rel_path)))
       await db
         .runAsync("DELETE FROM audio_cache WHERE video_id = ?", row.video_id)
         .catch(() => {});
   }
 }
+export async function getAudioCacheStats(): Promise<{
+  files: number;
+  bytes: number;
+}> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ files: number; bytes: number }>(
+    "SELECT COUNT(*) AS files, COALESCE(SUM(size_bytes), 0) AS bytes FROM audio_cache",
+  );
+  return { files: row?.files ?? 0, bytes: row?.bytes ?? 0 };
+}
 export async function getCachedTracksPage(
   limit = 50,
   offset = 0,
+  sortMode: TrackSortMode = "recent",
 ): Promise<Track[]> {
   return queryTracks(
     `SELECT t.*
      FROM audio_cache c
      JOIN tracks t ON t.video_id = c.video_id
-     ORDER BY c.last_played_at DESC, c.cached_at DESC
+     ORDER BY ${trackOrderClause(sortMode, "c.last_played_at")}, c.cached_at DESC
      LIMIT ? OFFSET ?`,
     limit,
     offset,
@@ -449,15 +526,26 @@ export async function clearAllDownloadsRecords(): Promise<void> {
   const db = await getDatabase();
   await db.runAsync("DELETE FROM downloads");
 }
-export async function cleanupStaleDownloads(): Promise<void> {
+export async function cleanupStaleDownloads(
+  olderThanMs?: number,
+  activeIds?: ReadonlySet<string>,
+): Promise<void> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{
     video_id: string;
     local_uri: string;
     status: string;
-  }>("SELECT video_id, local_uri, status FROM downloads");
-  for (const row of rows) {
+    downloaded_at: number;
+  }>("SELECT video_id, local_uri, status, downloaded_at FROM downloads");
+  for (let i = 0; i < rows.length; i++) {
+    await yieldIfNeeded(i);
+    const row = rows[i];
     if (row.status !== "completed") {
+      if (
+        activeIds?.has(row.video_id) ||
+        (typeof olderThanMs === "number" && row.downloaded_at >= olderThanMs)
+      )
+        continue;
       await db
         .runAsync("DELETE FROM downloads WHERE video_id = ?", row.video_id)
         .catch(() => {});
@@ -479,6 +567,184 @@ export async function cleanupStaleDownloads(): Promise<void> {
         .runAsync("DELETE FROM downloads WHERE video_id = ?", row.video_id)
         .catch(() => {});
   }
+}
+export async function getDownloadedIds(): Promise<Set<string>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ video_id: string }>(
+    "SELECT video_id FROM downloads WHERE status = 'completed'",
+  );
+  return new Set(rows.map((r) => r.video_id));
+}
+export async function getDownloadedCount(): Promise<number> {
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM downloads WHERE status = 'completed'",
+  );
+  return row?.total ?? 0;
+}
+export async function getDownloadedTracksPage(
+  limit = 50,
+  offset = 0,
+  sortMode: TrackSortMode = "recent",
+): Promise<Track[]> {
+  return queryTracks(
+    `SELECT t.*
+     FROM downloads d
+     JOIN tracks t ON t.video_id = d.video_id
+     WHERE d.status = 'completed'
+     ORDER BY ${trackOrderClause(sortMode, "d.downloaded_at")}
+     LIMIT ? OFFSET ?`,
+    limit,
+    offset,
+  );
+}
+export async function getRecentDownloads(
+  limit = 10,
+): Promise<(Track & { download: DownloadRecord })[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<
+    TrackRow & {
+      local_uri: string;
+      size_bytes: number;
+      downloaded_at: number;
+    }
+  >(
+    `SELECT t.*, d.local_uri, d.size_bytes, d.downloaded_at
+     FROM downloads d
+     JOIN tracks t ON t.video_id = d.video_id
+     WHERE d.status = 'completed'
+     ORDER BY d.downloaded_at DESC
+     LIMIT ?`,
+    limit,
+  );
+  return rows.map((row) => ({
+    ...rowToTrack(row),
+    download: {
+      videoId: row.video_id,
+      localUri: row.local_uri,
+      sizeBytes: row.size_bytes,
+      downloadedAt: row.downloaded_at,
+    },
+  }));
+}
+export async function getKnownTrackIds(): Promise<Set<string>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{ video_id: string }>(
+    `SELECT video_id FROM tracks WHERE is_liked = 1
+     UNION
+     SELECT video_id FROM downloads WHERE status = 'completed'
+     UNION
+     SELECT DISTINCT video_id FROM play_history`,
+  );
+  return new Set(rows.map((r) => r.video_id));
+}
+export async function getTasteSeeds(): Promise<{
+  followedArtists: FollowedArtist[];
+  likedTracks: Track[];
+  recentHistory: Track[];
+}> {
+  const [followedArtists, likedTracks, recentHistory] = await Promise.all([
+    getFollowedArtists(),
+    getLikedTracksPage(20, 0, "recent"),
+    getHistoryPage(25, 0, "recent"),
+  ]);
+  return { followedArtists, likedTracks, recentHistory };
+}
+let libraryToggleChain: Promise<unknown> = Promise.resolve();
+function runToggle<T>(work: () => Promise<T>): Promise<T> {
+  const next = libraryToggleChain.then(work, work);
+  libraryToggleChain = next.catch(() => undefined);
+  return next;
+}
+export async function toggleSavedCollection(
+  item: Omit<SavedCollection, "savedAt">,
+): Promise<boolean> {
+  return runToggle(async () => {
+    const db = await getDatabase();
+    const removed = await db.runAsync(
+      "DELETE FROM saved_collections WHERE kind = ? AND id = ?",
+      item.kind,
+      item.id,
+    );
+    if (removed.changes > 0) return false;
+    await db.runAsync(
+      `INSERT OR REPLACE INTO saved_collections (id, kind, title, subtitle, artwork_url, saved_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      item.id,
+      item.kind,
+      item.title,
+      item.subtitle,
+      item.artworkUrl,
+      Date.now(),
+    );
+    return true;
+  });
+}
+export async function getSavedCollections(): Promise<SavedCollection[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{
+    id: string;
+    kind: "album" | "playlist";
+    title: string;
+    subtitle: string;
+    artwork_url: string;
+    saved_at: number;
+  }>(
+    `SELECT id, kind, title, subtitle, artwork_url, saved_at
+     FROM saved_collections
+     ORDER BY saved_at DESC`,
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.kind,
+    title: r.title,
+    subtitle: r.subtitle,
+    artworkUrl: r.artwork_url,
+    savedAt: r.saved_at,
+  }));
+}
+export async function toggleFollowedArtist(
+  artist: Omit<FollowedArtist, "followedAt">,
+): Promise<boolean> {
+  return runToggle(async () => {
+    const db = await getDatabase();
+    const removed = await db.runAsync(
+      "DELETE FROM followed_artists WHERE artist_id = ?",
+      artist.artistId,
+    );
+    if (removed.changes > 0) return false;
+    await db.runAsync(
+      `INSERT OR REPLACE INTO followed_artists (artist_id, name, subtitle, artwork_url, followed_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      artist.artistId,
+      artist.name,
+      artist.subtitle,
+      artist.artworkUrl,
+      Date.now(),
+    );
+    return true;
+  });
+}
+export async function getFollowedArtists(): Promise<FollowedArtist[]> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<{
+    artist_id: string;
+    name: string;
+    subtitle: string;
+    artwork_url: string;
+    followed_at: number;
+  }>(
+    `SELECT artist_id, name, subtitle, artwork_url, followed_at
+     FROM followed_artists
+     ORDER BY followed_at DESC`,
+  );
+  return rows.map((r) => ({
+    artistId: r.artist_id,
+    name: r.name,
+    subtitle: r.subtitle,
+    artworkUrl: r.artwork_url,
+    followedAt: r.followed_at,
+  }));
 }
 export async function getDownloadedTracks(): Promise<
   (Track & { download: DownloadRecord })[]

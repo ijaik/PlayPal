@@ -4,6 +4,7 @@ import {
   deleteAudioCacheEntry,
   getAudioCacheEntries,
   getAudioCacheEntry,
+  getAudioCacheStats,
   touchAudioCacheEntry,
   upsertAudioCacheEntry,
   type AudioCacheEntry,
@@ -14,8 +15,15 @@ import {
   isValidAudioFile,
   safeDeleteFile,
 } from "./file-utils";
+import { settingsStorage } from "./settings";
 export const AUDIO_CACHE_DIR = "audio-cache";
-export const MAX_AUDIO_CACHE_BYTES = 2 * 1024 * 1024 * 1024;
+export const CACHE_LIMIT_OPTIONS = [
+  { key: "512mb", label: "512 MB", bytes: 512 * 1024 * 1024 },
+  { key: "1gb", label: "1 GB", bytes: 1024 * 1024 * 1024 },
+  { key: "2gb", label: "2 GB", bytes: 2 * 1024 * 1024 * 1024 },
+  { key: "5gb", label: "5 GB", bytes: 5 * 1024 * 1024 * 1024 },
+  { key: "unlimited", label: "Unlimited", bytes: 0 },
+] as const;
 let pinnedVideoId: string | null = null;
 export function setPinnedCachedTrack(videoId: string | null): void {
   pinnedVideoId = videoId;
@@ -91,17 +99,16 @@ export async function getAudioCacheUsage(): Promise<{
   bytes: number;
   files: number;
 }> {
-  const entries = await getAudioCacheEntries().catch(() => []);
-  let bytes = 0;
-  let files = 0;
-  for (const entry of entries) {
-    if (!fileIsValid(entry)) continue;
-    bytes += entry.sizeBytes;
-    files += 1;
-  }
-  return { bytes, files };
+  return getAudioCacheStats().catch(() => ({ bytes: 0, files: 0 }));
 }
-async function enforceCacheLimit(): Promise<void> {
+export async function enforceCacheLimit(): Promise<void> {
+  const limit = settingsStorage.getCacheLimitBytes();
+  if (limit <= 0) return;
+  const stats = await getAudioCacheStats().catch(() => ({
+    bytes: 0,
+    files: 0,
+  }));
+  if (stats.bytes <= limit) return;
   const entries = await getAudioCacheEntries().catch(() => []);
   const validEntries: AudioCacheEntry[] = [];
   const invalidIds: string[] = [];
@@ -112,11 +119,11 @@ async function enforceCacheLimit(): Promise<void> {
       total += entry.sizeBytes;
     } else invalidIds.push(entry.videoId);
   }
-  if (total <= MAX_AUDIO_CACHE_BYTES) return;
   for (const id of invalidIds)
     await deleteAudioCacheEntry(id).catch(() => undefined);
+  if (total <= limit) return;
   for (let i = validEntries.length - 1; i >= 0; i--) {
-    if (total <= MAX_AUDIO_CACHE_BYTES) break;
+    if (total <= limit) break;
     const entry = validEntries[i];
     if (entry.videoId === pinnedVideoId) continue;
     safeDeleteFile(fileForRelPath(entry.relPath));

@@ -1,19 +1,24 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { isDeviceOffline } from "@/lib/network";
-import { searchMusic } from "@/services/ytmusic/api";
+import { getKnownTrackIds, getTasteSeeds } from "@/services/storage/database";
+import { fetchUpNextRadio, searchMusic } from "@/services/ytmusic/api";
 import {
+  artistQueryOptions,
   exploreQueryOptions,
   homeFeedQueryOptions,
   moodBrowseQueryOptions,
   playlistQueryOptions,
 } from "@/services/ytmusic/queries";
 import {
-  buildExcludedTrackIds,
   extractPlaylistIds,
   extractSectionTracks,
-  pickShuffledSurpriseQueue,
   shuffledCopy,
 } from "@/services/ytmusic/surprise-utils";
+import {
+  buildTasteProfile,
+  diversifySurpriseQueue,
+  type TasteProfile,
+} from "@/services/ytmusic/taste-profile";
 import type { ExploreData, HomeSection, Track } from "@/types/music";
 const DISCOVERY_FALLBACK_QUERIES = [
   "Pop",
@@ -27,16 +32,79 @@ const DISCOVERY_FALLBACK_QUERIES = [
   "Metal",
 ];
 const MAX_SESSION_HISTORY = 50;
+const SURPRISE_QUEUE_LIMIT = 16;
+const MAX_PER_ARTIST = 2;
 const sessionSurprisedIds: string[] = [];
 function rememberSurprisedId(videoId: string): void {
   const existing = sessionSurprisedIds.indexOf(videoId);
-  if (existing !== -1) {
-    sessionSurprisedIds.splice(existing, 1);
-  }
+  if (existing !== -1) sessionSurprisedIds.splice(existing, 1);
   sessionSurprisedIds.push(videoId);
-  if (sessionSurprisedIds.length > MAX_SESSION_HISTORY) {
+  if (sessionSurprisedIds.length > MAX_SESSION_HISTORY)
     sessionSurprisedIds.shift();
+}
+function pickDiverse(
+  candidates: readonly Track[],
+  excludedIds: ReadonlySet<string>,
+): Track[] {
+  return diversifySurpriseQueue(
+    candidates,
+    excludedIds,
+    SURPRISE_QUEUE_LIMIT,
+    MAX_PER_ARTIST,
+  );
+}
+function collectPoolTracks(
+  pool: Track[],
+  unheardIds: Set<string>,
+  items: readonly Track[],
+  excludedIds: ReadonlySet<string>,
+): void {
+  for (const track of items) {
+    pool.push(track);
+    if (!excludedIds.has(track.videoId)) unheardIds.add(track.videoId);
   }
+}
+async function resolveFromTasteSeeds(
+  taste: TasteProfile,
+  excludedIds: ReadonlySet<string>,
+): Promise<Track[]> {
+  if (taste.seedTracks.length === 0) return [];
+  const pool: Track[] = [];
+  const unheardIds = new Set<string>();
+  for (const seed of shuffledCopy(taste.seedTracks.slice(0, 6)).slice(0, 2)) {
+    try {
+      const radio = await fetchUpNextRadio(seed.videoId);
+      collectPoolTracks(pool, unheardIds, radio, excludedIds);
+      if (unheardIds.size >= 24) break;
+    } catch {}
+  }
+  return pickDiverse(pool, excludedIds);
+}
+async function resolveFromFollowedArtists(
+  queryClient: QueryClient,
+  taste: TasteProfile,
+  excludedIds: ReadonlySet<string>,
+): Promise<Track[]> {
+  if (taste.artistIds.length === 0) return [];
+  const pool: Track[] = [];
+  const unheardIds = new Set<string>();
+  for (const artistId of shuffledCopy(taste.artistIds).slice(0, 2)) {
+    try {
+      const artist = await queryClient.query({
+        ...artistQueryOptions(artistId),
+        staleTime: "static",
+      });
+      collectPoolTracks(pool, unheardIds, artist.topTracks, excludedIds);
+      if (artist.topTracks[0]) {
+        const radio = await fetchUpNextRadio(artist.topTracks[0].videoId).catch(
+          () => [],
+        );
+        collectPoolTracks(pool, unheardIds, radio, excludedIds);
+      }
+      if (unheardIds.size >= 24) break;
+    } catch {}
+  }
+  return pickDiverse(pool, excludedIds);
 }
 async function resolveFromPlaylistIds(
   queryClient: QueryClient,
@@ -49,7 +117,7 @@ async function resolveFromPlaylistIds(
         ...playlistQueryOptions(playlistId),
         staleTime: "static",
       });
-      const picked = pickShuffledSurpriseQueue(playlist.tracks, excludedIds);
+      const picked = pickDiverse(playlist.tracks, excludedIds);
       if (picked.length > 0) return picked;
     } catch {}
   }
@@ -61,8 +129,7 @@ async function resolveFromSections(
   excludedIds: ReadonlySet<string>,
   preferPlaylists = false,
 ): Promise<Track[]> {
-  const direct = () =>
-    pickShuffledSurpriseQueue(extractSectionTracks(sections), excludedIds);
+  const direct = () => pickDiverse(extractSectionTracks(sections), excludedIds);
   const viaPlaylists = () =>
     resolveFromPlaylistIds(
       queryClient,
@@ -76,11 +143,38 @@ async function resolveFromSections(
   const directTracks = direct();
   return directTracks.length > 0 ? directTracks : viaPlaylists();
 }
-async function tryDiscoveryStrategy(
-  strategy: "mood" | "filter" | "explore",
+async function resolveFromHome(
+  queryClient: QueryClient,
+  homeFilters: readonly string[],
+  homeSections: readonly HomeSection[],
+  excludedIds: ReadonlySet<string>,
+): Promise<Track[]> {
+  const fromCurrent = pickDiverse(
+    extractSectionTracks(homeSections),
+    excludedIds,
+  );
+  if (fromCurrent.length > 0) return fromCurrent;
+  for (const filter of shuffledCopy(homeFilters).slice(0, 2)) {
+    try {
+      const filtered = await queryClient.query({
+        ...homeFeedQueryOptions(filter),
+        staleTime: "static",
+      });
+      const picked = await resolveFromSections(
+        queryClient,
+        filtered.sections,
+        excludedIds,
+        Math.random() < 0.5,
+      );
+      if (picked.length > 0) return picked;
+    } catch {}
+  }
+  return [];
+}
+async function tryExploreStrategy(
+  strategy: "mood" | "explore",
   queryClient: QueryClient,
   explore: ExploreData | null,
-  homeFilters: readonly string[],
   excludedIds: ReadonlySet<string>,
 ): Promise<Track[]> {
   if (strategy === "mood" && explore?.moods.length) {
@@ -102,64 +196,35 @@ async function tryDiscoveryStrategy(
       } catch {}
     }
   }
-  if (strategy === "filter" && homeFilters.length > 0) {
-    for (const filter of shuffledCopy(homeFilters).slice(0, 2)) {
-      try {
-        const filtered = await queryClient.query({
-          ...homeFeedQueryOptions(filter),
-          staleTime: "static",
-        });
-        const picked = await resolveFromSections(
-          queryClient,
-          filtered.sections,
-          excludedIds,
-          Math.random() < 0.5,
-        );
-        if (picked.length > 0) return picked;
-      } catch {}
-    }
-  }
-  if (strategy === "explore" && explore?.sections.length) {
+  if (strategy === "explore" && explore?.sections.length)
     return resolveFromSections(
       queryClient,
       explore.sections,
       excludedIds,
       true,
     );
-  }
   return [];
 }
-async function findUnheardDiscoveryQueue(params: {
-  queryClient: QueryClient;
-  homeFilters: readonly string[];
-  homeSections: readonly HomeSection[];
-  excludedIds: ReadonlySet<string>;
-}): Promise<Track[]> {
-  const explore = await params.queryClient
+async function resolveFromExploreFallback(
+  queryClient: QueryClient,
+  excludedIds: ReadonlySet<string>,
+): Promise<Track[]> {
+  const explore = await queryClient
     .query({ ...exploreQueryOptions(), staleTime: "static" })
     .catch(() => null);
-  for (const strategy of shuffledCopy(["mood", "filter", "explore"] as const)) {
-    const picked = await tryDiscoveryStrategy(
+  for (const strategy of shuffledCopy(["mood", "explore"] as const)) {
+    const picked = await tryExploreStrategy(
       strategy,
-      params.queryClient,
+      queryClient,
       explore,
-      params.homeFilters,
-      params.excludedIds,
+      excludedIds,
     );
     if (picked.length > 0) return picked;
   }
-  const homeUnheard = pickShuffledSurpriseQueue(
-    extractSectionTracks(params.homeSections),
-    params.excludedIds,
-  );
-  if (homeUnheard.length > 0) return homeUnheard;
   for (const query of shuffledCopy(DISCOVERY_FALLBACK_QUERIES).slice(0, 2)) {
     try {
       const searched = await searchMusic(query, "songs");
-      const picked = pickShuffledSurpriseQueue(
-        searched.tracks,
-        params.excludedIds,
-      );
+      const picked = pickDiverse(searched.tracks, excludedIds);
       if (picked.length > 0) return picked;
     } catch {}
   }
@@ -169,34 +234,50 @@ export async function discoverSurpriseQueue(params: {
   queryClient: QueryClient;
   homeFilters: readonly string[];
   homeSections: readonly HomeSection[];
-  downloadedTracks: readonly Track[];
-  recentHistory: readonly Track[];
-  likedTracks: readonly Track[];
   queue: readonly Track[];
   currentTrackId?: string | null;
 }): Promise<Track[]> {
-  if (await isDeviceOffline()) {
+  if (await isDeviceOffline())
     throw new Error(
       "You are offline. Connect to the internet to discover new music.",
     );
+  const [knownIds, seeds] = await Promise.all([
+    getKnownTrackIds(),
+    getTasteSeeds(),
+  ]);
+  const excludedIds = new Set<string>(knownIds);
+  for (const id of sessionSurprisedIds) excludedIds.add(id);
+  for (const track of params.queue) excludedIds.add(track.videoId);
+  if (params.currentTrackId) excludedIds.add(params.currentTrackId);
+  const taste = buildTasteProfile(seeds);
+  let picked: Track[] = [];
+  if (taste.hasTaste) {
+    picked = await resolveFromTasteSeeds(taste, excludedIds);
+    if (picked.length === 0)
+      picked = await resolveFromFollowedArtists(
+        params.queryClient,
+        taste,
+        excludedIds,
+      );
+    if (picked.length === 0)
+      picked = await resolveFromHome(
+        params.queryClient,
+        params.homeFilters,
+        params.homeSections,
+        excludedIds,
+      );
   }
-  const excludedIds = buildExcludedTrackIds({
-    downloadedTracks: params.downloadedTracks,
-    recentHistory: params.recentHistory,
-    likedTracks: params.likedTracks,
-    queue: params.queue,
-    currentTrackId: params.currentTrackId,
-    extraExcludedIds: sessionSurprisedIds,
-  });
-  const picked = await findUnheardDiscoveryQueue({
-    queryClient: params.queryClient,
-    homeFilters: params.homeFilters,
-    homeSections: params.homeSections,
-    excludedIds,
-  });
-  if (picked.length === 0) {
+  if (picked.length === 0)
+    picked = await resolveFromExploreFallback(params.queryClient, excludedIds);
+  if (picked.length === 0 && !taste.hasTaste)
+    picked = await resolveFromHome(
+      params.queryClient,
+      params.homeFilters,
+      params.homeSections,
+      excludedIds,
+    );
+  if (picked.length === 0)
     throw new Error("Could not find a new song right now. Please try again.");
-  }
   rememberSurprisedId(picked[0].videoId);
   return picked;
 }

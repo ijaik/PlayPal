@@ -12,6 +12,7 @@ export type NativeExtractedStream = {
 };
 declare class NewPipeExtractorNativeModule extends ExpoNativeModule {
   extractAudioStreams(videoId: string): Promise<NativeExtractedStream[]>;
+  resetExtractor(): Promise<void>;
 }
 const NativeModule =
   requireOptionalNativeModule<NewPipeExtractorNativeModule>("NewPipeExtractor");
@@ -24,4 +25,8 @@ export async function extractAudioStreams(
     );
   }
   return NativeModule.extractAudioStreams(videoId);
+}
+export async function resetExtractor(): Promise<void> {
+  if (!NativeModule) return;
+  await NativeModule.resetExtractor();
 }

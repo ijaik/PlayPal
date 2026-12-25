@@ -26,6 +26,9 @@ const foregroundAborts = new Set<AbortController>();
 let cacheQueue: Promise<unknown> = Promise.resolve();
 let cacheEpoch = 0;
 let foregroundEpoch = 0;
+export function hasActiveCacheJobs(): boolean {
+  return cacheJobs.size > 0;
+}
 export function getForegroundEpoch(): number {
   return foregroundEpoch;
 }

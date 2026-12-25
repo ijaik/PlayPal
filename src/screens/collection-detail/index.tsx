@@ -5,19 +5,29 @@ import {
   type UseQueryOptions,
 } from "@tanstack/react-query";
 import { Stack } from "expo-router";
+import { Bookmark, BookmarkCheck } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import { CollectionActionsBar } from "@/components/ui/collection-actions-bar";
+import { PressableScale } from "@/components/ui/pressable-scale";
 import {
   AsyncContentState,
   ExpoImage,
   InlineRetryBanner,
 } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
+import { cn } from "@/lib/cn";
 import { formatTrackCount } from "@/lib/format";
+import { stripPlaylistPrefix } from "@/services/ytmusic/mappers";
+import {
+  savedCollectionKey,
+  useLibraryStore,
+} from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
+import { useUiStore } from "@/stores/use-ui-store";
+import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 type CollectionDetailData = {
   title: string;
@@ -30,12 +40,16 @@ export function CollectionDetailScreen<
   TQueryKey extends QueryKey = QueryKey,
 >({
   queryOptions,
+  collectionKind,
+  collectionId,
   fallbackTitle,
   playLabel,
   unavailableText,
   showIndex = false,
 }: {
   queryOptions: UseQueryOptions<T, Error, T, TQueryKey>;
+  collectionKind?: "album" | "playlist";
+  collectionId?: string;
   fallbackTitle: string;
   playLabel: string;
   unavailableText: string;
@@ -47,8 +61,44 @@ export function CollectionDetailScreen<
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
+  const normalizedId =
+    collectionKind === "playlist" && collectionId
+      ? stripPlaylistPrefix(collectionId)
+      : (collectionId ?? "");
+  const isSaved = useLibraryStore((s) =>
+    collectionKind && normalizedId
+      ? s.savedCollectionKeys.has(
+          savedCollectionKey(collectionKind, normalizedId),
+        )
+      : false,
+  );
+  const toggleSaveCollection = useLibraryStore((s) => s.toggleSaveCollection);
+  const showToast = useUiStore((s) => s.showToast);
+  const tokens = useThemeTokens();
   const title = data?.title ?? fallbackTitle;
   const screenOptions = useMemo(() => ({ title }), [title]);
+  const handleToggleSave = () => {
+    if (!collectionKind || !normalizedId || !data) return;
+    void toggleSaveCollection({
+      id: normalizedId,
+      kind: collectionKind,
+      title: data.title,
+      subtitle: data.subtitle,
+      artworkUrl: data.artworkUrl,
+    })
+      .then((saved) =>
+        showToast({
+          message: saved ? "Saved to Library" : "Removed from Library",
+          tone: "neutral",
+        }),
+      )
+      .catch(() =>
+        showToast({
+          message: "Unable to update Library right now.",
+          tone: "error",
+        }),
+      );
+  };
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
@@ -91,15 +141,43 @@ export function CollectionDetailScreen<
                   .filter(Boolean)
                   .join(" · ")}
               </Text>
-              <CollectionActionsBar
-                className="mt-5"
-                playLabel={playLabel}
-                disabled={data.tracks.length === 0}
-                playAccessibilityLabel={`${playLabel} ${data.title}`}
-                shuffleAccessibilityLabel={`Shuffle ${data.title}`}
-                onPlay={() => void playCollection(data.tracks, false)}
-                onShuffle={() => void playCollection(data.tracks, true)}
-              />
+              <View className="mt-5 flex-row flex-wrap items-center justify-center gap-3">
+                <CollectionActionsBar
+                  playLabel={playLabel}
+                  disabled={data.tracks.length === 0}
+                  playAccessibilityLabel={`${playLabel} ${data.title}`}
+                  shuffleAccessibilityLabel={`Shuffle ${data.title}`}
+                  onPlay={() => void playCollection(data.tracks, false)}
+                  onShuffle={() => void playCollection(data.tracks, true)}
+                />
+                {collectionKind && normalizedId ? (
+                  <PressableScale
+                    onPress={handleToggleSave}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      isSaved
+                        ? `Remove ${data.title} from Library`
+                        : `Save ${data.title} to Library`
+                    }
+                    accessibilityState={{ selected: isSaved }}
+                    containerClassName={cn(
+                      "min-h-12 flex-row items-center gap-2 rounded-full border px-5 py-3",
+                      isSaved
+                        ? "border-border-strong bg-moment-soft"
+                        : "border-border bg-surface",
+                    )}
+                  >
+                    {isSaved ? (
+                      <BookmarkCheck size={16} color={tokens.primary} />
+                    ) : (
+                      <Bookmark size={16} color={tokens.foreground} />
+                    )}
+                    <Text className="text-xs font-bold text-foreground">
+                      {isSaved ? "Saved" : "Save"}
+                    </Text>
+                  </PressableScale>
+                ) : null}
+              </View>
             </View>
           }
           ListEmptyComponent={

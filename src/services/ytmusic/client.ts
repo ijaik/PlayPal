@@ -26,3 +26,8 @@ export async function getParser(): Promise<typeof YTMParser> {
   if (!parserRef) await getInnertube();
   return parserRef!;
 }
+export function resetInnertubeSession(): void {
+  innertubePromise = null;
+  parserRef = null;
+  sessionCache.clear();
+}

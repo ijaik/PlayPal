@@ -3,18 +3,26 @@ import { create } from "zustand";
 import { formatTrackCount } from "@/lib/format";
 import { libraryKeys, queryClient } from "@/lib/query-client";
 import { playbackController } from "@/services/audio/playback-controller";
-import { removeCachedEntry } from "@/services/storage/audio-cache";
+import {
+  enforceCacheLimit,
+  removeCachedEntry,
+} from "@/services/storage/audio-cache";
 import {
   addTrackToLocalPlaylist,
   createLocalPlaylist,
   deleteLocalPlaylist,
-  getDownloadedTracks,
-  getLikedTracks,
+  getDownloadedIds,
+  getFollowedArtists,
+  getLikedIds,
   getLocalPlaylists,
+  getRecentDownloads,
   getRecentHistory,
+  getSavedCollections,
   recordPlayHistory,
   removeTrackFromLocalPlaylist,
   renameLocalPlaylist,
+  toggleFollowedArtist,
+  toggleSavedCollection,
   toggleTrackLike,
 } from "@/services/storage/database";
 import {
@@ -26,33 +34,48 @@ import {
   sweepIncompleteFiles,
 } from "@/services/storage/downloads";
 import { settingsStorage } from "@/services/storage/settings";
+import { stripPlaylistPrefix } from "@/services/ytmusic/mappers";
 import { ytmusicKeys } from "@/services/ytmusic/queries";
 import { useUiStore } from "@/stores/use-ui-store";
 import type {
   DownloadRecord,
+  FollowedArtist,
   LocalPlaylist,
+  SavedCollection,
   StreamQualityPreference,
   ThemePreference,
   Track,
 } from "@/types/music";
 type DownloadResult = { ok: boolean; skipped?: boolean; error?: string };
 export type BulkDownloadProgress = { done: number; total: number };
+export const savedCollectionKey = (
+  kind: "album" | "playlist",
+  id: string,
+): string => `${kind}:${id}`;
 let mutationEpoch = 0;
 let likedEpoch = 0;
 let playlistsEpoch = 0;
 let downloadsEpoch = 0;
+let savedEpoch = 0;
+let followedEpoch = 0;
 type LibraryState = {
   hydrated: boolean;
   theme: ThemePreference;
   quality: StreamQualityPreference;
   autoRadio: boolean;
   cacheSongs: boolean;
+  cacheLimitBytes: number;
   likedIds: Set<string>;
+  likedCount: number;
   downloadedIds: Set<string>;
-  likedTracks: Track[];
+  downloadedCount: number;
   localPlaylists: LocalPlaylist[];
   recentHistory: Track[];
-  downloadedTracks: (Track & { download: DownloadRecord })[];
+  recentDownloads: (Track & { download: DownloadRecord })[];
+  savedCollections: SavedCollection[];
+  savedCollectionKeys: Set<string>;
+  followedArtists: FollowedArtist[];
+  followedArtistIds: Set<string>;
   downloadProgress: Record<string, number>;
   bulkDownload: BulkDownloadProgress | null;
   recentSearches: string[];
@@ -61,6 +84,7 @@ type LibraryState = {
   setQuality: (quality: StreamQualityPreference) => void;
   setAutoRadio: (enabled: boolean) => void;
   setCacheSongs: (enabled: boolean) => void;
+  setCacheLimitBytes: (bytes: number) => void;
   toggleLike: (track: Track) => Promise<boolean>;
   isLiked: (videoId: string) => boolean;
   logHistory: (track: Track) => Promise<void>;
@@ -69,6 +93,12 @@ type LibraryState = {
   renamePlaylist: (playlistId: number, name: string) => Promise<void>;
   addToPlaylist: (playlistId: number, track: Track) => Promise<void>;
   removeFromPlaylist: (playlistId: number, videoId: string) => Promise<void>;
+  toggleSaveCollection: (
+    item: Omit<SavedCollection, "savedAt">,
+  ) => Promise<boolean>;
+  toggleFollowArtist: (
+    artist: Omit<FollowedArtist, "followedAt">,
+  ) => Promise<boolean>;
   startDownload: (track: Track) => Promise<DownloadResult>;
   startBulkDownload: (tracks: readonly Track[]) => Promise<{
     failed: number;
@@ -87,21 +117,45 @@ function applyUniwindTheme(theme: ThemePreference): void {
     Uniwind.setTheme(theme);
   } catch {}
 }
-async function fetchCollectionsSnapshot() {
-  const [likedTracks, localPlaylists, recentHistory, downloadedTracks] =
-    await Promise.all([
-      getLikedTracks(),
-      getLocalPlaylists(),
-      getRecentHistory(25),
-      getDownloadedTracks(),
-    ]);
+async function fetchDownloadsSnapshot() {
+  const [downloadedIds, recentDownloads] = await Promise.all([
+    getDownloadedIds(),
+    getRecentDownloads(10),
+  ]);
   return {
-    likedIds: new Set(likedTracks.map((t) => t.videoId)),
-    downloadedIds: new Set(downloadedTracks.map((d) => d.videoId)),
-    likedTracks,
+    downloadedIds,
+    downloadedCount: downloadedIds.size,
+    recentDownloads,
+  };
+}
+async function fetchCollectionsSnapshot() {
+  const [
+    likedIds,
+    downloads,
     localPlaylists,
     recentHistory,
-    downloadedTracks,
+    savedCollections,
+    followedArtists,
+  ] = await Promise.all([
+    getLikedIds(),
+    fetchDownloadsSnapshot(),
+    getLocalPlaylists(),
+    getRecentHistory(25),
+    getSavedCollections(),
+    getFollowedArtists(),
+  ]);
+  return {
+    likedIds,
+    likedCount: likedIds.size,
+    ...downloads,
+    localPlaylists,
+    recentHistory,
+    savedCollections,
+    savedCollectionKeys: new Set(
+      savedCollections.map((c) => savedCollectionKey(c.kind, c.id)),
+    ),
+    followedArtists,
+    followedArtistIds: new Set(followedArtists.map((a) => a.artistId)),
   };
 }
 export const useLibraryStore = create<LibraryState>((set, get) => ({
@@ -110,12 +164,18 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   quality: "high",
   autoRadio: true,
   cacheSongs: true,
+  cacheLimitBytes: settingsStorage.getCacheLimitBytes(),
   likedIds: new Set<string>(),
+  likedCount: 0,
   downloadedIds: new Set<string>(),
-  likedTracks: [],
+  downloadedCount: 0,
   localPlaylists: [],
   recentHistory: [],
-  downloadedTracks: [],
+  recentDownloads: [],
+  savedCollections: [],
+  savedCollectionKeys: new Set<string>(),
+  followedArtists: [],
+  followedArtistIds: new Set<string>(),
   downloadProgress: {},
   bulkDownload: null,
   recentSearches: [],
@@ -124,6 +184,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const quality = settingsStorage.getQuality();
     const autoRadio = settingsStorage.getAutoRadio();
     const cacheSongs = settingsStorage.getCacheSongs();
+    const cacheLimitBytes = settingsStorage.getCacheLimitBytes();
     const recentSearches = settingsStorage.getRecentSearches();
     applyUniwindTheme(theme);
     set({
@@ -131,11 +192,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       quality,
       autoRadio,
       cacheSongs,
+      cacheLimitBytes,
       recentSearches,
     });
-    try {
-      await sweepIncompleteFiles();
-    } catch {}
     const startEpoch = mutationEpoch;
     try {
       const snapshot = await fetchCollectionsSnapshot();
@@ -144,6 +203,20 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     } catch {
       set({ hydrated: true });
     }
+    setTimeout(() => {
+      const sweepEpoch = downloadsEpoch;
+      void sweepIncompleteFiles()
+        .then(async () => {
+          void queryClient.invalidateQueries({ queryKey: libraryKeys.cached });
+          if (sweepEpoch !== downloadsEpoch) return;
+          const downloads = await fetchDownloadsSnapshot();
+          if (sweepEpoch === downloadsEpoch) set(downloads);
+          void queryClient.invalidateQueries({
+            queryKey: libraryKeys.downloads,
+          });
+        })
+        .catch(() => {});
+    }, 1500);
   },
   setTheme: (theme) => {
     settingsStorage.setTheme(theme);
@@ -163,17 +236,23 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     if (!enabled) cancelCacheJobs();
     set({ cacheSongs: enabled });
   },
+  setCacheLimitBytes: (bytes) => {
+    settingsStorage.setCacheLimitBytes(bytes);
+    const normalized = settingsStorage.getCacheLimitBytes();
+    set({ cacheLimitBytes: normalized });
+    if (normalized > 0)
+      void enforceCacheLimit().then(() =>
+        queryClient.invalidateQueries({ queryKey: libraryKeys.cached }),
+      );
+  },
   toggleLike: async (track) => {
     mutationEpoch++;
     const epoch = ++likedEpoch;
     const liked = await toggleTrackLike(track);
     playbackController.updateTrackLiked(track.videoId, liked);
-    const likedTracks = await getLikedTracks();
-    if (epoch === likedEpoch)
-      set({
-        likedIds: new Set(likedTracks.map((t) => t.videoId)),
-        likedTracks,
-      });
+    const likedIds = await getLikedIds();
+    if (epoch === likedEpoch) set({ likedIds, likedCount: likedIds.size });
+    void queryClient.invalidateQueries({ queryKey: libraryKeys.liked });
     return liked;
   },
   isLiked: (videoId) => get().likedIds.has(videoId),
@@ -235,6 +314,34 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       queryKey: ytmusicKeys.localPlaylist(playlistId),
     });
   },
+  toggleSaveCollection: async (item) => {
+    mutationEpoch++;
+    const epoch = ++savedEpoch;
+    const id =
+      item.kind === "playlist" ? stripPlaylistPrefix(item.id) : item.id;
+    const saved = await toggleSavedCollection({ ...item, id });
+    const savedCollections = await getSavedCollections();
+    if (epoch === savedEpoch)
+      set({
+        savedCollections,
+        savedCollectionKeys: new Set(
+          savedCollections.map((c) => savedCollectionKey(c.kind, c.id)),
+        ),
+      });
+    return saved;
+  },
+  toggleFollowArtist: async (artist) => {
+    mutationEpoch++;
+    const epoch = ++followedEpoch;
+    const followed = await toggleFollowedArtist(artist);
+    const followedArtists = await getFollowedArtists();
+    if (epoch === followedEpoch)
+      set({
+        followedArtists,
+        followedArtistIds: new Set(followedArtists.map((a) => a.artistId)),
+      });
+    return followed;
+  },
   startDownload: async (track) => {
     if (track.videoId in get().downloadProgress)
       return { ok: true, skipped: true };
@@ -253,18 +360,15 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         }));
       });
       const epoch = ++downloadsEpoch;
-      const downloadedTracks = await getDownloadedTracks();
+      const downloads = await fetchDownloadsSnapshot();
       mutationEpoch++;
       set((s) => {
         const nextProgress = { ...s.downloadProgress };
         delete nextProgress[track.videoId];
         if (epoch !== downloadsEpoch) return { downloadProgress: nextProgress };
-        return {
-          downloadedTracks,
-          downloadedIds: new Set(downloadedTracks.map((d) => d.videoId)),
-          downloadProgress: nextProgress,
-        };
+        return { ...downloads, downloadProgress: nextProgress };
       });
+      void queryClient.invalidateQueries({ queryKey: libraryKeys.downloads });
       return { ok: true };
     } catch (err) {
       const message =
@@ -314,23 +418,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     mutationEpoch++;
     const epoch = ++downloadsEpoch;
     await removeOfflineDownload(videoId, localUri);
-    const downloadedTracks = await getDownloadedTracks();
-    if (epoch === downloadsEpoch)
-      set({
-        downloadedTracks,
-        downloadedIds: new Set(downloadedTracks.map((d) => d.videoId)),
-      });
+    const downloads = await fetchDownloadsSnapshot();
+    if (epoch === downloadsEpoch) set(downloads);
+    void queryClient.invalidateQueries({ queryKey: libraryKeys.downloads });
   },
   clearDownloads: async () => {
     mutationEpoch++;
     const epoch = ++downloadsEpoch;
     await removeAllOfflineDownloads();
-    const downloadedTracks = await getDownloadedTracks();
-    if (epoch === downloadsEpoch)
-      set({
-        downloadedTracks,
-        downloadedIds: new Set(downloadedTracks.map((d) => d.videoId)),
-      });
+    const downloads = await fetchDownloadsSnapshot();
+    if (epoch === downloadsEpoch) set(downloads);
+    void queryClient.invalidateQueries({ queryKey: libraryKeys.downloads });
   },
   removeCachedTrack: async (videoId) => {
     await removeCachedEntry(videoId);

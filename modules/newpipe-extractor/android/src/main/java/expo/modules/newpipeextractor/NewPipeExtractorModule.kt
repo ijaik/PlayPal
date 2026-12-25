@@ -12,6 +12,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
+import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
+import org.schabi.newpipe.extractor.exceptions.ParsingException
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.AudioStream
@@ -38,6 +44,37 @@ class NewPipeExtractorModule : Module() {
       NewPipe.init(OkHttpDownloader.getInstance(), Localization.DEFAULT, ContentCountry.DEFAULT)
       initialized = true
     }
+  }
+  @Synchronized
+  private fun resetLocked() {
+    OkHttpDownloader.resetInstance()
+    NewPipe.init(OkHttpDownloader.getInstance(), Localization.DEFAULT, ContentCountry.DEFAULT)
+    initialized = true
+  }
+  private fun mapExtractorError(error: Exception): CodedException {
+    if (isNetworkOffline() || isNetworkCause(error)) return NetworkOfflineException(error)
+    val chain = generateSequence<Throwable>(error) { it.cause }.toList()
+    if (chain.any { it is ReCaptchaException })
+      return CodedException("ERR_RECAPTCHA_429", "YouTube rate-limited requests (429).", error)
+    if (chain.any {
+        it is AgeRestrictedContentException ||
+          it is GeographicRestrictionException ||
+          it is ContentNotAvailableException
+      })
+      return CodedException(
+        "ERR_CONTENT_UNAVAILABLE",
+        error.message ?: "This song is unavailable on YouTube Music.",
+        error
+      )
+    val msg = chain.mapNotNull { it.message }.joinToString(" ")
+    val codeHint = when {
+      msg.contains("429") -> " (429)"
+      msg.contains("403") -> " (403)"
+      else -> ""
+    }
+    if (chain.any { it is ParsingException || it is ExtractionException })
+      return CodedException("ERR_EXTRACTION_FAILED", "Stream extraction failed$codeHint.", error)
+    return CodedException("ERR_EXTRACTION_FAILED", error.message ?: "Stream extraction failed$codeHint.", error)
   }
   private fun isNetworkOffline(): Boolean {
     return try {
@@ -128,6 +165,11 @@ class NewPipeExtractorModule : Module() {
   }
   override fun definition() = ModuleDefinition {
     Name("NewPipeExtractor")
+    AsyncFunction("resetExtractor").Coroutine<Unit> {
+      withContext(Dispatchers.IO) {
+        resetLocked()
+      }
+    }
     AsyncFunction("extractAudioStreams") Coroutine { videoId: String ->
       withContext(Dispatchers.IO) {
         if (!VIDEO_ID_REGEX.matches(videoId))
@@ -150,9 +192,7 @@ class NewPipeExtractorModule : Module() {
           } catch (err: CancellationException) {
             throw err
           } catch (err: Exception) {
-            if (isNetworkOffline() || isNetworkCause(err))
-              throw NetworkOfflineException(err)
-            throw err
+            throw mapExtractorError(err)
           }
           val candidates = mutableListOf<Map<String, Any?>>()
           for (audioStream in streamInfo.audioStreams) {

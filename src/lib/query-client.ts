@@ -6,6 +6,8 @@ import {
 import { AppState, type AppStateStatus } from "react-native";
 import { isDeviceOffline, subscribeNetworkState } from "@/lib/network";
 export const libraryKeys = {
+  liked: ["library", "liked"] as const,
+  downloads: ["library", "downloads"] as const,
   cached: ["library", "cached"] as const,
   cachedCount: ["library", "cached", "count"] as const,
   cachedUsage: ["library", "cached", "usage"] as const,

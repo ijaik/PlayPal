@@ -6,6 +6,7 @@ import {
   Music2,
   Play,
 } from "lucide-react-native";
+import { memo } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useShallow } from "zustand/react/shallow";
 import { EqualizerBars } from "@/components/ui/equalizer-bars";
@@ -24,7 +25,7 @@ type TrackRowProps = {
   onMorePress?: (track: Track) => void;
   className?: string;
 };
-export function TrackRow({
+export const TrackRow = memo(function TrackRow({
   track,
   index,
   showIndex = false,
@@ -140,12 +141,10 @@ export function TrackRow({
           accessibilityState={{ selected: isLiked }}
           onPress={() => {
             void toggleLike(track).catch(() =>
-              useUiStore
-                .getState()
-                .showToast({
-                  message: "Unable to update like.",
-                  tone: "error",
-                }),
+              useUiStore.getState().showToast({
+                message: "Unable to update like.",
+                tone: "error",
+              }),
             );
           }}
           className="h-11 w-11 items-center justify-center rounded-full active:bg-surface-elevated"
@@ -174,4 +173,4 @@ export function TrackRow({
       </View>
     </Pressable>
   );
-}
+});

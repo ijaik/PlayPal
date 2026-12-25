@@ -1,11 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import type { HomeSection, Track } from "@/types/music";
 import {
-  buildExcludedTrackIds,
   extractPlaylistIds,
   extractSectionTracks,
   filterUnheardTracks,
-  pickShuffledSurpriseQueue,
 } from "./surprise-utils";
 function makeTrack(videoId: string): Track {
   return {
@@ -19,15 +17,8 @@ function makeTrack(videoId: string): Track {
   };
 }
 describe("Surprise discovery helpers", () => {
-  it("excludes downloaded, liked, history, queue, and active tracks", () => {
-    const excluded = buildExcludedTrackIds({
-      downloadedTracks: [makeTrack("dl1")],
-      recentHistory: [makeTrack("hist1")],
-      likedTracks: [makeTrack("like1")],
-      queue: [makeTrack("q1")],
-      currentTrackId: "cur1",
-      extraExcludedIds: ["sess1"],
-    });
+  it("filters out excluded and duplicate tracks", () => {
+    const excluded = new Set(["dl1", "hist1", "like1", "q1", "cur1", "sess1"]);
     const unheard = filterUnheardTracks(
       [
         makeTrack("dl1"),
@@ -43,20 +34,6 @@ describe("Surprise discovery helpers", () => {
       excluded,
     );
     expect(unheard.map((t) => t.videoId)).toEqual(["fresh1", "fresh2"]);
-  });
-  it("builds a bounded surprise queue only from unheard candidates", () => {
-    const excluded = new Set(["old1", "old2"]);
-    const candidates = [
-      makeTrack("old1"),
-      makeTrack("new1"),
-      makeTrack("old2"),
-      makeTrack("new2"),
-      makeTrack("new3"),
-    ];
-    const queue = pickShuffledSurpriseQueue(candidates, excluded, 2, () => 0);
-    expect(queue).toHaveLength(2);
-    expect(queue.every((t) => !excluded.has(t.videoId))).toBe(true);
-    expect(pickShuffledSurpriseQueue([makeTrack("old1")], excluded)).toEqual([]);
   });
   it("extracts distinct tracks and clean playlist ids from sections", () => {
     const t1 = makeTrack("v1");

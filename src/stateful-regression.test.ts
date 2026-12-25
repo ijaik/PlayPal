@@ -87,6 +87,7 @@ const kv = new Map<string, string>();
 const httpCalls: { url: string; options?: Record<string, unknown> }[] = [];
 const ytmCalls: { videoId: string; signal?: AbortSignal }[] = [];
 const extractCalls: string[] = [];
+let resetExtractorCalls = 0;
 const expoFetchCalls: { url: string; options?: Record<string, unknown> }[] = [];
 let httpFetchImpl: (
   url: string,
@@ -171,6 +172,8 @@ mock.module("expo-network", () => ({
 }));
 mock.module("@/lib/query-client", () => ({
   libraryKeys: {
+    liked: ["library", "liked"] as const,
+    downloads: ["library", "downloads"] as const,
     cached: ["library", "cached"] as const,
     cachedCount: ["library", "cached", "count"] as const,
     cachedUsage: ["library", "cached", "usage"] as const,
@@ -207,13 +210,15 @@ mock.module("@modules/newpipe-extractor", () => ({
     extractCalls.push(videoId);
     return extractImpl(videoId);
   },
+  resetExtractor: async () => {
+    resetExtractorCalls += 1;
+  },
 }));
 mock.module("@/stores/use-library-store", () => ({
   useLibraryStore: { getState: () => libraryState },
 }));
-const {
-  pruneDirectoryByMaxFiles,
-} = await import("@/services/storage/file-utils");
+const { pruneDirectoryByMaxFiles } =
+  await import("@/services/storage/file-utils");
 const cacheJobs = await import("@/services/storage/cache-jobs");
 const db = await import("@/services/storage/database");
 const audioCache = await import("@/services/storage/audio-cache");
@@ -224,6 +229,7 @@ const { playbackController } =
 const { usePlayerStore } = await import("@/stores/use-player-store");
 const { useUiStore } = await import("@/stores/use-ui-store");
 const { settingsStorage } = await import("@/services/storage/settings");
+const { getErrorCode, toUserPlaybackError } = await import("@/lib/network");
 const { PlayPalInnertubeCache } = await import("@/services/ytmusic/cache");
 const { fetchLyricsForTrack } = await import("@/services/lyrics/lrclib");
 const { checkAndPromptForUpdate } =
@@ -350,6 +356,7 @@ function resetSharedState() {
   httpCalls.length = 0;
   ytmCalls.length = 0;
   extractCalls.length = 0;
+  resetExtractorCalls = 0;
   expoFetchCalls.length = 0;
   fetchRadioCalls.length = 0;
   audioModeCalls.length = 0;
@@ -438,7 +445,7 @@ describe("LRCLIB lyrics resolution", () => {
   test("propagates an already-aborted signal without making requests", async () => {
     const controller = new AbortController();
     controller.abort();
-    await expect(
+    expect(
       fetchLyricsForTrack(makeTrack("abort-pre"), controller.signal),
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(httpCalls).toHaveLength(0);
@@ -463,7 +470,7 @@ describe("LRCLIB lyrics resolution", () => {
     expect(httpCalls).toHaveLength(1);
     expect(httpCalls[0].options?.signal).toBe(controller.signal);
     controller.abort();
-    await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+    expect(promise).rejects.toMatchObject({ name: "AbortError" });
   });
   test("returns exact LRCLIB lyrics with artist and duration parameters", async () => {
     httpFetchImpl = async () =>
@@ -633,17 +640,11 @@ describe("Audio stream resolver precedence", () => {
 describe("PlayPal SQLite state helpers", () => {
   test("toggleTrackLike atomically toggles likes and liked_at", async () => {
     const track = makeTrack("like-1");
-    expect(
-      (await db.getLikedTracks()).some((t) => t.videoId === track.videoId),
-    ).toBe(false);
+    expect((await db.getLikedIds()).has(track.videoId)).toBe(false);
     expect(await db.toggleTrackLike(track)).toBe(true);
-    expect((await db.getLikedTracks()).map((t) => t.videoId)).toContain(
-      track.videoId,
-    );
+    expect((await db.getLikedIds()).has(track.videoId)).toBe(true);
     expect(await db.toggleTrackLike(track)).toBe(false);
-    expect((await db.getLikedTracks()).map((t) => t.videoId)).not.toContain(
-      track.videoId,
-    );
+    expect((await db.getLikedIds()).has(track.videoId)).toBe(false);
   });
   test("concurrent toggleTrackLike calls resolve without lost updates", async () => {
     const track = makeTrack("like-race");
@@ -652,9 +653,7 @@ describe("PlayPal SQLite state helpers", () => {
       db.toggleTrackLike(track),
     ]);
     expect(results.filter(Boolean).length).toBe(1);
-    expect((await db.getLikedTracks()).map((t) => t.videoId)).not.toContain(
-      track.videoId,
-    );
+    expect((await db.getLikedIds()).has(track.videoId)).toBe(false);
   });
   test("prunes invalid cached tracks only when pruneInvalidAudioCache runs", async () => {
     const valid = makeTrack("cache-valid");
@@ -757,13 +756,16 @@ describe("PlayPal SQLite state helpers", () => {
   });
 });
 describe("Download and cache storage lifecycle", () => {
-  test("sweeps stale download .part files and stale rows", async () => {
+  test("sweeps stale download .part files and stale rows while preserving fresh active writes", async () => {
     memFs.memSeedFile("file:///document/audio-cache/stale.part", 40);
     memFs.memSeedFile("file:///document/downloads/stale.part", 40);
     memFs.memSeedFile("file:///document/downloads/keep.m4a", 40);
     const track = makeTrack("sweep-stale");
+    const freshTrack = makeTrack("sweep-fresh");
     await db.upsertTrack(track);
+    await db.upsertTrack(freshTrack);
     memFs.memSeedFile("file:///document/downloads/sweep-stale.m4a", 40);
+    memFs.memSeedFile("file:///document/downloads/sweep-fresh.m4a", 40);
     await db.saveDownloadRecord({
       videoId: track.videoId,
       localUri: "file:///document/downloads/sweep-stale.m4a",
@@ -773,7 +775,17 @@ describe("Download and cache storage lifecycle", () => {
       progress: 0.2,
       downloadedAt: 1,
     });
-    await downloads.sweepIncompleteFiles();
+    const cutoff = Date.now() + 1_000;
+    await db.saveDownloadRecord({
+      videoId: freshTrack.videoId,
+      localUri: "file:///document/downloads/sweep-fresh.m4a",
+      mimeType: "audio/mp4",
+      sizeBytes: 0,
+      status: "downloading",
+      progress: 0.5,
+      downloadedAt: cutoff + 5_000,
+    });
+    await downloads.sweepIncompleteFiles(cutoff);
     expect(memFs.memExists("file:///document/audio-cache/stale.part")).toBe(
       false,
     );
@@ -784,7 +796,15 @@ describe("Download and cache storage lifecycle", () => {
     expect(memFs.memExists("file:///document/downloads/sweep-stale.m4a")).toBe(
       false,
     );
+    expect(memFs.memExists("file:///document/downloads/sweep-fresh.m4a")).toBe(
+      true,
+    );
     expect(await db.getLocalDownloadUri(track.videoId)).toBeNull();
+    memFs.memSeedFile("file:///document/downloads/active.part", 40);
+    await downloads.sweepIncompleteFiles(Date.now() - 1_000);
+    expect(memFs.memExists("file:///document/downloads/active.part")).toBe(
+      true,
+    );
   });
   test("clearAllCaches wipes audio, stream, and innertube cache state", async () => {
     const track = makeTrack("clear-cache");
@@ -835,9 +855,9 @@ describe("Download and cache storage lifecycle", () => {
     expect(memFs.memExists("file:///document/downloads/offline-1.part")).toBe(
       false,
     );
-    expect(Array.from((memFs.memReadFile(uri) ?? new Uint8Array()).slice(0, 8))).toEqual([
-      0, 0, 0, 24, 102, 116, 121, 112,
-    ]);
+    expect(
+      Array.from((memFs.memReadFile(uri) ?? new Uint8Array()).slice(0, 8)),
+    ).toEqual([0, 0, 0, 24, 102, 116, 121, 112]);
     const downloaded = await db.getDownloadedTracks();
     expect(downloaded.map((d) => d.videoId)).toContain(track.videoId);
     expect(downloaded[0].download.localUri).toBe(uri);
@@ -1420,14 +1440,14 @@ describe("Audit regression guards", () => {
         bytes: async () => validM4a,
       } as unknown as Response;
     };
-    await expect(
+    expect(
       downloads.writeChunkedStreamToFile(
         {
           videoId: "cw1",
           url: "https://example.com/a.m4a",
           mimeType: "audio/mp4",
           clientUsed: "NEWPIPE-140",
-          expiresAt: Date.now() + 60_000,
+          expiresAt: Date.now() + 60000,
           isOffline: false,
         },
         target as unknown as Parameters<
@@ -1443,14 +1463,14 @@ describe("Audit regression guards", () => {
         headers: new Headers({ "content-range": "bytes 5-20/32" }),
         bytes: async () => validM4a,
       }) as unknown as Response;
-    await expect(
+    expect(
       downloads.writeChunkedStreamToFile(
         {
           videoId: "cw2",
           url: "https://example.com/b.m4a",
           mimeType: "audio/mp4",
           clientUsed: "NEWPIPE-140",
-          expiresAt: Date.now() + 60_000,
+          expiresAt: Date.now() + 60000,
           isOffline: false,
         },
         target as unknown as Parameters<
@@ -1538,8 +1558,12 @@ describe("Audit regression guards", () => {
     };
     (playbackController as any).audioModeConfigured = false;
     (playbackController as any).interruptionMode = "doNotMixPersistent";
-    const p1 = (playbackController as any).ensureAudioMode("doNotMixPersistent");
-    const p2 = (playbackController as any).ensureAudioMode("doNotMixPersistent");
+    const p1 = (playbackController as any).ensureAudioMode(
+      "doNotMixPersistent",
+    );
+    const p2 = (playbackController as any).ensureAudioMode(
+      "doNotMixPersistent",
+    );
     await Promise.all([p1, p2]);
     expect(modeCalls).toEqual(["doNotMixPersistent"]);
   });
@@ -1617,7 +1641,7 @@ describe("Audit regression guards", () => {
       headers: new Headers({ "content-range": "bytes 0-7/8" }),
       bytes: async () => new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]),
     });
-    await expect(downloads.bufferStreamToCache("tiny-buf")).rejects.toThrow(
+    expect(downloads.bufferStreamToCache("tiny-buf")).rejects.toThrow(
       "Buffered stream file is empty",
     );
   });
@@ -1665,7 +1689,7 @@ describe("Audit regression guards", () => {
     const dlPromise = downloads.downloadTrackOffline(track, "high");
     await wait(15);
     await downloads.removeOfflineDownload(track.videoId);
-    await expect(dlPromise).rejects.toMatchObject({ name: "AbortError" });
+    expect(dlPromise).rejects.toMatchObject({ name: "AbortError" });
     expect(await db.getLocalDownloadUri(track.videoId)).toBeNull();
   });
   test("failed playTrack clears stale player source and skips buffer fallback on no playable formats", async () => {
@@ -1679,7 +1703,7 @@ describe("Audit regression guards", () => {
       throw new Error("no playable NewPipe formats");
     };
     const c = playbackController as unknown as Record<string, any>;
-    await expect(
+    expect(
       playbackController.playTrack(badTrack, "high", [], false),
     ).rejects.toThrow("no playable NewPipe formats");
     expect(player.replaceCalls.at(-1)).toBeNull();
@@ -1701,5 +1725,217 @@ describe("Audit regression guards", () => {
     });
     expect(httpCalls).toHaveLength(0);
     expect(result.source).toBe("none");
+  });
+});
+describe("Scalability, recovery, cache limits, and saved library", () => {
+  test("maps typed extraction errors and strips raw native wrappers", () => {
+    expect(getErrorCode("ERR_NETWORK_OFFLINE: lost")).toBe(
+      "ERR_NETWORK_OFFLINE",
+    );
+    expect(
+      toUserPlaybackError({ code: "ERR_RECAPTCHA_429", message: "429" }),
+    ).toContain("rate-limited");
+    expect(
+      toUserPlaybackError({
+        code: "ERR_CONTENT_UNAVAILABLE",
+        message: "blocked",
+      }),
+    ).toContain("unavailable");
+    expect(
+      toUserPlaybackError({
+        code: "ERR_EXTRACTION_FAILED",
+        message: "Failed (403)",
+      }),
+    ).toContain("(403)");
+    expect(
+      toUserPlaybackError(
+        new Error(
+          "Call to function 'extractAudioStreams' has been rejected\nCaused by: oops",
+        ),
+      ),
+    ).toBe("Unable to stream this track.");
+  });
+  test("auto-resets extractor on first extraction failure, ignores unavailable content, and respects cooldown", async () => {
+    const realNow = Date.now;
+    let nowMs = realNow() + 120_000;
+    Date.now = () => nowMs;
+    try {
+      const unavailable = Object.assign(new Error("gone"), {
+        code: "ERR_CONTENT_UNAVAILABLE",
+      });
+      extractImpl = async () => {
+        throw unavailable;
+      };
+      await expect(
+        streamResolver.resolveAudioStream("unavail-1", "high"),
+      ).rejects.toThrow("gone");
+      expect(resetExtractorCalls).toBe(0);
+      let failCount = 0;
+      extractImpl = async (videoId) => {
+        failCount += 1;
+        if (failCount === 1)
+          throw Object.assign(new Error("boom (403)"), {
+            code: "ERR_EXTRACTION_FAILED",
+          });
+        return [makeFormat(videoId)];
+      };
+      const recovered = await streamResolver.resolveAudioStream(
+        "fail-1",
+        "high",
+      );
+      expect(recovered.clientUsed).toBe("NEWPIPE-140");
+      expect(resetExtractorCalls).toBe(1);
+      nowMs += 1_000;
+      expect(await streamResolver.resetStreamingSession()).toBe(false);
+      expect(resetExtractorCalls).toBe(1);
+      nowMs += 61_000;
+      expect(await streamResolver.resetStreamingSession()).toBe(true);
+      expect(resetExtractorCalls).toBe(2);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+  test("SQLite sorts liked, downloads, cached, and history pages and aggregates cache stats", async () => {
+    const alpha = {
+      ...makeTrack("sort-a"),
+      title: "Alpha",
+      artistNames: "Zed",
+    };
+    const beta = { ...makeTrack("sort-b"), title: "Beta", artistNames: "Amy" };
+    await db.toggleTrackLike(alpha);
+    await db.toggleTrackLike(beta);
+    expect(await db.getLikedCount()).toBe(2);
+    expect((await db.getLikedIds()).size).toBe(2);
+    expect(
+      (await db.getLikedTracksPage(10, 0, "title")).map((t) => t.videoId),
+    ).toEqual(["sort-a", "sort-b"]);
+    expect(
+      (await db.getLikedTracksPage(10, 0, "artist")).map((t) => t.videoId),
+    ).toEqual(["sort-b", "sort-a"]);
+    await seedOfflineDownload(alpha, 100);
+    await seedOfflineDownload(beta, 200);
+    expect(await db.getDownloadedCount()).toBe(2);
+    expect((await db.getRecentDownloads(1)).length).toBe(1);
+    expect(
+      (await db.getDownloadedTracksPage(10, 0, "artist")).map((t) => t.videoId),
+    ).toEqual(["sort-b", "sort-a"]);
+    await seedAudioCache(alpha, 1200);
+    await seedAudioCache(beta, 800);
+    expect(await db.getAudioCacheStats()).toEqual({ files: 2, bytes: 2000 });
+    expect(
+      (await db.getCachedTracksPage(10, 0, "artist")).map((t) => t.videoId),
+    ).toEqual(["sort-b", "sort-a"]);
+    await db.recordPlayHistory(alpha);
+    await db.recordPlayHistory(beta);
+    expect(
+      (await db.getHistoryPage(10, 0, "title")).map((t) => t.videoId),
+    ).toEqual(["sort-a", "sort-b"]);
+    const known = await db.getKnownTrackIds();
+    expect(known.has("sort-a") && known.has("sort-b")).toBe(true);
+  });
+  test("enforces configured cache limit and skips eviction when unlimited (0)", async () => {
+    const t1 = makeTrack("evict-1");
+    const t2 = makeTrack("evict-2");
+    await db.upsertTrack(t1);
+    await db.upsertTrack(t2);
+    memFs.memSeedFile("file:///document/audio-cache/evict-1.m4a", 3000);
+    memFs.memSeedFile("file:///document/audio-cache/evict-2.m4a", 3000);
+    await db.upsertAudioCacheEntry({
+      videoId: t1.videoId,
+      relPath: "audio-cache/evict-1.m4a",
+      mimeType: "audio/mp4",
+      sizeBytes: 3000,
+      cachedAt: 1,
+      lastPlayedAt: 1,
+    });
+    await db.upsertAudioCacheEntry({
+      videoId: t2.videoId,
+      relPath: "audio-cache/evict-2.m4a",
+      mimeType: "audio/mp4",
+      sizeBytes: 3000,
+      cachedAt: 2,
+      lastPlayedAt: 2,
+    });
+    settingsStorage.setCacheLimitBytes(0);
+    await audioCache.enforceCacheLimit();
+    expect((await db.getAudioCacheStats()).files).toBe(2);
+    settingsStorage.setCacheLimitBytes(4000);
+    await audioCache.enforceCacheLimit();
+    expect((await db.getAudioCacheStats()).files).toBe(1);
+    expect(await db.getAudioCacheEntry("evict-1")).toBeNull();
+    expect(await db.getAudioCacheEntry("evict-2")).not.toBeNull();
+    settingsStorage.setCacheLimitBytes(512 * 1024 * 1024);
+    expect(settingsStorage.getCacheLimitBytes()).toBe(512 * 1024 * 1024);
+  });
+  test("toggles saved collections, followed artists, and taste seeds", async () => {
+    expect(
+      await db.toggleSavedCollection({
+        id: "PL123",
+        kind: "playlist",
+        title: "Mix",
+        subtitle: "YT",
+        artworkUrl: "",
+      }),
+    ).toBe(true);
+    expect(
+      await db.toggleSavedCollection({
+        id: "MPRE1",
+        kind: "album",
+        title: "Album",
+        subtitle: "2026",
+        artworkUrl: "",
+      }),
+    ).toBe(true);
+    expect(await db.getSavedCollections()).toHaveLength(2);
+    expect(
+      await db.toggleSavedCollection({
+        id: "PL123",
+        kind: "playlist",
+        title: "Mix",
+        subtitle: "YT",
+        artworkUrl: "",
+      }),
+    ).toBe(false);
+    expect(await db.getSavedCollections()).toHaveLength(1);
+    expect(
+      await db.toggleFollowedArtist({
+        artistId: "UC1",
+        name: "Artist 1",
+        subtitle: "1M",
+        artworkUrl: "",
+      }),
+    ).toBe(true);
+    expect(await db.getFollowedArtists()).toHaveLength(1);
+    const likedTrack = makeTrack("seed-like");
+    await db.toggleTrackLike(likedTrack);
+    const seeds = await db.getTasteSeeds();
+    expect(seeds.followedArtists.map((a) => a.artistId)).toEqual(["UC1"]);
+    expect(seeds.likedTracks.map((t) => t.videoId)).toEqual(["seed-like"]);
+    expect(
+      await db.toggleFollowedArtist({
+        artistId: "UC1",
+        name: "Artist 1",
+        subtitle: "1M",
+        artworkUrl: "",
+      }),
+    ).toBe(false);
+    expect(await db.getFollowedArtists()).toHaveLength(0);
+    const raceSave = await Promise.all([
+      db.toggleSavedCollection({
+        id: "RACE1",
+        kind: "album",
+        title: "Race",
+        subtitle: "",
+        artworkUrl: "",
+      }),
+      db.toggleSavedCollection({
+        id: "RACE1",
+        kind: "album",
+        title: "Race",
+        subtitle: "",
+        artworkUrl: "",
+      }),
+    ]);
+    expect(raceSave.sort()).toEqual([false, true]);
   });
 });

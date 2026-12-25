@@ -8,8 +8,9 @@ import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import java.util.concurrent.TimeUnit
 class OkHttpDownloader private constructor() : Downloader() {
   private val client: OkHttpClient = OkHttpClient.Builder()
-    .readTimeout(30, TimeUnit.SECONDS)
-    .callTimeout(30, TimeUnit.SECONDS)
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(20, TimeUnit.SECONDS)
+    .callTimeout(25, TimeUnit.SECONDS)
     .build()
   override fun execute(request: Request): Response {
     val httpMethod = request.httpMethod()
@@ -52,5 +53,11 @@ class OkHttpDownloader private constructor() : Downloader() {
       instance ?: synchronized(this) {
         instance ?: OkHttpDownloader().also { instance = it }
       }
+    fun resetInstance() {
+      synchronized(this) {
+        instance?.client?.connectionPool?.evictAll()
+        instance = null
+      }
+    }
   }
 }

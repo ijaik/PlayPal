@@ -6,6 +6,8 @@ export default function AlbumRoute() {
   return (
     <CollectionDetailScreen
       queryOptions={albumQueryOptions(id ?? "")}
+      collectionKind="album"
+      collectionId={id ?? ""}
       fallbackTitle="Album"
       playLabel="Play"
       unavailableText="Album unavailable."

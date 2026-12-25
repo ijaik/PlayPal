@@ -28,6 +28,7 @@ import {
   cacheTrackAudio as runCacheTrackAudio,
   cancelCacheJobs,
   getForegroundEpoch,
+  hasActiveCacheJobs,
   trackForegroundAbort,
   untrackForegroundAbort,
 } from "./cache-jobs";
@@ -47,6 +48,7 @@ import {
 } from "./database";
 export { cancelCacheJobs, writeChunkedStreamToFile };
 const MAX_STREAM_CACHE_FILES = 15;
+const BOOT_TIME = Date.now();
 const OFFLINE_DOWNLOAD_ACTIVE = new Set<string>();
 const OFFLINE_DOWNLOAD_ABORTS = new Map<string, AbortController>();
 let offlineDownloadEpoch = 0;
@@ -390,20 +392,32 @@ export async function clearAllCaches(): Promise<void> {
     } catch {}
   }
 }
-export async function sweepIncompleteFiles(): Promise<void> {
-  for (const dir of [
-    new Directory(Paths.document, AUDIO_CACHE_DIR),
-    new Directory(Paths.document, "downloads"),
-    new Directory(Paths.cache, "stream-cache"),
-  ]) {
+export async function sweepIncompleteFiles(
+  olderThanMs = BOOT_TIME,
+): Promise<void> {
+  const targets: [Directory, boolean][] = [
+    [new Directory(Paths.document, AUDIO_CACHE_DIR), hasActiveCacheJobs()],
+    [
+      new Directory(Paths.document, "downloads"),
+      OFFLINE_DOWNLOAD_ACTIVE.size > 0,
+    ],
+    [
+      new Directory(Paths.cache, "stream-cache"),
+      INFLIGHT_STREAM_BUFFERS.size > 0,
+    ],
+  ];
+  for (const [dir, active] of targets) {
+    if (active) continue;
     try {
       if (!dir.exists) continue;
-      for (const item of dir.list())
-        if (item instanceof File && item.name.endsWith(".part"))
-          safeDeleteFile(item);
+      for (const item of dir.list()) {
+        if (!(item instanceof File) || !item.name.endsWith(".part")) continue;
+        const modified = item.lastModified;
+        if (modified !== null && modified < olderThanMs) safeDeleteFile(item);
+      }
     } catch {}
   }
-  await cleanupStaleDownloads();
+  await cleanupStaleDownloads(olderThanMs, OFFLINE_DOWNLOAD_ACTIVE);
   await pruneInvalidAudioCache();
 }
 export async function removeOfflineDownload(

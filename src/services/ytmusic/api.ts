@@ -38,6 +38,10 @@ type YTMusicHomeFeed = Awaited<
 >;
 let cachedBaseHomeFeed: YTMusicHomeFeed | null = null;
 let cachedBaseHomeFeedAt = 0;
+export function clearHomeFeedCache(): void {
+  cachedBaseHomeFeed = null;
+  cachedBaseHomeFeedAt = 0;
+}
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

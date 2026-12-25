@@ -19,6 +19,7 @@ import {
 } from "@expo/ui/jetpack-compose/modifiers";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ChevronRight,
   ExternalLink,
   HardDrive,
   Heart,
@@ -40,13 +41,17 @@ import {
   composeSwitchColors,
 } from "@/components/ui/compose-host";
 import { SafeArea } from "@/components/ui/primitives";
+import {
+  RadioOptionSheet,
+  type RadioOption,
+} from "@/components/ui/radio-option-sheet";
 import { confirmClearSongCache } from "@/lib/confirm-clear-cache";
 import { formatTrackCount } from "@/lib/format";
 import { libraryKeys } from "@/lib/query-client";
 import {
+  CACHE_LIMIT_OPTIONS,
   formatBytes,
   getAudioCacheUsage,
-  MAX_AUDIO_CACHE_BYTES,
 } from "@/services/storage/audio-cache";
 import {
   checkAndPromptForUpdate,
@@ -98,6 +103,9 @@ const QUALITIES: {
     desc: "Lowest mobile data footprint (~48–64 kbps)",
   },
 ];
+const CACHE_OPTIONS: readonly RadioOption<number>[] = CACHE_LIMIT_OPTIONS.map(
+  (opt) => ({ key: opt.key, label: opt.label, value: opt.bytes }),
+);
 type Tokens = ReturnType<typeof useThemeTokens>;
 function SettingsSection({
   icon: Icon,
@@ -273,11 +281,14 @@ export default function SettingsScreen() {
   const quality = useLibraryStore((s) => s.quality);
   const autoRadio = useLibraryStore((s) => s.autoRadio);
   const cacheSongs = useLibraryStore((s) => s.cacheSongs);
+  const cacheLimitBytes = useLibraryStore((s) => s.cacheLimitBytes);
   const setTheme = useLibraryStore((s) => s.setTheme);
   const setQuality = useLibraryStore((s) => s.setQuality);
   const setAutoRadio = useLibraryStore((s) => s.setAutoRadio);
   const setCacheSongs = useLibraryStore((s) => s.setCacheSongs);
+  const setCacheLimitBytes = useLibraryStore((s) => s.setCacheLimitBytes);
   const [clearing, setClearing] = useState(false);
+  const [cacheLimitOpen, setCacheLimitOpen] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const { data: cacheUsage = { bytes: 0, files: 0 } } = useQuery({
     queryKey: libraryKeys.cachedUsage,
@@ -290,10 +301,13 @@ export default function SettingsScreen() {
   const clearDisabled = clearing || (cacheFiles === 0 && cacheBytes === 0);
   const appVersion = getInstalledAppVersion();
   const tokens = useThemeTokens();
-  const cacheRatio = Math.min(
-    1,
-    Math.max(0, cacheBytes / MAX_AUDIO_CACHE_BYTES),
-  );
+  const limitOption =
+    CACHE_LIMIT_OPTIONS.find((o) => o.bytes === cacheLimitBytes) ??
+    CACHE_LIMIT_OPTIONS[2];
+  const cacheRatio =
+    cacheLimitBytes > 0
+      ? Math.min(1, Math.max(0, cacheBytes / cacheLimitBytes))
+      : 0;
   const confirmClearCache = () =>
     confirmClearSongCache({ clearing, setClearing });
   const handleCheckUpdates = () => {
@@ -329,22 +343,63 @@ export default function SettingsScreen() {
           <SwitchSettingRow
             icon={HardDrive}
             title="Cache played songs"
-            description={`${formatTrackCount(cacheFiles)} · ${formatBytes(cacheBytes)} of ${formatBytes(MAX_AUDIO_CACHE_BYTES)}`}
+            description={
+              cacheLimitBytes > 0
+                ? `${formatTrackCount(cacheFiles)} · ${formatBytes(cacheBytes)} of ${limitOption.label}`
+                : `${formatTrackCount(cacheFiles)} · ${formatBytes(cacheBytes)} · Unlimited`
+            }
             value={cacheSongs}
             onValueChange={setCacheSongs}
             tokens={tokens}
           />
-          <Column modifiers={[fillMaxWidth(), padding(16, 0, 16, 12)]}>
-            <LinearProgressIndicator
-              progress={cacheRatio}
-              color={tokens.primary}
-              trackColor={tokens.border}
-              strokeCap="round"
-              gapSize={0}
-              drawStopIndicator={{ stopSize: 0 }}
-              modifiers={[fillMaxWidth(), height(6)]}
-            />
-          </Column>
+          {cacheLimitBytes > 0 ? (
+            <Column modifiers={[fillMaxWidth(), padding(16, 0, 16, 12)]}>
+              <LinearProgressIndicator
+                progress={cacheRatio}
+                color={tokens.primary}
+                trackColor={tokens.border}
+                strokeCap="round"
+                gapSize={0}
+                drawStopIndicator={{ stopSize: 0 }}
+                modifiers={[fillMaxWidth(), height(6)]}
+              />
+            </Column>
+          ) : null}
+          <HorizontalDivider color={tokens.border} />
+          <ListItem
+            colors={composeListColors(tokens)}
+            modifiers={[
+              fillMaxWidth(),
+              clickable(() => setCacheLimitOpen(true)),
+            ]}
+          >
+            <ListItem.LeadingContent>
+              <RNHostView matchContents>
+                <View
+                  importantForAccessibility="no-hide-descendants"
+                  className="h-6 w-6 items-center justify-center"
+                >
+                  <HardDrive size={17} color={tokens.primary} />
+                </View>
+              </RNHostView>
+            </ListItem.LeadingContent>
+            <ListItem.HeadlineContent>
+              <Text style={{ fontWeight: "700" }}>Cache limit</Text>
+            </ListItem.HeadlineContent>
+            <ListItem.SupportingContent>
+              <Text color={tokens.muted}>{limitOption.label}</Text>
+            </ListItem.SupportingContent>
+            <ListItem.TrailingContent>
+              <RNHostView matchContents>
+                <View
+                  importantForAccessibility="no-hide-descendants"
+                  className="h-6 w-6 items-center justify-center"
+                >
+                  <ChevronRight size={16} color={tokens.muted} />
+                </View>
+              </RNHostView>
+            </ListItem.TrailingContent>
+          </ListItem>
           <HorizontalDivider color={tokens.border} />
           <SwitchSettingRow
             icon={Radio}
@@ -465,6 +520,15 @@ export default function SettingsScreen() {
           </RNText>
         </View>
       </ScrollView>
+      <RadioOptionSheet
+        visible={cacheLimitOpen}
+        title="Cache Limit"
+        subtitle="Maximum storage used for auto-cached songs."
+        options={CACHE_OPTIONS}
+        isSelected={(bytes) => bytes === cacheLimitBytes}
+        onDismiss={() => setCacheLimitOpen(false)}
+        onSelect={setCacheLimitBytes}
+      />
     </SafeArea>
   );
 }

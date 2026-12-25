@@ -45,6 +45,8 @@ export function memSqliteReset(): void {
       "playlist_tracks",
       "playlists",
       "play_history",
+      "saved_collections",
+      "followed_artists",
       "tracks",
     ]) {
       try {

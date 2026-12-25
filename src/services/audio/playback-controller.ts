@@ -7,6 +7,7 @@ import {
   type AudioStatus,
 } from "expo-audio";
 import {
+  getErrorCode,
   isDeviceOffline,
   isNetworkError,
   OFFLINE_STREAM_MESSAGE,
@@ -31,6 +32,7 @@ import {
 import {
   clearCachedStream,
   resolveAudioStream,
+  setOnStreamingSessionReset,
 } from "@/services/ytmusic/stream-resolver";
 import type {
   RepeatMode,
@@ -151,6 +153,9 @@ class AudioPlaybackController {
   setCallbacks(callbacks: PlaybackCallbacks): void {
     this.callbacks = callbacks;
     setActiveStreamUriProvider(() => this.activeStreamUri);
+    setOnStreamingSessionReset(() => {
+      this.preResolvedStreams.clear();
+    });
     releaseOrphanedGlobalPlayer(this);
   }
   hasLoadedTrack(videoId?: string): boolean {
@@ -351,12 +356,14 @@ class AudioPlaybackController {
     try {
       return await resolveAudioStream(track.videoId, quality);
     } catch (err) {
-      if (isNetworkError(err) || (await isDeviceOffline())) {
+      if (isNetworkError(err) || (await isDeviceOffline()))
         throw new OfflineNetworkError();
-      }
+      const code = getErrorCode(err);
       if (
-        err instanceof Error &&
-        err.message.includes("no playable NewPipe formats")
+        code === "ERR_CONTENT_UNAVAILABLE" ||
+        code === "ERR_RECAPTCHA_429" ||
+        (err instanceof Error &&
+          err.message.includes("no playable NewPipe formats"))
       )
         throw err;
       try {

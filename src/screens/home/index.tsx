@@ -132,7 +132,8 @@ export default function HomeScreen() {
   const [surpriseLoading, setSurpriseLoading] = useState(false);
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const recentHistory = useLibraryStore((s) => s.recentHistory);
-  const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
+  const recentDownloads = useLibraryStore((s) => s.recentDownloads);
+  const downloadedCount = useLibraryStore((s) => s.downloadedCount);
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
@@ -162,15 +163,11 @@ export default function HomeScreen() {
     surpriseInFlightRef.current = true;
     setSurpriseLoading(true);
     try {
-      const { likedTracks } = useLibraryStore.getState();
       const { queue, currentTrack } = usePlayerStore.getState();
       const surpriseQueue = await discoverSurpriseQueue({
         queryClient,
         homeFilters: filters,
         homeSections: sections,
-        downloadedTracks,
-        recentHistory,
-        likedTracks,
         queue,
         currentTrackId: currentTrack?.videoId,
       });
@@ -185,15 +182,7 @@ export default function HomeScreen() {
       surpriseInFlightRef.current = false;
       setSurpriseLoading(false);
     }
-  }, [
-    downloadedTracks,
-    filters,
-    playTrack,
-    queryClient,
-    recentHistory,
-    sections,
-    showToast,
-  ]);
+  }, [filters, playTrack, queryClient, sections, showToast]);
   const reloadFeed = useCallback(async () => {
     if (refreshInFlightRef.current) return;
     refreshInFlightRef.current = true;
@@ -359,8 +348,8 @@ export default function HomeScreen() {
                 </View>
               </View>
             ) : null}
-            {downloadedTracks.length > 0 ? (
-              <OfflineRail tracks={downloadedTracks} playTrack={playTrack} />
+            {recentDownloads.length > 0 ? (
+              <OfflineRail tracks={recentDownloads} playTrack={playTrack} />
             ) : null}
             {localPlaylists.length > 0 ? (
               <PlaylistsRail localPlaylists={localPlaylists} />
@@ -392,7 +381,7 @@ export default function HomeScreen() {
                 }
                 onRetry={() => void reloadFeed()}
                 extraAction={
-                  downloadedTracks.length > 0 ? (
+                  downloadedCount > 0 ? (
                     <Pressable
                       onPress={() =>
                         router.navigate({
@@ -406,7 +395,7 @@ export default function HomeScreen() {
                     >
                       <Download size={14} color={tokens.foreground} />
                       <Text className="text-xs font-semibold text-foreground">
-                        Offline ({downloadedTracks.length})
+                        Offline ({downloadedCount})
                       </Text>
                     </Pressable>
                   ) : null

@@ -6,6 +6,7 @@ import type {
 } from "@/types/music";
 const memoryFallback = new Map<string, string>();
 const MAX_QUEUE_SNAPSHOT_TRACKS = 50;
+export const DEFAULT_CACHE_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
 function readRaw(key: string): string | null {
   if (memoryFallback.has(key)) {
     return memoryFallback.get(key) ?? null;
@@ -37,6 +38,7 @@ const KEYS = {
   QUALITY: "pref.quality",
   AUTO_RADIO: "pref.autoRadio",
   CACHE_SONGS: "pref.cacheSongs",
+  CACHE_LIMIT_BYTES: "pref.cacheLimitBytes",
   RECENT_SEARCHES: "search.recent",
   LAST_QUEUE: "player.lastQueue",
   LAST_INDEX: "player.lastIndex",
@@ -77,6 +79,16 @@ export const settingsStorage = {
   },
   setCacheSongs(enabled: boolean): void {
     writeRaw(KEYS.CACHE_SONGS, String(enabled));
+  },
+  getCacheLimitBytes(): number {
+    const raw = readRaw(KEYS.CACHE_LIMIT_BYTES);
+    if (raw === null) return DEFAULT_CACHE_LIMIT_BYTES;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return DEFAULT_CACHE_LIMIT_BYTES;
+    return Math.floor(parsed);
+  },
+  setCacheLimitBytes(bytes: number): void {
+    writeRaw(KEYS.CACHE_LIMIT_BYTES, String(Math.max(0, Math.floor(bytes))));
   },
   getRecentSearches(): string[] {
     try {

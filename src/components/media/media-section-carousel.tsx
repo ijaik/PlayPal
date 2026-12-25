@@ -1,5 +1,4 @@
-import { FlashList } from "@shopify/flash-list";
-import { View } from "react-native";
+import { FlatList, View } from "react-native";
 import { MediaCard } from "@/components/media/media-card";
 import { SectionHeader } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
@@ -37,11 +36,13 @@ export function MediaRail({
         actionLabel={actionLabel}
         onActionPress={onActionPress}
       />
-      <FlashList
+      <FlatList
         horizontal
         data={items}
         keyExtractor={(item) => item.id}
-        drawDistance={300}
+        initialNumToRender={4}
+        maxToRenderPerBatch={4}
+        windowSize={3}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 4 }}
         ItemSeparatorComponent={HorizontalCardGap}
