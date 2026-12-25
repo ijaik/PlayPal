@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { createAbortError, fetchWithTimeout } from '@/lib/http';
 import { fetchYtmLyrics } from '@/services/ytmusic/api';
 import type { LyricsResult, Track } from '@/types/music';
@@ -6,7 +7,7 @@ import {
   cleanTrackTitleForLyrics,
   parseLrc,
 } from './lrc-parser';
-const LYRICS_USER_AGENT = 'PlayPal/1.0.0 (https://github.com/ijaik/PlayPal)';
+const LYRICS_USER_AGENT = `PlayPal/${Constants.expoConfig?.version ?? '1.0.0'} (https://github.com/ijaik/PlayPal)`;
 const MAX_LYRICS_CACHE_ENTRIES = 60;
 const DURATION_TOLERANCE_SEC = 10;
 type LrcLibApiItem = {
@@ -68,8 +69,8 @@ function selectBestSearchItem(
       : undefined;
   return (
     withinTolerance(synced) ??
-    synced[0] ??
     withinTolerance(items) ??
+    synced[0] ??
     items[0]
   );
 }
@@ -105,10 +106,12 @@ export async function fetchLyricsForTrack(
   }
   if (signal?.aborted) throw createAbortError();
   const query = [cleanTitle, cleanArtist].filter(Boolean).join(' ').trim();
-  const searchItems = await fetchLrcJson<LrcLibApiItem[]>(
-    `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`,
-    signal,
-  );
+  const searchItems = query
+    ? await fetchLrcJson<LrcLibApiItem[]>(
+        `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`,
+        signal,
+      )
+    : null;
   if (Array.isArray(searchItems) && searchItems.length > 0) {
     const best = selectBestSearchItem(searchItems, track.durationSec);
     if (best) {

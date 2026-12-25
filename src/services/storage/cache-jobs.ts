@@ -1,5 +1,5 @@
 import { File, Paths } from "expo-file-system";
-import { queryClient } from "@/lib/query-client";
+import { libraryKeys, queryClient } from "@/lib/query-client";
 import {
   cacheDir,
   cacheRelPath,
@@ -22,16 +22,18 @@ import {
 } from "./database";
 const cacheJobs = new Map<string, Promise<void>>();
 const cacheAborts = new Set<AbortController>();
+const foregroundAborts = new Set<AbortController>();
 let cacheQueue: Promise<unknown> = Promise.resolve();
 let cacheEpoch = 0;
-export function getCacheEpoch(): number {
-  return cacheEpoch;
+let foregroundEpoch = 0;
+export function getForegroundEpoch(): number {
+  return foregroundEpoch;
 }
-export function trackCacheAbort(controller: AbortController): void {
-  cacheAborts.add(controller);
+export function trackForegroundAbort(controller: AbortController): void {
+  foregroundAborts.add(controller);
 }
-export function untrackCacheAbort(controller: AbortController): void {
-  cacheAborts.delete(controller);
+export function untrackForegroundAbort(controller: AbortController): void {
+  foregroundAborts.delete(controller);
 }
 function enqueueCacheJob<T>(job: () => Promise<T>): Promise<T> {
   const run = cacheQueue.then(job, job);
@@ -50,6 +52,7 @@ export async function cacheTrackAudio(
   const task = enqueueCacheJob(async () => {
     try {
       if (jobEpoch !== cacheEpoch) return;
+      if (!settingsStorage.getCacheSongs()) return;
       if (isOfflineActive(track.videoId)) return;
       if (await getLocalDownloadUri(track.videoId)) return;
       if (jobEpoch !== cacheEpoch) return;
@@ -62,15 +65,10 @@ export async function cacheTrackAudio(
         const resolved = await resolveAudioStream(track.videoId, quality, {
           skipOffline: true,
           skipCache: true,
-          allowChunked: false,
+          excludeHls: true,
         });
         if (jobEpoch !== cacheEpoch) return;
-        if (
-          resolved.mimeType.startsWith("video/") ||
-          resolved.mimeType.includes("mpegURL") ||
-          resolved.mimeType.includes("m3u8")
-        )
-          return;
+        if (resolved.mimeType.startsWith("video/")) return;
         safeDeleteFile(part);
         await writeChunkedStreamToFile(
           resolved,
@@ -118,7 +116,7 @@ export async function cacheTrackAudio(
           await deleteAudioCacheEntry(track.videoId).catch(() => undefined);
           return;
         }
-        void queryClient.invalidateQueries({ queryKey: ["library", "cached"] });
+        void queryClient.invalidateQueries({ queryKey: libraryKeys.cached });
       } catch {
         safeDeleteFile(part);
       } finally {
@@ -132,7 +130,7 @@ export async function cacheTrackAudio(
   cacheJobs.set(track.videoId, task);
   return task;
 }
-export function cancelCacheJobs(): void {
+export function cancelCacheJobs(includeForeground = false): void {
   cacheEpoch++;
   for (const controller of cacheAborts) {
     try {
@@ -141,4 +139,12 @@ export function cancelCacheJobs(): void {
   }
   cacheAborts.clear();
   cacheJobs.clear();
+  if (!includeForeground) return;
+  foregroundEpoch++;
+  for (const controller of foregroundAborts) {
+    try {
+      controller.abort();
+    } catch {}
+  }
+  foregroundAborts.clear();
 }

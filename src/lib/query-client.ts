@@ -5,13 +5,19 @@ import {
 } from "@tanstack/react-query";
 import { AppState, type AppStateStatus } from "react-native";
 import { isDeviceOffline, subscribeNetworkState } from "@/lib/network";
+export const libraryKeys = {
+  cached: ["library", "cached"] as const,
+  cachedCount: ["library", "cached", "count"] as const,
+  cachedUsage: ["library", "cached", "usage"] as const,
+  history: ["library", "history"] as const,
+  historyCount: ["library", "history", "count"] as const,
+};
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 1000 * 60 * 5,
       gcTime: 1000 * 60 * 30,
       retry: 1,
-      refetchOnReconnect: true,
     },
   },
 });
@@ -22,14 +28,21 @@ export function initQueryManagers(
   if (managersInitialized) return () => {};
   managersInitialized = true;
   onlineManager.setEventListener((setOnline) => {
+    let active = true;
     void isDeviceOffline().then((offline) => {
+      if (!active) return;
       setOnline(!offline);
       onNetworkChange?.(offline);
     });
-    return subscribeNetworkState((offline) => {
+    const unsub = subscribeNetworkState((offline) => {
+      if (!active) return;
       setOnline(!offline);
       onNetworkChange?.(offline);
     });
+    return () => {
+      active = false;
+      unsub();
+    };
   });
   const onAppStateChange = (status: AppStateStatus) => {
     focusManager.setFocused(status === "active");

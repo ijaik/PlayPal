@@ -5,7 +5,7 @@ export function sanitizeId(id: string, allowDot = false): string {
     ? id.replace(/[^a-zA-Z0-9._-]/g, "_")
     : id.replace(/[^a-zA-Z0-9_-]/g, "_");
 }
-export function extensionForMime(mimeType: string): string {
+function extensionForMime(mimeType: string): string {
   if (mimeType.includes("webm") || mimeType.includes("opus")) return "webm";
   if (mimeType.includes("video/mp4")) return "mp4";
   return "m4a";
@@ -28,8 +28,8 @@ export function buildAudioFile(
   return new File(dir, audioFileName(videoId, mimeType));
 }
 export function safeDeleteFile(file: File): void {
-  if (!file.exists) return;
   try {
+    if (!file.exists) return;
     file.delete();
   } catch {}
 }
@@ -46,12 +46,13 @@ export function isValidAudioFile(
 export function pruneDirectoryByMaxFiles(
   dir: Directory,
   maxFiles: number,
+  shouldSkip?: (file: File) => boolean,
 ): string[] {
   const deletedUris: string[] = [];
   try {
     const files = dir
       .list()
-      .filter((entry): entry is File => entry instanceof File);
+      .filter((entry): entry is File => entry instanceof File && !shouldSkip?.(entry));
     if (files.length <= maxFiles) return deletedUris;
     const sorted = files
       .map((file) => {

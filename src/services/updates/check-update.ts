@@ -58,7 +58,8 @@ async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
     });
     dispose = result.dispose;
     const res = result.response;
-    settingsStorage.setLastUpdateCheckAt(Date.now());
+    if (res.ok || res.status === 404)
+      settingsStorage.setLastUpdateCheckAt(Date.now());
     if (res.status === 404) {
       if (force)
         useUiStore.getState().showToast({

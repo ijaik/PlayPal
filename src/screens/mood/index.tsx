@@ -6,7 +6,11 @@ import { useMemo, useState } from "react";
 import { RefreshControl, Text, View } from "react-native";
 import { HomeSectionView } from "@/components/media/home-section-view";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
-import { ErrorRetryCard, SkeletonBlock } from "@/components/ui/primitives";
+import {
+  ErrorRetryCard,
+  InlineRetryBanner,
+  SkeletonBlock,
+} from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
 import { moodBrowseQueryOptions } from "@/services/ytmusic/queries";
 import { useThemeTokens } from "@/theme/tokens";
@@ -18,13 +22,15 @@ export default function MoodScreen() {
     title?: string;
   }>();
   const resolvedBrowseId = browseId ?? "";
-  const { data, isPending, isRefetching, error, refetch } = useQuery(
-    moodBrowseQueryOptions(
-      resolvedBrowseId,
-      params || undefined,
-      title || undefined,
-    ),
-  );
+  const { data, isLoading, fetchStatus, isRefetching, error, refetch } =
+    useQuery(
+      moodBrowseQueryOptions(
+        resolvedBrowseId,
+        params || undefined,
+        title || undefined,
+      ),
+    );
+  const isPausedOffline = fetchStatus === "paused" && !data;
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const { secondary } = useThemeTokens();
   const headerTitle = title || data?.title || "Explore";
@@ -34,7 +40,7 @@ export default function MoodScreen() {
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
-      {sections.length === 0 && isPending ? (
+      {sections.length === 0 && isLoading ? (
         <View className="w-full max-w-5xl gap-4 self-center px-4 pt-6">
           <SkeletonBlock className="h-6 w-44" />
           <View className="flex-row gap-3">
@@ -45,11 +51,19 @@ export default function MoodScreen() {
           <SkeletonBlock className="h-16 w-full" />
           <SkeletonBlock className="h-16 w-full" />
         </View>
-      ) : sections.length === 0 && error ? (
+      ) : sections.length === 0 && (isPausedOffline || error) ? (
         <View className="flex-1 justify-center">
           <ErrorRetryCard
-            title={`Unable to load ${headerTitle}`}
-            message={error.message || "Unable to load this section."}
+            title={
+              isPausedOffline
+                ? "You are offline"
+                : `Unable to load ${headerTitle}`
+            }
+            message={
+              isPausedOffline
+                ? "Connect to the internet to browse this section."
+                : error?.message || "Unable to load this section."
+            }
             onRetry={() => void refetch()}
           />
         </View>
@@ -58,6 +72,14 @@ export default function MoodScreen() {
           data={sections}
           keyExtractor={(section) => section.id}
           contentContainerStyle={{ paddingBottom: 48 }}
+          ListHeaderComponent={
+            error && sections.length > 0 ? (
+              <InlineRetryBanner
+                message="Could not refresh. Showing saved items."
+                onRetry={() => void refetch()}
+              />
+            ) : null
+          }
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}

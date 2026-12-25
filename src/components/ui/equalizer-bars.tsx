@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { View } from "react-native";
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useReducedMotion,
@@ -10,7 +11,6 @@ import Animated, {
   withSequence,
   withTiming,
 } from "react-native-reanimated";
-import { cn } from "@/lib/cn";
 function EqBar({
   playing,
   color,
@@ -28,8 +28,9 @@ function EqBar({
   const scaleY = useSharedValue(minScale);
   useEffect(() => {
     if (!playing || reduced) {
+      cancelAnimation(scaleY);
       scaleY.set(withTiming(playing ? 0.72 : minScale, { duration: 180 }));
-      return;
+      return () => cancelAnimation(scaleY);
     }
     scaleY.set(
       withDelay(
@@ -47,6 +48,7 @@ function EqBar({
         ),
       ),
     );
+    return () => cancelAnimation(scaleY);
   }, [delay, minScale, playing, reduced, scaleY]);
   const style = useAnimatedStyle(() => ({
     transform: [
@@ -72,18 +74,13 @@ export function EqualizerBars({
   playing,
   color,
   height = 14,
-  className,
 }: {
   playing: boolean;
   color: string;
   height?: number;
-  className?: string;
 }) {
   return (
-    <View
-      className={cn("flex-row items-end gap-[2.5px]", className)}
-      style={{ height }}
-    >
+    <View className="flex-row items-end gap-[2.5px]" style={{ height }}>
       <EqBar
         playing={playing}
         color={color}

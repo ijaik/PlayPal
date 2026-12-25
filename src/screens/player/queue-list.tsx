@@ -25,10 +25,13 @@ import Animated, {
   cancelAnimation,
   interpolate,
   scrollTo,
+  useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
+  useDerivedValue,
   useFrameCallback,
   useReducedMotion,
+  useScrollOffset,
   useSharedValue,
   withSpring,
   withTiming,
@@ -52,7 +55,6 @@ const ROW_HEIGHT = 64;
 const LIST_BOTTOM_PADDING = 8;
 type QueueScrollContextValue = {
   animatedScrollRef: AnimatedRef<any>;
-  simultaneousGesture: ReturnType<typeof useCompetingGestures>;
 };
 const QueueScrollContext = createContext<QueueScrollContextValue | null>(null);
 function QueueScrollView({
@@ -68,13 +70,7 @@ function QueueScrollView({
     },
     [forwardedRef, ctx],
   );
-  return (
-    <GHScrollView
-      {...props}
-      ref={combinedRef}
-      simultaneousWith={ctx?.simultaneousGesture}
-    />
-  );
+  return <GHScrollView {...props} ref={combinedRef} />;
 }
 QueueScrollView.displayName = "QueueScrollView";
 type QueueListProps = {
@@ -236,7 +232,8 @@ export function QueueList({
 }: QueueListProps) {
   const { fontScale } = useLayoutMetrics();
   const reducedMotion = useReducedMotion();
-  const { secondary, foreground, onMedia, background } = useThemeTokens();
+  const { secondary, foreground, onMedia, onPrimary, background } =
+    useThemeTokens();
   const rowHeight = Math.round(
     ROW_HEIGHT * Math.min(Math.max(fontScale, 1), 1.6),
   );
@@ -259,6 +256,8 @@ export function QueueList({
   const listHeightSV = useSharedValue(0);
   const listWidthSV = useSharedValue(320);
   const scrollYSV = useSharedValue(0);
+  useScrollOffset(animatedScrollRef, scrollYSV);
+  const autoScrollEnabledSV = useSharedValue(false);
   const draggingIndexSV = useSharedValue(-1);
   const targetIndexSV = useSharedValue(-1);
   const dragViewportYSV = useSharedValue(0);
@@ -267,6 +266,7 @@ export function QueueList({
   const swipedIndexSV = useSharedValue(-1);
   const swipeCandidateSV = useSharedValue(-1);
   const swipeXSV = useSharedValue(0);
+  const swipeStartXSV = useSharedValue(0);
   const queueRef = useRef(queue);
   const rowKeys = useMemo(() => {
     const counts = new Map<string, number>();
@@ -279,7 +279,7 @@ export function QueueList({
   const autoScrollFrameCallback = useFrameCallback((frameInfo) => {
     "worklet";
     const dragging = draggingIndexSV.get();
-    if (dragging < 0 || queue.length <= 1) return;
+    if (!autoScrollEnabledSV.get() || dragging < 0 || queue.length <= 1) return;
     const listH = listHeightSV.get();
     const maxScroll = Math.max(
       0,
@@ -308,34 +308,46 @@ export function QueueList({
     if (nextTarget !== targetIndexSV.get()) targetIndexSV.set(nextTarget);
   }, false);
   const stopAutoScroll = useCallback(() => {
+    autoScrollEnabledSV.set(false);
     autoScrollFrameCallback.setActive(false);
-  }, [autoScrollFrameCallback]);
+  }, [autoScrollEnabledSV, autoScrollFrameCallback]);
   const beginDragUI = useCallback(
     (index: number) => {
       const currentQueue = queueRef.current;
       const track = currentQueue[index];
       if (!track) return;
+      autoScrollEnabledSV.set(true);
       setScrollLockedQueue(currentQueue);
       setDragState({ track, index, queue: currentQueue });
       autoScrollFrameCallback.setActive(true);
     },
-    [autoScrollFrameCallback],
+    [autoScrollEnabledSV, autoScrollFrameCallback],
   );
   const cancelDragUI = useCallback(() => {
     stopAutoScroll();
     draggingIndexSV.set(-1);
     targetIndexSV.set(-1);
+    dragViewportYSV.set(0);
     setDragState(null);
     setScrollLockedQueue(null);
-  }, [stopAutoScroll, draggingIndexSV, targetIndexSV]);
+  }, [stopAutoScroll, draggingIndexSV, targetIndexSV, dragViewportYSV]);
   const commitDragUI = useCallback(
     (from: number, to: number) => {
       stopAutoScroll();
+      draggingIndexSV.set(-1);
+      targetIndexSV.set(-1);
+      dragViewportYSV.set(0);
       setDragState(null);
       setScrollLockedQueue(null);
       onReorder(from, to);
     },
-    [stopAutoScroll, onReorder],
+    [
+      stopAutoScroll,
+      draggingIndexSV,
+      targetIndexSV,
+      dragViewportYSV,
+      onReorder,
+    ],
   );
   const beginSwipeUI = useCallback((index: number) => {
     const currentQueue = queueRef.current;
@@ -407,6 +419,7 @@ export function QueueList({
       targetIndexSV.set(fromIndex);
       grabOffsetYSV.set(grabOffset);
       fingerYSV.set(clampedY);
+      autoScrollEnabledSV.set(true);
       dragViewportYSV.set(
         Math.min(maxViewportY, Math.max(0, clampedY - grabOffset)),
       );
@@ -438,6 +451,7 @@ export function QueueList({
         scheduleOnRN(cancelDragUI);
         return;
       }
+      autoScrollEnabledSV.set(false);
       scheduleOnRN(stopAutoScroll);
       const destIndex = from === to || to < 0 || e.canceled ? from : to;
       const destViewportY = destIndex * rowHeight - scrollYSV.get();
@@ -488,13 +502,16 @@ export function QueueList({
     onActivate: () => {
       const idx = swipeCandidateSV.get();
       if (idx < 0 || idx === queueIndex || draggingIndexSV.get() >= 0) return;
+      const sameRow = swipedIndexSV.get() === idx;
+      cancelAnimation(swipeXSV);
+      swipeStartXSV.set(sameRow ? swipeXSV.get() : 0);
       swipedIndexSV.set(idx);
-      swipeXSV.set(0);
+      if (!sameRow) swipeXSV.set(0);
       scheduleOnRN(beginSwipeUI, idx);
     },
     onUpdate: (e) => {
       if (swipedIndexSV.get() < 0) return;
-      swipeXSV.set(Math.min(0, e.translationX));
+      swipeXSV.set(Math.min(0, swipeStartXSV.get() + e.translationX));
     },
     onDeactivate: (e) => {
       const idx = swipedIndexSV.get();
@@ -539,8 +556,8 @@ export function QueueList({
   });
   const listGesture = useCompetingGestures(dragPan, swipePan);
   const scrollCtx = useMemo<QueueScrollContextValue>(
-    () => ({ animatedScrollRef, simultaneousGesture: listGesture }),
-    [animatedScrollRef, listGesture],
+    () => ({ animatedScrollRef }),
+    [animatedScrollRef],
   );
   const ghostStyle = useAnimatedStyle(() => ({
     transform: [
@@ -564,11 +581,12 @@ export function QueueList({
         queueLength={queue.length}
         rowHeight={rowHeight}
         isCurrent={index === queueIndex}
-        isPlaying={isPlaying}
+        playing={index === queueIndex && isPlaying}
         isSwiping={swipedRowIndex === index}
         mutedColor={secondary}
         foregroundColor={foreground}
         onMediaColor={onMedia}
+        onPrimaryColor={onPrimary}
         draggingIndexSV={draggingIndexSV}
         targetIndexSV={targetIndexSV}
         swipedIndexSV={swipedIndexSV}
@@ -589,6 +607,7 @@ export function QueueList({
       secondary,
       foreground,
       onMedia,
+      onPrimary,
       draggingIndexSV,
       targetIndexSV,
       swipedIndexSV,
@@ -625,10 +644,6 @@ export function QueueList({
               paddingTop: 4,
               paddingBottom: LIST_BOTTOM_PADDING + 12,
             }}
-            onScroll={(e) => {
-              if (draggingIndexSV.get() < 0)
-                scrollYSV.set(e.nativeEvent.contentOffset.y);
-            }}
             renderItem={renderQueueItem}
           />
           <FadeEdgeMask edge="bottom" color={background} height={22} />
@@ -662,11 +677,12 @@ type QueueRowProps = {
   queueLength: number;
   rowHeight: number;
   isCurrent: boolean;
-  isPlaying: boolean;
+  playing: boolean;
   isSwiping: boolean;
   mutedColor: string;
   foregroundColor: string;
   onMediaColor: string;
+  onPrimaryColor: string;
   draggingIndexSV: SharedValue<number>;
   targetIndexSV: SharedValue<number>;
   swipedIndexSV: SharedValue<number>;
@@ -683,11 +699,12 @@ const QueueRow = memo(function QueueRow({
   queueLength,
   rowHeight,
   isCurrent,
-  isPlaying,
+  playing,
   isSwiping,
   mutedColor,
   foregroundColor,
   onMediaColor,
+  onPrimaryColor,
   draggingIndexSV,
   targetIndexSV,
   swipedIndexSV,
@@ -698,32 +715,33 @@ const QueueRow = memo(function QueueRow({
   onReorder,
   onMorePress,
 }: QueueRowProps) {
-  const shiftStyle = useAnimatedStyle(() => {
+  const shiftAnimSV = useSharedValue(0);
+  const targetShiftSV = useDerivedValue(() => {
     const dragging = draggingIndexSV.get();
     const target = targetIndexSV.get();
-    let shift = 0;
-    if (dragging >= 0 && target >= 0 && dragging !== index) {
-      if (dragging < target && index > dragging && index <= target) {
-        shift = -rowHeight;
-      } else if (dragging > target && index >= target && index < dragging) {
-        shift = rowHeight;
-      }
-    }
-    return {
-      opacity: dragging === index ? 0 : 1,
-      transform: [
-        {
-          translateY:
-            dragging >= 0
-              ? withTiming(shift, {
-                  duration: reducedMotion ? 0 : 140,
-                  easing: EASE_OUT,
-                })
-              : 0,
-        },
-      ],
-    };
+    if (dragging < 0 || target < 0 || dragging === index) return 0;
+    if (dragging < target && index > dragging && index <= target)
+      return -rowHeight;
+    if (dragging > target && index >= target && index < dragging)
+      return rowHeight;
+    return 0;
   });
+  useAnimatedReaction(
+    () => ({ shift: targetShiftSV.get(), active: draggingIndexSV.get() >= 0 }),
+    (next, prev) => {
+      if (prev && next.shift === prev.shift && next.active === prev.active)
+        return;
+      shiftAnimSV.set(
+        !next.active || reducedMotion
+          ? next.shift
+          : withTiming(next.shift, { duration: 140, easing: EASE_OUT }),
+      );
+    },
+  );
+  const shiftStyle = useAnimatedStyle(() => ({
+    opacity: draggingIndexSV.get() === index ? 0 : 1,
+    transform: [{ translateY: shiftAnimSV.get() }],
+  }));
   const swipeStyle = useAnimatedStyle(() => {
     const translateX = swipedIndexSV.get() === index ? swipeXSV.get() : 0;
     return {
@@ -752,8 +770,10 @@ const QueueRow = memo(function QueueRow({
             style={deleteBgStyle}
             className="absolute inset-0 flex-row items-center justify-end gap-2 rounded-xl bg-danger/90 px-4"
           >
-            <Text className="text-xs font-bold text-on-media">Remove</Text>
-            <Trash2 size={17} color={onMediaColor} />
+            <Text className="text-xs font-bold text-primary-foreground">
+              Remove
+            </Text>
+            <Trash2 size={17} color={onPrimaryColor} />
           </Animated.View>
         ) : null}
         <Animated.View
@@ -763,7 +783,7 @@ const QueueRow = memo(function QueueRow({
           <QueueRowCard
             item={item}
             isCurrent={isCurrent}
-            isPlaying={isPlaying}
+            isPlaying={playing}
             canDrag={queueLength > 1}
             mutedColor={mutedColor}
             foregroundColor={foregroundColor}

@@ -1,5 +1,11 @@
 import { router } from "expo-router";
-import { Music2, Pause, Play, SkipForward } from "lucide-react-native";
+import {
+  AlertCircle,
+  Music2,
+  Pause,
+  Play,
+  SkipForward,
+} from "lucide-react-native";
 import { useCallback, useEffect } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import {
@@ -75,6 +81,7 @@ function MiniPlayerArt({
       {artUri ? (
         <ExpoImage
           source={{ uri: artUri }}
+          recyclingKey={track.videoId}
           className="h-full w-full"
           contentFit="cover"
         />
@@ -102,12 +109,12 @@ export function MiniPlayer() {
   const skipPrevious = usePlayerStore((s) => s.skipPrevious);
   const offlineNotice = usePlayerStore((s) => s.offlineNotice);
   const { isExpanded } = useLayoutMetrics();
-  const { foreground, secondary, primaryForeground, onMedia } =
+  const { foreground, secondary, primaryForeground, onMedia, danger } =
     useThemeTokens();
   const reduced = useReducedMotion();
   const dragX = useSharedValue(0);
   const openPlayer = useCallback(() => {
-    router.push("/player");
+    router.navigate("/player");
   }, []);
   const handleSkipNext = useCallback(() => {
     void skipNext();
@@ -196,19 +203,22 @@ export function MiniPlayer() {
                 >
                   {currentTrack.title}
                 </Text>
-                <Text
-                  numberOfLines={1}
-                  className={cn(
-                    "mt-0.5 text-xs font-medium",
-                    playbackError
-                      ? "text-danger"
-                      : offlineNotice
+                <View className="mt-0.5 flex-row items-center gap-1">
+                  {playbackError ? (
+                    <AlertCircle size={12} color={danger} />
+                  ) : null}
+                  <Text
+                    numberOfLines={1}
+                    className={cn(
+                      "flex-1 text-xs font-medium",
+                      playbackError || offlineNotice
                         ? "text-foreground"
                         : "text-foreground/75",
-                  )}
-                >
-                  {playbackError || offlineNotice || currentTrack.artistNames}
-                </Text>
+                    )}
+                  >
+                    {playbackError || offlineNotice || currentTrack.artistNames}
+                  </Text>
+                </View>
               </View>
             </Animated.View>
           </GestureDetector>

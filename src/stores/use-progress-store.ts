@@ -7,5 +7,10 @@ type ProgressState = {
 export const useProgressStore = create<ProgressState>((set) => ({
   currentTime: 0,
   duration: 0,
-  setProgress: (currentTime, duration) => set({ currentTime, duration }),
+  setProgress: (currentTime, duration) =>
+    set((s) =>
+      s.currentTime === currentTime && s.duration === duration
+        ? s
+        : { currentTime, duration },
+    ),
 }));

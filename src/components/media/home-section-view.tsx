@@ -30,7 +30,7 @@ export function HomeSectionView({
         <View className="px-2">
           {sectionTracks.slice(0, 6).map((track, idx) => (
             <TrackRow
-              key={track.videoId}
+              key={`${track.videoId}-${idx}`}
               track={track}
               index={idx}
               showIndex={showIndex}

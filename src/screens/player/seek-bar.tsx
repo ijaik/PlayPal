@@ -1,11 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
-import {
-  GestureDetector,
-  useCompetingGestures,
-  usePanGesture,
-  useTapGesture,
-} from "react-native-gesture-handler";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -21,36 +16,28 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
   const duration = useProgressStore((s) => s.duration);
   const [scrubSeconds, setScrubSeconds] = useState<number | null>(null);
   const [showRemaining, setShowRemaining] = useState(false);
-  const lastSecRef = useRef(-1);
   const reduced = useReducedMotion();
   const widthSV = useSharedValue(1);
+  const durationSV = useSharedValue(duration);
+  const lastScrubSecSV = useSharedValue(-1);
   const isDraggingSV = useSharedValue(false);
+  const dragScaleSV = useSharedValue(0);
   const dragRatioSV = useSharedValue(0);
   const progressRatioSV = useSharedValue(0);
   useEffect(() => {
     const sync = (s: { currentTime: number; duration: number }) => {
+      durationSV.set(s.duration);
       const denom = s.duration > 0 ? s.duration : 1;
       progressRatioSV.set(Math.min(1, Math.max(0, s.currentTime / denom)));
     };
     sync(useProgressStore.getState());
     return useProgressStore.subscribe(sync);
-  }, [progressRatioSV]);
-  const syncDragSecond = useCallback((ratio: number) => {
-    const d = useProgressStore.getState().duration;
-    if (d <= 0) return;
-    const sec = Math.round(ratio * d);
-    if (sec !== lastSecRef.current) {
-      lastSecRef.current = sec;
-      setScrubSeconds(sec);
-    }
-  }, []);
+  }, [durationSV, progressRatioSV]);
   const clearDragState = useCallback(() => {
-    lastSecRef.current = -1;
     setScrubSeconds(null);
   }, []);
   const commitSeek = useCallback(
     (ratio: number) => {
-      lastSecRef.current = -1;
       setScrubSeconds(null);
       const d = useProgressStore.getState().duration;
       if (d <= 0) return;
@@ -58,50 +45,60 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
     },
     [onSeek],
   );
-  const pan = usePanGesture({
+  const gesture = usePanGesture({
     minDistance: 0,
     onBegin: (e) => {
       const ratio = Math.min(1, Math.max(0, e.x / Math.max(1, widthSV.get())));
       isDraggingSV.set(true);
       dragRatioSV.set(ratio);
-      scheduleOnRN(syncDragSecond, ratio);
+      dragScaleSV.set(
+        reduced ? 0 : withTiming(1, { duration: 140, easing: EASE_OUT }),
+      );
+      const d = durationSV.get();
+      if (d > 0) {
+        const sec = Math.round(ratio * d);
+        if (sec !== lastScrubSecSV.get()) {
+          lastScrubSecSV.set(sec);
+          scheduleOnRN(setScrubSeconds, sec);
+        }
+      }
     },
     onUpdate: (e) => {
       const ratio = Math.min(1, Math.max(0, e.x / Math.max(1, widthSV.get())));
       dragRatioSV.set(ratio);
-      scheduleOnRN(syncDragSecond, ratio);
+      const d = durationSV.get();
+      if (d > 0) {
+        const sec = Math.round(ratio * d);
+        if (sec !== lastScrubSecSV.get()) {
+          lastScrubSecSV.set(sec);
+          scheduleOnRN(setScrubSeconds, sec);
+        }
+      }
     },
     onDeactivate: (e) => {
       const ratio = Math.min(1, Math.max(0, e.x / Math.max(1, widthSV.get())));
       isDraggingSV.set(false);
+      lastScrubSecSV.set(-1);
+      dragScaleSV.set(
+        reduced ? 0 : withTiming(0, { duration: 140, easing: EASE_OUT }),
+      );
       if (!e.canceled) {
         progressRatioSV.set(ratio);
         scheduleOnRN(commitSeek, ratio);
       } else scheduleOnRN(clearDragState);
     },
     onFinalize: () => {
+      if (!isDraggingSV.get()) return;
       isDraggingSV.set(false);
+      lastScrubSecSV.set(-1);
+      dragScaleSV.set(
+        reduced ? 0 : withTiming(0, { duration: 140, easing: EASE_OUT }),
+      );
       scheduleOnRN(clearDragState);
     },
   });
-  const tap = useTapGesture({
-    onDeactivate: (e) => {
-      if (e.canceled) return;
-      const ratio = Math.min(1, Math.max(0, e.x / Math.max(1, widthSV.get())));
-      progressRatioSV.set(ratio);
-      scheduleOnRN(commitSeek, ratio);
-    },
-  });
-  const gesture = useCompetingGestures(pan, tap);
   const trackStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        scaleY: withTiming(isDraggingSV.get() && !reduced ? 1.5 : 1, {
-          duration: 140,
-          easing: EASE_OUT,
-        }),
-      },
-    ],
+    transform: [{ scaleY: 1 + dragScaleSV.get() * 0.5 }],
   }));
   const fillStyle = useAnimatedStyle(() => {
     const ratio = isDraggingSV.get()
@@ -116,12 +113,7 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
     return {
       transform: [
         { translateX: Math.max(0, Math.min(width - 16, ratio * width - 8)) },
-        {
-          scale: withTiming(dragging && !reduced ? 1.35 : 1, {
-            duration: 140,
-            easing: EASE_OUT,
-          }),
-        },
+        { scale: 1 + dragScaleSV.get() * 0.35 },
       ],
     };
   });
@@ -161,7 +153,7 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
             className="h-1.5 w-full overflow-hidden rounded-full bg-border"
           >
             <Animated.View
-              className="h-full rounded-full bg-primary"
+              className="absolute bottom-0 left-0 top-0 rounded-full bg-primary"
               style={fillStyle}
             />
           </Animated.View>

@@ -11,6 +11,7 @@ import { PressableScale } from "@/components/ui/pressable-scale";
 import {
   AsyncContentState,
   ExpoImage,
+  InlineRetryBanner,
   SectionHeader,
 } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
@@ -23,10 +24,12 @@ export default function ArtistScreen() {
   const artistId = id ?? "";
   const {
     data: artist,
-    isPending,
+    isLoading,
+    fetchStatus,
     error,
     refetch,
   } = useQuery(artistQueryOptions(artistId));
+  const isPausedOffline = fetchStatus === "paused" && !artist;
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
@@ -39,9 +42,10 @@ export default function ArtistScreen() {
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
-      {!artist && (isPending || error) ? (
+      {!artist && (isLoading || isPausedOffline || error) ? (
         <AsyncContentState
-          loading={isPending}
+          loading={isLoading}
+          paused={isPausedOffline}
           error={error ?? null}
           title="Artist unavailable"
           onRetry={() => void refetch()}
@@ -53,6 +57,14 @@ export default function ArtistScreen() {
           contentContainerStyle={{ paddingBottom: 48 }}
           ListHeaderComponent={
             <View className="w-full max-w-5xl items-center self-center px-6 pb-3 pt-4">
+              {error ? (
+                <View className="mb-3 w-full">
+                  <InlineRetryBanner
+                    message="Could not refresh artist details."
+                    onRetry={() => void refetch()}
+                  />
+                </View>
+              ) : null}
               <ExpoImage
                 source={{ uri: artist.artworkUrl }}
                 className="h-44 w-44 rounded-full border border-border-strong bg-surface-elevated"
@@ -107,6 +119,13 @@ export default function ArtistScreen() {
                 </View>
               ) : null}
             </View>
+          }
+          ListEmptyComponent={
+            artist.sections.length === 0 ? (
+              <Text className="px-6 py-10 text-center text-sm font-medium text-muted">
+                No songs available for this artist yet.
+              </Text>
+            ) : null
           }
           ListFooterComponent={
             <View className="w-full max-w-5xl self-center">

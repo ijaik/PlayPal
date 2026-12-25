@@ -9,8 +9,8 @@ import {
   fetchPlaylist,
   fetchSearchSuggestions,
   searchMusic,
-  stripPlaylistPrefix,
 } from "@/services/ytmusic/api";
+import { stripPlaylistPrefix } from "@/services/ytmusic/mappers";
 import type { SearchFilter } from "@/types/music";
 export const ytmusicKeys = {
   all: ["ytmusic"] as const,
@@ -55,7 +55,7 @@ export function searchSuggestionsQueryOptions(query: string) {
   const trimmed = query.trim();
   return queryOptions({
     queryKey: ytmusicKeys.suggestions(trimmed),
-    queryFn: () => fetchSearchSuggestions(trimmed),
+    queryFn: ({ signal }) => fetchSearchSuggestions(trimmed, signal),
     enabled: trimmed.length > 0,
     staleTime: 1000 * 60 * 2,
   });
@@ -64,7 +64,7 @@ export function searchMusicQueryOptions(query: string, filter: SearchFilter) {
   const trimmed = query.trim();
   return queryOptions({
     queryKey: ytmusicKeys.search(trimmed, filter),
-    queryFn: () => searchMusic(trimmed, filter),
+    queryFn: ({ signal }) => searchMusic(trimmed, filter, signal),
     enabled: trimmed.length > 0,
   });
 }

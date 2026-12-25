@@ -95,7 +95,7 @@ function pickBestRawThumbnailUrl(
   }
   return best?.url ?? "";
 }
-export function pickBestThumbnail(
+function pickBestThumbnail(
   thumbs: ThumbnailLike[] | { contents?: ThumbnailLike[] } | null | undefined,
   targetSize = 544,
 ): string {
@@ -116,11 +116,9 @@ export function formatDuration(seconds: number): string {
 }
 export function parseDurationText(text?: string): number {
   if (!text) return 0;
-  const parts = text
-    .trim()
-    .split(":")
-    .map((n) => Number(n));
-  if (parts.some((n) => !Number.isFinite(n))) return 0;
+  const rawParts = text.trim().split(":");
+  if (rawParts.some((p) => !/^\d+$/.test(p))) return 0;
+  const parts = rawParts.map((n) => Number(n));
   if (parts.length === 2) return parts[0] * 60 + parts[1];
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
   return 0;
@@ -246,6 +244,20 @@ export function mapToMediaCard(raw: unknown): MediaCardItem | null {
     track,
   };
 }
+export function isNavButtonSection(
+  contents: unknown[],
+  requireText = false,
+): boolean {
+  const navButtons = contents.filter(
+    (c) =>
+      Boolean(c) &&
+      typeof c === "object" &&
+      (c as { type?: string; button_text?: string }).type ===
+        "MusicNavigationButton" &&
+      (!requireText || Boolean((c as { button_text?: string }).button_text)),
+  );
+  return navButtons.length > 0 && navButtons.length >= contents.length / 2;
+}
 export function stripPlaylistPrefix(playlistId: string): string {
   const trimmed = playlistId.trim();
   return trimmed.startsWith("VL") ? trimmed.slice(2) : trimmed;
@@ -333,11 +345,8 @@ export function mapExplore(rawExplore: {
     };
     const title = sec?.header?.title?.toString()?.trim();
     const contents = sec?.contents ?? [];
-    const navButtons = contents.filter(
-      (c) => c?.type === "MusicNavigationButton" && c.button_text,
-    );
-    if (navButtons.length > 0 && navButtons.length >= contents.length / 2) {
-      for (const btn of navButtons) {
+    if (isNavButtonSection(contents, true)) {
+      for (const btn of contents) {
         if (btn.button_text) {
           moods.push({
             title: btn.button_text,

@@ -11,6 +11,7 @@ import type {
 } from "@/types/music";
 import { getInnertube, getParser } from "./client";
 import {
+  isNavButtonSection,
   mapAlbumDetails,
   mapArtistDetails,
   mapExplore,
@@ -20,7 +21,6 @@ import {
   mapToTrack,
   stripPlaylistPrefix,
 } from "./mappers";
-export { stripPlaylistPrefix };
 const SEARCH_TYPE_MAP: Record<
   SearchFilter,
   "all" | "song" | "video" | "album" | "artist" | "playlist"
@@ -48,7 +48,8 @@ function nodeTitle(node: unknown): string {
   if (typeof title === "string" && title.trim()) return title.trim();
   if (
     title &&
-    typeof (title as { toString?: unknown }).toString === "function"
+    typeof (title as { toString?: unknown }).toString === "function" &&
+    (title as { toString: unknown }).toString !== Object.prototype.toString
   ) {
     const text = String(title).trim();
     if (text) return text;
@@ -118,7 +119,7 @@ export async function fetchHomeFeed(
 }> {
   const yt = await getInnertube();
   const now = Date.now();
-  const baseFeed =
+  let baseFeed =
     !cachedBaseHomeFeed ||
     forceRefresh ||
     now - cachedBaseHomeFeedAt > BASE_HOME_FEED_TTL_MS
@@ -128,11 +129,23 @@ export async function fetchHomeFeed(
     cachedBaseHomeFeed = baseFeed;
     cachedBaseHomeFeedAt = now;
   }
-  const filters = baseFeed.filters ?? [];
-  const activeFeed =
-    filter && filters.includes(filter)
-      ? await baseFeed.applyFilter(filter)
-      : baseFeed;
+  let filters = baseFeed.filters ?? [];
+  let activeFeed = baseFeed;
+  if (filter && filters.includes(filter)) {
+    try {
+      activeFeed = await baseFeed.applyFilter(filter);
+    } catch {
+      cachedBaseHomeFeed = null;
+      cachedBaseHomeFeedAt = 0;
+      baseFeed = await yt.music.getHomeFeed();
+      cachedBaseHomeFeed = baseFeed;
+      cachedBaseHomeFeedAt = Date.now();
+      filters = baseFeed.filters ?? [];
+      activeFeed = filters.includes(filter)
+        ? await baseFeed.applyFilter(filter)
+        : baseFeed;
+    }
+  }
   return {
     sections: mapHomeSections(activeFeed.sections as unknown[]),
     filters,
@@ -227,15 +240,7 @@ async function parseBrowseResponse(
         ? section.items
         : [];
     if (contents.length === 0) continue;
-    const navButtons = contents.filter(
-      (c) =>
-        Boolean(c) &&
-        typeof c === "object" &&
-        (c as { type?: string }).type === "MusicNavigationButton",
-    );
-    if (navButtons.length > 0 && navButtons.length >= contents.length / 2) {
-      continue;
-    }
+    if (isNavButtonSection(contents)) continue;
     const sectionTitle = nodeTitle(section) || title || "Playlists";
     const mapped = mapHomeSections([
       {
@@ -403,11 +408,16 @@ export async function fetchMoodPlaylistOrBrowse(
   const parsed = await parseBrowseResponse(response.data, "browse", "Browse");
   return { title: parsed.title, sections: parsed.sections };
 }
-export async function fetchSearchSuggestions(query: string): Promise<string[]> {
+export async function fetchSearchSuggestions(
+  query: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
   const trimmed = query.trim();
-  if (!trimmed) return [];
+  if (!trimmed || signal?.aborted) return [];
   const yt = await getInnertube();
+  if (signal?.aborted) throw createAbortError();
   const sections = await yt.music.getSearchSuggestions(trimmed);
+  if (signal?.aborted) throw createAbortError();
   const suggestions: string[] = [];
   const seen = new Set<string>();
   for (const section of sections) {
@@ -432,11 +442,15 @@ export async function fetchSearchSuggestions(query: string): Promise<string[]> {
 export async function searchMusic(
   query: string,
   filter: SearchFilter = "all",
+  signal?: AbortSignal,
 ): Promise<SearchResults> {
+  if (signal?.aborted) throw createAbortError();
   const yt = await getInnertube();
+  if (signal?.aborted) throw createAbortError();
   const res = await yt.music.search(query.trim(), {
     type: SEARCH_TYPE_MAP[filter],
   });
+  if (signal?.aborted) throw createAbortError();
   return mapSearch(res as unknown as Parameters<typeof mapSearch>[0]);
 }
 export async function fetchAlbum(browseId: string): Promise<AlbumDetails> {

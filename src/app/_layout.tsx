@@ -82,9 +82,11 @@ function RootNavigator() {
 }
 export default function RootLayout() {
   useEffect(() => {
-    void useLibraryStore.getState().hydrate();
+    void useLibraryStore
+      .getState()
+      .hydrate()
+      .finally(() => void SplashScreen.hideAsync());
     usePlayerStore.getState().init();
-    void SplashScreen.hideAsync();
     return initQueryManagers((offline) => {
       if (!offline && usePlayerStore.getState().offlineNotice)
         usePlayerStore.getState().clearOfflineNotice();

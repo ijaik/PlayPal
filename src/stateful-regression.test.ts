@@ -170,6 +170,13 @@ mock.module("expo-network", () => ({
   addNetworkStateListener: () => ({ remove: () => {} }),
 }));
 mock.module("@/lib/query-client", () => ({
+  libraryKeys: {
+    cached: ["library", "cached"] as const,
+    cachedCount: ["library", "cached", "count"] as const,
+    cachedUsage: ["library", "cached", "usage"] as const,
+    history: ["library", "history"] as const,
+    historyCount: ["library", "history", "count"] as const,
+  },
   queryClient: { invalidateQueries: async () => {} },
 }));
 mock.module("@/lib/http", () => ({
@@ -204,6 +211,10 @@ mock.module("@modules/newpipe-extractor", () => ({
 mock.module("@/stores/use-library-store", () => ({
   useLibraryStore: { getState: () => libraryState },
 }));
+const {
+  pruneDirectoryByMaxFiles,
+} = await import("@/services/storage/file-utils");
+const cacheJobs = await import("@/services/storage/cache-jobs");
 const db = await import("@/services/storage/database");
 const audioCache = await import("@/services/storage/audio-cache");
 const downloads = await import("@/services/storage/downloads");
@@ -357,6 +368,7 @@ function resetSharedState() {
   settingsStorage.saveLastQueueSnapshot([], 0);
   settingsStorage.setLastUpdateCheckAt(0);
   settingsStorage.setCacheSongs(false);
+  downloads.setActiveStreamUriProvider(() => null);
   streamResolver.clearResolvedStreamCache();
   player = new FakePlayer();
   resetController();
@@ -805,15 +817,17 @@ describe("Download and cache storage lifecycle", () => {
   });
   test("downloadTrackOffline writes a .part file then atomically moves it", async () => {
     const track = makeTrack("offline-1");
+    const validM4a = new Uint8Array(2048);
+    validM4a.set([0, 0, 0, 24, 102, 116, 121, 112]);
     extractImpl = async (videoId) => [makeFormat(videoId)];
     expoFetchImpl = async () => ({
       ok: true,
       status: 206,
       headers: {
         get: (name: string) =>
-          name.toLowerCase() === "content-range" ? "bytes 0-7/8" : null,
+          name.toLowerCase() === "content-range" ? "bytes 0-2047/2048" : null,
       },
-      bytes: async () => new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]),
+      bytes: async () => validM4a,
     });
     const uri = await downloads.downloadTrackOffline(track, "high");
     expect(uri).toBe("file:///document/downloads/offline-1.m4a");
@@ -821,7 +835,7 @@ describe("Download and cache storage lifecycle", () => {
     expect(memFs.memExists("file:///document/downloads/offline-1.part")).toBe(
       false,
     );
-    expect(Array.from(memFs.memReadFile(uri) ?? [])).toEqual([
+    expect(Array.from((memFs.memReadFile(uri) ?? new Uint8Array()).slice(0, 8))).toEqual([
       0, 0, 0, 24, 102, 116, 121, 112,
     ]);
     const downloaded = await db.getDownloadedTracks();
@@ -961,15 +975,17 @@ describe("AudioPlaybackController state machine", () => {
     playbackController.setCallbacks(callbacks);
     const track = makeTrack("corrupt-1");
     const cacheUri = await seedAudioCache(track);
+    const validM4a = new Uint8Array(2048);
+    validM4a.set([0, 0, 0, 24, 102, 116, 121, 112]);
     extractImpl = async (videoId) => [makeFormat(videoId)];
     expoFetchImpl = async () => ({
       ok: true,
       status: 206,
       headers: {
         get: (name: string) =>
-          name.toLowerCase() === "content-range" ? "bytes 0-7/8" : null,
+          name.toLowerCase() === "content-range" ? "bytes 0-2047/2048" : null,
       },
-      bytes: async () => new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]),
+      bytes: async () => validM4a,
     });
     await playbackController.playTrack(track, "high", [], false);
     const c = playbackController as unknown as Record<string, any>;
@@ -1526,5 +1542,164 @@ describe("Audit regression guards", () => {
     const p2 = (playbackController as any).ensureAudioMode("doNotMixPersistent");
     await Promise.all([p1, p2]);
     expect(modeCalls).toEqual(["doNotMixPersistent"]);
+  });
+  test("pruneDirectoryByMaxFiles skips .part files and active stream URI", () => {
+    const dir = new memFs.Directory(memFs.Paths.cache, "stream-cache");
+    memFs.memSeedFile("file:///cache/stream-cache/active.m4a", 2048);
+    memFs.memSeedFile("file:///cache/stream-cache/temp.part", 2048);
+    memFs.memSeedFile("file:///cache/stream-cache/old.m4a", 2048);
+    const deleted = pruneDirectoryByMaxFiles(
+      dir as unknown as import("expo-file-system").Directory,
+      1,
+      (file) =>
+        file.name.endsWith(".part") ||
+        file.uri === "file:///cache/stream-cache/active.m4a",
+    );
+    expect(deleted).toEqual([]);
+    expect(memFs.memExists("file:///cache/stream-cache/active.m4a")).toBe(true);
+    expect(memFs.memExists("file:///cache/stream-cache/temp.part")).toBe(true);
+    expect(memFs.memExists("file:///cache/stream-cache/old.m4a")).toBe(true);
+  });
+  test("cancelCacheJobs(false) preserves foreground aborts while cancelCacheJobs(true) cancels them", () => {
+    const fg = new AbortController();
+    const startEpoch = cacheJobs.getForegroundEpoch();
+    cacheJobs.trackForegroundAbort(fg);
+    cacheJobs.cancelCacheJobs(false);
+    expect(fg.signal.aborted).toBe(false);
+    expect(cacheJobs.getForegroundEpoch()).toBe(startEpoch);
+    cacheJobs.cancelCacheJobs(true);
+    expect(fg.signal.aborted).toBe(true);
+    expect(cacheJobs.getForegroundEpoch()).toBe(startEpoch + 1);
+    cacheJobs.untrackForegroundAbort(fg);
+  });
+  test("writeChunkedStreamToFile treats HTTP 416 after offset > 0 with unknown total as EOF", async () => {
+    const chunk = new Uint8Array(2048);
+    chunk.set([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
+    let call = 0;
+    expoFetchImpl = async () => {
+      call++;
+      if (call === 1)
+        return {
+          ok: true,
+          status: 206,
+          headers: new Headers(),
+          bytes: async () => chunk,
+        } as unknown as Response;
+      return {
+        ok: false,
+        status: 416,
+        headers: new Headers(),
+        body: { cancel: async () => {} },
+      } as unknown as Response;
+    };
+    const target = new memFs.File("file:///document/test-416.part");
+    const size = await downloads.writeChunkedStreamToFile(
+      {
+        videoId: "cw416",
+        url: "https://example.com/416.m4a",
+        mimeType: "audio/mp4",
+        clientUsed: "NEWPIPE-140",
+        expiresAt: Date.now() + 60_000,
+        isOffline: false,
+      },
+      target as unknown as Parameters<
+        typeof downloads.writeChunkedStreamToFile
+      >[1],
+    );
+    expect(size).toBe(2048);
+    expect(call).toBe(2);
+  });
+  test("bufferStreamToCache rejects payloads at or below MIN_VALID_AUDIO_BYTES", async () => {
+    extractImpl = async (videoId) => [makeFormat(videoId)];
+    expoFetchImpl = async () => ({
+      ok: true,
+      status: 206,
+      headers: new Headers({ "content-range": "bytes 0-7/8" }),
+      bytes: async () => new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]),
+    });
+    await expect(downloads.bufferStreamToCache("tiny-buf")).rejects.toThrow(
+      "Buffered stream file is empty",
+    );
+  });
+  test("downloadTrackOffline falls back to network if cached source vanishes mid-copy", async () => {
+    const track = makeTrack("vanished-cache");
+    const cacheUri = await seedAudioCache(track, 2048);
+    memFs.memDelete(cacheUri);
+    const validM4a = new Uint8Array(2048);
+    validM4a.set([0, 0, 0, 24, 102, 116, 121, 112]);
+    extractImpl = async (videoId) => [makeFormat(videoId)];
+    expoFetchImpl = async () => ({
+      ok: true,
+      status: 206,
+      headers: new Headers({ "content-range": "bytes 0-2047/2048" }),
+      bytes: async () => validM4a,
+    });
+    const uri = await downloads.downloadTrackOffline(track, "high");
+    expect(uri).toBe("file:///document/downloads/vanished-cache.m4a");
+    expect(extractCalls).toEqual(["vanished-cache"]);
+    expect(memFs.memExists(uri)).toBe(true);
+  });
+  test("removeOfflineDownload aborts in-flight download without persisting record", async () => {
+    const track = makeTrack("abort-dl");
+    extractImpl = async (videoId) => [makeFormat(videoId)];
+    expoFetchImpl = async (_url, options) => {
+      const sig = options?.signal as AbortSignal | undefined;
+      return {
+        ok: true,
+        status: 206,
+        headers: new Headers({ "content-range": "bytes 0-2047/2048" }),
+        bytes: () =>
+          new Promise<Uint8Array>((_resolve, reject) => {
+            sig?.addEventListener(
+              "abort",
+              () => {
+                const err = new Error("Aborted");
+                err.name = "AbortError";
+                reject(err);
+              },
+              { once: true },
+            );
+          }),
+      };
+    };
+    const dlPromise = downloads.downloadTrackOffline(track, "high");
+    await wait(15);
+    await downloads.removeOfflineDownload(track.videoId);
+    await expect(dlPromise).rejects.toMatchObject({ name: "AbortError" });
+    expect(await db.getLocalDownloadUri(track.videoId)).toBeNull();
+  });
+  test("failed playTrack clears stale player source and skips buffer fallback on no playable formats", async () => {
+    const okTrack = makeTrack("prev-ok");
+    await seedOfflineDownload(okTrack);
+    expect(await playbackController.playTrack(okTrack, "high", [], false)).toBe(
+      true,
+    );
+    const badTrack = makeTrack("no-formats");
+    extractImpl = async () => {
+      throw new Error("no playable NewPipe formats");
+    };
+    const c = playbackController as unknown as Record<string, any>;
+    await expect(
+      playbackController.playTrack(badTrack, "high", [], false),
+    ).rejects.toThrow("no playable NewPipe formats");
+    expect(player.replaceCalls.at(-1)).toBeNull();
+    expect(c.lockScreenBound).toBe(false);
+    expect(c.sourceEpoch).toBe(0);
+    const playsBefore = player.playCalls;
+    playbackController.play();
+    expect(player.playCalls).toBe(playsBefore);
+    player.emitStatus({ error: "no playable NewPipe formats", playing: false });
+    await wait(20);
+    expect(expoFetchCalls).toHaveLength(0);
+  });
+  test("lrclib skips /api/search when title and artist are blank", async () => {
+    const result = await fetchLyricsForTrack({
+      ...makeTrack("blank-meta"),
+      title: "",
+      artists: [{ name: "Unknown Artist" }],
+      artistNames: "Unknown Artist",
+    });
+    expect(httpCalls).toHaveLength(0);
+    expect(result.source).toBe("none");
   });
 });

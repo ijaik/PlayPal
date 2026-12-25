@@ -44,3 +44,13 @@ export function openMediaCard(
     router.push({ pathname: "/artist/[id]", params: { id: item.browseId } });
   }
 }
+export function openMoodBrowse(
+  browseId: string,
+  title: string,
+  params?: string,
+): void {
+  router.push({
+    pathname: "/mood",
+    params: { browseId, params: params ?? "", title },
+  });
+}

@@ -1,13 +1,22 @@
 import {
   Column,
   HorizontalDivider,
+  LinearProgressIndicator,
   ListItem,
   RadioButton,
   RNHostView,
   Switch,
   Text,
 } from "@expo/ui/jetpack-compose";
-import { clickable, fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
+import {
+  clickable,
+  fillMaxWidth,
+  height,
+  padding,
+  selectable,
+  selectableGroup,
+  toggleable,
+} from "@expo/ui/jetpack-compose/modifiers";
 import { useQuery } from "@tanstack/react-query";
 import {
   ExternalLink,
@@ -33,6 +42,7 @@ import {
 import { SafeArea } from "@/components/ui/primitives";
 import { confirmClearSongCache } from "@/lib/confirm-clear-cache";
 import { formatTrackCount } from "@/lib/format";
+import { libraryKeys } from "@/lib/query-client";
 import {
   formatBytes,
   getAudioCacheUsage,
@@ -128,7 +138,7 @@ function RadioSettingGroup<T extends string>({
 }) {
   const radioColors = composeRadioColors(tokens);
   return (
-    <>
+    <Column modifiers={[fillMaxWidth(), selectableGroup()]}>
       {items.map((item, idx) => {
         const isSelected = selected === item.key;
         const onPick = () => {
@@ -139,7 +149,10 @@ function RadioSettingGroup<T extends string>({
             {idx > 0 ? <HorizontalDivider color={tokens.border} /> : null}
             <ListItem
               colors={composeListColors(tokens, isSelected)}
-              modifiers={[fillMaxWidth(), clickable(onPick)]}
+              modifiers={[
+                fillMaxWidth(),
+                selectable(isSelected, onPick, "radioButton"),
+              ]}
             >
               <ListItem.HeadlineContent>
                 <Text style={{ fontWeight: "700" }}>{item.label}</Text>
@@ -148,17 +161,13 @@ function RadioSettingGroup<T extends string>({
                 <Text color={tokens.muted}>{item.desc}</Text>
               </ListItem.SupportingContent>
               <ListItem.TrailingContent>
-                <RadioButton
-                  selected={isSelected}
-                  onClick={onPick}
-                  colors={radioColors}
-                />
+                <RadioButton selected={isSelected} colors={radioColors} />
               </ListItem.TrailingContent>
             </ListItem>
           </Column>
         );
       })}
-    </>
+    </Column>
   );
 }
 function SwitchSettingRow({
@@ -179,11 +188,20 @@ function SwitchSettingRow({
   return (
     <ListItem
       colors={composeListColors(tokens)}
-      modifiers={[fillMaxWidth(), clickable(() => onValueChange(!value))]}
+      modifiers={[
+        fillMaxWidth(),
+        toggleable(value, () => onValueChange(!value), {
+          role: "switch",
+          enabled: true,
+        }),
+      ]}
     >
       <ListItem.LeadingContent>
         <RNHostView matchContents>
-          <View className="h-6 w-6 items-center justify-center">
+          <View
+            importantForAccessibility="no-hide-descendants"
+            className="h-6 w-6 items-center justify-center"
+          >
             <Icon size={18} color={tokens.primary} />
           </View>
         </RNHostView>
@@ -195,11 +213,7 @@ function SwitchSettingRow({
         <Text color={tokens.muted}>{description}</Text>
       </ListItem.SupportingContent>
       <ListItem.TrailingContent>
-        <Switch
-          value={value}
-          onCheckedChange={onValueChange}
-          colors={composeSwitchColors(tokens)}
-        />
+        <Switch value={value} colors={composeSwitchColors(tokens)} />
       </ListItem.TrailingContent>
     </ListItem>
   );
@@ -266,13 +280,14 @@ export default function SettingsScreen() {
   const [clearing, setClearing] = useState(false);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const { data: cacheUsage = { bytes: 0, files: 0 } } = useQuery({
-    queryKey: ["library", "cached", "usage"],
+    queryKey: libraryKeys.cachedUsage,
     queryFn: getAudioCacheUsage,
     networkMode: "always",
     staleTime: 0,
   });
   const cacheBytes = cacheUsage.bytes;
   const cacheFiles = cacheUsage.files;
+  const clearDisabled = clearing || (cacheFiles === 0 && cacheBytes === 0);
   const appVersion = getInstalledAppVersion();
   const tokens = useThemeTokens();
   const cacheRatio = Math.min(
@@ -319,16 +334,17 @@ export default function SettingsScreen() {
             onValueChange={setCacheSongs}
             tokens={tokens}
           />
-          <RNHostView matchContents>
-            <View className="w-full bg-surface px-4 pb-3">
-              <View className="h-1.5 w-full overflow-hidden rounded-full bg-border">
-                <View
-                  style={{ width: `${Math.round(cacheRatio * 100)}%` }}
-                  className="h-full rounded-full bg-primary"
-                />
-              </View>
-            </View>
-          </RNHostView>
+          <Column modifiers={[fillMaxWidth(), padding(16, 0, 16, 12)]}>
+            <LinearProgressIndicator
+              progress={cacheRatio}
+              color={tokens.primary}
+              trackColor={tokens.border}
+              strokeCap="round"
+              gapSize={0}
+              drawStopIndicator={{ stopSize: 0 }}
+              modifiers={[fillMaxWidth(), height(6)]}
+            />
+          </Column>
           <HorizontalDivider color={tokens.border} />
           <SwitchSettingRow
             icon={Radio}
@@ -342,19 +358,32 @@ export default function SettingsScreen() {
           <ListItem
             colors={{
               containerColor: tokens.surface,
-              contentColor: tokens.danger,
+              contentColor: clearDisabled ? tokens.muted : tokens.danger,
             }}
-            modifiers={[fillMaxWidth(), clickable(confirmClearCache)]}
+            modifiers={
+              clearDisabled
+                ? [fillMaxWidth()]
+                : [fillMaxWidth(), clickable(confirmClearCache)]
+            }
           >
             <ListItem.LeadingContent>
               <RNHostView matchContents>
-                <View className="h-6 w-6 items-center justify-center">
-                  <Trash2 size={17} color={tokens.danger} />
+                <View
+                  importantForAccessibility="no-hide-descendants"
+                  className="h-6 w-6 items-center justify-center"
+                >
+                  <Trash2
+                    size={17}
+                    color={clearDisabled ? tokens.muted : tokens.danger}
+                  />
                 </View>
               </RNHostView>
             </ListItem.LeadingContent>
             <ListItem.HeadlineContent>
-              <Text color={tokens.danger} style={{ fontWeight: "700" }}>
+              <Text
+                color={clearDisabled ? tokens.muted : tokens.danger}
+                style={{ fontWeight: "700" }}
+              >
                 {clearing ? "Clearing cache..." : "Clear cache"}
               </Text>
             </ListItem.HeadlineContent>
@@ -363,17 +392,30 @@ export default function SettingsScreen() {
         <SettingsSection icon={RefreshCw} title="App Updates">
           <ListItem
             colors={composeListColors(tokens)}
-            modifiers={[fillMaxWidth(), clickable(handleCheckUpdates)]}
+            modifiers={
+              checkingUpdates
+                ? [fillMaxWidth()]
+                : [fillMaxWidth(), clickable(handleCheckUpdates)]
+            }
           >
             <ListItem.LeadingContent>
               <RNHostView matchContents>
-                <View className="h-6 w-6 items-center justify-center">
-                  <RefreshCw size={17} color={tokens.primary} />
+                <View
+                  importantForAccessibility="no-hide-descendants"
+                  className="h-6 w-6 items-center justify-center"
+                >
+                  <RefreshCw
+                    size={17}
+                    color={checkingUpdates ? tokens.muted : tokens.primary}
+                  />
                 </View>
               </RNHostView>
             </ListItem.LeadingContent>
             <ListItem.HeadlineContent>
-              <Text style={{ fontWeight: "700" }}>
+              <Text
+                color={checkingUpdates ? tokens.muted : tokens.foreground}
+                style={{ fontWeight: "700" }}
+              >
                 {checkingUpdates
                   ? "Checking for updates..."
                   : "Check for updates"}

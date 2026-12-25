@@ -109,14 +109,22 @@ export function ComposeInlineHost({ children }: { children: ReactNode }) {
 export function ComposeModalSheet({
   visible,
   onDismiss,
+  onHidden,
+  initialFullyExpanded = false,
   children,
 }: {
   visible: boolean;
   onDismiss: () => void;
+  onHidden?: () => void;
+  initialFullyExpanded?: boolean;
   children: ReactNode;
 }) {
   const tokens = useThemeTokens();
   const sheetRef = useRef<ModalBottomSheetRef>(null);
+  const onHiddenRef = useRef(onHidden);
+  useEffect(() => {
+    onHiddenRef.current = onHidden;
+  }, [onHidden]);
   const [sheetState, setSheetState] = useState({
     mounted: visible,
     generation: 0,
@@ -139,6 +147,7 @@ export function ComposeModalSheet({
     const finish = () => {
       if (!cancelled) {
         setSheetState((prev) => ({ ...prev, mounted: false }));
+        onHiddenRef.current?.();
       }
     };
     if (!sheetRef.current) {
@@ -162,6 +171,7 @@ export function ComposeModalSheet({
         key={sheetState.generation}
         ref={sheetRef}
         onDismissRequest={onDismiss}
+        initialFullyExpanded={initialFullyExpanded}
         showDragHandle
         containerColor={tokens.surface}
         contentColor={tokens.foreground}

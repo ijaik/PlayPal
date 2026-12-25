@@ -26,7 +26,7 @@ export function cacheDir(): Directory {
 export function cacheRelPath(videoId: string, mimeType: string): string {
   return `${AUDIO_CACHE_DIR}/${audioFileName(videoId, mimeType)}`;
 }
-export function fileForRelPath(relPath: string): File {
+function fileForRelPath(relPath: string): File {
   return new File(Paths.document, relPath);
 }
 function fileIsValid(entry: AudioCacheEntry): boolean {
@@ -101,7 +101,7 @@ export async function getAudioCacheUsage(): Promise<{
   }
   return { bytes, files };
 }
-export async function enforceCacheLimit(): Promise<void> {
+async function enforceCacheLimit(): Promise<void> {
   const entries = await getAudioCacheEntries().catch(() => []);
   const validEntries: AudioCacheEntry[] = [];
   const invalidIds: string[] = [];

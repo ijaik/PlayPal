@@ -7,7 +7,7 @@ import {
   parseContentRangeTotal,
 } from "@/services/ytmusic/stream-utils";
 import type { ResolvedStream } from "@/types/music";
-export const CHUNK_TIMEOUT_MS = 30_000;
+const CHUNK_TIMEOUT_MS = 30_000;
 const DOWNLOAD_CHUNK_SIZE_BYTES = 512 * 1024;
 export async function writeChunkedStreamToFile(
   stream: ResolvedStream,
@@ -47,22 +47,31 @@ export async function writeChunkedStreamToFile(
           headers: { Range: `bytes=${start}-${end}` },
         });
         status = response.status;
+        if (status === 416 && offset > 0 && totalBytes === 0) {
+          void response.body?.cancel();
+          break;
+        }
         if (!response.ok) {
+          void response.body?.cancel();
           const err = new Error(
             `Download chunk failed with status: ${response.status}`,
           );
           (err as Error & { httpStatus?: number }).httpStatus = response.status;
           throw err;
         }
-        if (status === 200 && offset > 0)
+        if (status === 200 && offset > 0) {
+          void response.body?.cancel();
           throw new Error("Unexpected 200 response during ranged download");
+        }
         const contentRange = response.headers.get("content-range");
         if (status === 206 && contentRange) {
           const startMatch = /^bytes\s+(\d+)-/i.exec(contentRange.trim());
-          if (startMatch && Number(startMatch[1]) !== start)
+          if (startMatch && Number(startMatch[1]) !== start) {
+            void response.body?.cancel();
             throw new Error(
               `Misaligned Content-Range start (${startMatch[1]} != ${start})`,
             );
+          }
         }
         const rangeTotal = parseContentRangeTotal(contentRange);
         if (rangeTotal > 0) totalBytes = rangeTotal;

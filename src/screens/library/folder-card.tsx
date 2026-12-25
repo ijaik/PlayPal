@@ -2,7 +2,6 @@ import { ChevronRight } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 import { PressableScale } from "@/components/ui/pressable-scale";
-import { cn } from "@/lib/cn";
 import { formatTrackCount } from "@/lib/format";
 import { useThemeTokens } from "@/theme/tokens";
 export function FolderCard({
@@ -11,14 +10,12 @@ export function FolderCard({
   count,
   onPress,
   icon,
-  className,
 }: {
   label: string;
   subtitle: string;
   count: number;
   onPress: () => void;
   icon: ReactNode;
-  className?: string;
 }) {
   const { secondary } = useThemeTokens();
   return (
@@ -27,7 +24,7 @@ export function FolderCard({
       scaleTo={0.97}
       accessibilityRole="button"
       accessibilityLabel={`Open ${label}, ${formatTrackCount(count)}`}
-      className={cn("flex-1", className)}
+      className="flex-1"
       containerClassName="rounded-3xl border border-border bg-surface p-4"
     >
       <View className="flex-row items-center justify-between">

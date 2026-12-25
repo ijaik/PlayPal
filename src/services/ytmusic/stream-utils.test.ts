@@ -42,29 +42,16 @@ describe("Stream Resolver Helpers", () => {
       adaptive,
       progressive,
       "high",
-      false,
     );
     expect(chunkedCandidates.map((c) => c.url)).toEqual([
       "m4a",
       "opus",
       "itag18",
     ]);
-    const directCandidates = pickCandidateFormats(
-      adaptive,
-      progressive,
-      "high",
-      true,
-    );
-    expect(directCandidates.map((c) => c.url)).toEqual([
-      "itag18",
-      "m4a",
-      "opus",
-    ]);
     const audioOnlyCandidates = pickCandidateFormats(
       adaptive,
       progressive,
       "high",
-      true,
       new Set(["video/mp4"]),
     );
     expect(audioOnlyCandidates.map((c) => c.url)).toEqual(["m4a", "opus"]);
@@ -97,7 +84,6 @@ describe("Stream Resolver Helpers", () => {
       ],
       [],
       "high",
-      false,
     );
     expect(trackPriorityCandidates.map((c) => c.url)).toEqual([
       "origM4a",
@@ -132,5 +118,54 @@ describe("Stream Resolver Helpers", () => {
       start: 4_194_304,
       end: 4_343_025,
     });
+  });
+  test("orders medium and saver tiers and falls back on malformed expire URL", () => {
+    const formats = [
+      {
+        has_audio: true,
+        has_video: false,
+        mime_type: "audio/mp4",
+        bitrate: 32_000,
+        url: "tiny",
+      },
+      {
+        has_audio: true,
+        has_video: false,
+        mime_type: "audio/mp4",
+        bitrate: 64_000,
+        url: "saver",
+      },
+      {
+        has_audio: true,
+        has_video: false,
+        mime_type: "audio/mp4",
+        bitrate: 128_000,
+        url: "mid",
+      },
+      {
+        has_audio: true,
+        has_video: false,
+        mime_type: "audio/mp4",
+        bitrate: 256_000,
+        url: "hi",
+      },
+    ];
+    expect(pickCandidateFormats(formats, [], "medium").map((f) => f.url)).toEqual([
+      "mid",
+      "hi",
+      "saver",
+      "tiny",
+    ]);
+    expect(pickCandidateFormats(formats, [], "saver").map((f) => f.url)).toEqual([
+      "saver",
+      "mid",
+      "hi",
+      "tiny",
+    ]);
+    const before = Date.now();
+    expect(extractUrlExpiryMs("not a valid url")).toBeGreaterThan(before);
+    expect(
+      extractUrlExpiryMs("https://example.com/videoplayback?expire=bad"),
+    ).toBeGreaterThan(before);
   });
 });

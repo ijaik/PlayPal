@@ -9,6 +9,7 @@ import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import {
   ErrorRetryCard,
+  InlineRetryBanner,
   SafeArea,
   ScreenTitle,
   SectionHeader,
@@ -16,23 +17,14 @@ import {
 } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { chunkItems } from "@/lib/format";
+import { openMoodBrowse } from "@/lib/navigation";
 import { exploreQueryOptions } from "@/services/ytmusic/queries";
 import { useThemeTokens } from "@/theme/tokens";
 import type { MoodGenreItem, Track } from "@/types/music";
-function openBrowsePage(
-  browseId: string,
-  title: string,
-  params?: string,
-): void {
-  router.push({
-    pathname: "/mood",
-    params: { browseId, params: params ?? "", title },
-  });
-}
 export default function ExploreScreen() {
-  const { data, isPending, isRefetching, error, refetch } = useQuery(
-    exploreQueryOptions(),
-  );
+  const { data, isLoading, fetchStatus, isRefetching, error, refetch } =
+    useQuery(exploreQueryOptions());
+  const isPausedOffline = fetchStatus === "paused" && !data;
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const { primary } = useThemeTokens();
   const { isExpanded } = useLayoutMetrics();
@@ -94,7 +86,7 @@ export default function ExploreScreen() {
                 ({ key, label, subtitle, browseId, params, Icon }) => (
                   <PressableScale
                     key={key}
-                    onPress={() => openBrowsePage(browseId, label, params)}
+                    onPress={() => openMoodBrowse(browseId, label, params)}
                     accessibilityRole="button"
                     accessibilityLabel={`Open ${label}`}
                     className="flex-1"
@@ -121,7 +113,7 @@ export default function ExploreScreen() {
                 ),
               )}
             </View>
-            {isPending && sections.length === 0 ? (
+            {isLoading && sections.length === 0 ? (
               <View className="gap-4 px-4 pt-6">
                 <SkeletonBlock className="h-6 w-40" />
                 <SkeletonBlock className="h-28 w-full" />
@@ -133,10 +125,26 @@ export default function ExploreScreen() {
                 </View>
               </View>
             ) : null}
-            {error && sections.length === 0 && moods.length === 0 ? (
+            {(isPausedOffline || error) &&
+            sections.length === 0 &&
+            moods.length === 0 ? (
               <ErrorRetryCard
-                title="Unable to load Explore"
-                message={error.message || "Unable to load Explore."}
+                title={
+                  isPausedOffline
+                    ? "You are offline"
+                    : "Unable to load Explore"
+                }
+                message={
+                  isPausedOffline
+                    ? "Connect to the internet to browse charts and moods."
+                    : error?.message || "Unable to load Explore."
+                }
+                onRetry={() => void refetch()}
+              />
+            ) : null}
+            {error && (sections.length > 0 || moods.length > 0) ? (
+              <InlineRetryBanner
+                message="Could not refresh Explore. Showing saved items."
                 onRetry={() => void refetch()}
               />
             ) : null}
@@ -159,7 +167,7 @@ export default function ExploreScreen() {
                           scaleTo={0.97}
                           onPress={() => {
                             if (mood.browseId)
-                              openBrowsePage(
+                              openMoodBrowse(
                                 mood.browseId,
                                 mood.title,
                                 mood.params,
@@ -188,6 +196,22 @@ export default function ExploreScreen() {
               </View>
             ) : null}
           </View>
+        }
+        ListEmptyComponent={
+          !isLoading &&
+          !isPausedOffline &&
+          !error &&
+          moods.length === 0 &&
+          data ? (
+            <View className="items-center px-6 py-16">
+              <Text className="text-base font-bold text-foreground">
+                Nothing to explore yet
+              </Text>
+              <Text className="mt-1 text-center text-xs font-medium text-muted">
+                Pull down to retry loading charts and moods.
+              </Text>
+            </View>
+          ) : null
         }
         renderItem={({ item: section }) => (
           <View className="w-full max-w-5xl self-center">

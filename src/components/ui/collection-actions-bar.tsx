@@ -29,6 +29,7 @@ export function CollectionActionsBar({
         onPress={onPlay}
         accessibilityRole="button"
         accessibilityLabel={playAccessibilityLabel ?? playLabel}
+        accessibilityState={{ disabled }}
         containerClassName={cn(
           "min-h-12 flex-row items-center gap-2 rounded-full bg-primary px-6 py-3",
           disabled && "opacity-40",
@@ -44,6 +45,7 @@ export function CollectionActionsBar({
         onPress={onShuffle}
         accessibilityRole="button"
         accessibilityLabel={shuffleAccessibilityLabel}
+        accessibilityState={{ disabled }}
         containerClassName={cn(
           "min-h-12 flex-row items-center gap-2 rounded-full border border-border bg-surface px-5 py-3",
           disabled && "opacity-40",

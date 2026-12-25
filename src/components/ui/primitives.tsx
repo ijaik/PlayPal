@@ -1,5 +1,5 @@
 import { Image } from "expo-image";
-import { RefreshCw } from "lucide-react-native";
+import { RefreshCw, WifiOff } from "lucide-react-native";
 import { type ReactNode, useEffect } from "react";
 import {
   ActivityIndicator,
@@ -9,6 +9,7 @@ import {
   type PressableProps,
 } from "react-native";
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useReducedMotion,
@@ -142,7 +143,7 @@ export function ErrorRetryCard({
       <Text className="mt-1 text-xs font-sans leading-5 text-muted">
         {message}
       </Text>
-      <View className="mt-4 flex-row gap-2.5">
+      <View className="mt-4 flex-row flex-wrap gap-2.5">
         <Pressable
           onPress={onRetry}
           accessibilityRole="button"
@@ -159,23 +160,95 @@ export function ErrorRetryCard({
     </View>
   );
 }
+export function InlineRetryBanner({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  const { primary } = useThemeTokens();
+  return (
+    <View className="mx-4 mt-3 flex-row items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3.5 py-2.5">
+      <Text numberOfLines={2} className="flex-1 text-xs font-medium text-muted">
+        {message}
+      </Text>
+      <Pressable
+        onPress={onRetry}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel="Retry loading"
+        className="min-h-10 flex-row items-center gap-1 rounded-full border border-border-strong px-3 py-1.5 active:opacity-75"
+      >
+        <RefreshCw size={12} color={primary} />
+        <Text className="text-xs font-bold text-foreground">Retry</Text>
+      </Pressable>
+    </View>
+  );
+}
+export function NotFoundState({
+  title,
+  message,
+  onGoBack,
+}: {
+  title: string;
+  message: string;
+  onGoBack: () => void;
+}) {
+  return (
+    <View className="flex-1 items-center justify-center px-6">
+      <Text className="text-base font-bold text-foreground">{title}</Text>
+      <Text className="mt-1 text-center text-xs font-medium text-muted">
+        {message}
+      </Text>
+      <PressableScale
+        onPress={onGoBack}
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+        containerClassName="mt-5 min-h-12 justify-center rounded-full bg-primary px-6 py-3"
+      >
+        <Text className="text-xs font-bold text-primary-foreground">
+          Go back
+        </Text>
+      </PressableScale>
+    </View>
+  );
+}
 export function AsyncContentState({
   loading,
+  paused = false,
   error,
   title,
-  fallbackMessage,
   onRetry,
 }: {
   loading: boolean;
+  paused?: boolean;
   error: Error | null;
   title: string;
-  fallbackMessage?: string;
   onRetry: () => void;
 }) {
+  const { secondary } = useThemeTokens();
   if (loading) {
     return (
       <View className="flex-1 items-center justify-center">
         <ActivityIndicator size="large" colorClassName="accent-primary" />
+      </View>
+    );
+  }
+  if (paused) {
+    return (
+      <View className="flex-1 justify-center">
+        <ErrorRetryCard
+          title="You are offline"
+          message="Connect to the internet to load this content."
+          onRetry={onRetry}
+          extraAction={
+            <View className="min-h-12 flex-row items-center gap-1.5 rounded-full border border-border px-4">
+              <WifiOff size={14} color={secondary} />
+              <Text className="text-xs font-semibold text-muted">Offline</Text>
+            </View>
+          }
+        />
       </View>
     );
   }
@@ -184,7 +257,7 @@ export function AsyncContentState({
       <View className="flex-1 justify-center">
         <ErrorRetryCard
           title={title}
-          message={error.message || fallbackMessage || title}
+          message={error.message || title}
           onRetry={onRetry}
         />
       </View>
@@ -196,7 +269,11 @@ export function SkeletonBlock({ className }: { className?: string }) {
   const reduced = useReducedMotion();
   const opacity = useSharedValue(0.6);
   useEffect(() => {
-    if (reduced) return;
+    if (reduced) {
+      cancelAnimation(opacity);
+      opacity.set(0.6);
+      return;
+    }
     opacity.set(
       withRepeat(
         withSequence(
@@ -213,6 +290,7 @@ export function SkeletonBlock({ className }: { className?: string }) {
         true,
       ),
     );
+    return () => cancelAnimation(opacity);
   }, [opacity, reduced]);
   const animStyle = useAnimatedStyle(() => ({ opacity: opacity.get() }));
   return (

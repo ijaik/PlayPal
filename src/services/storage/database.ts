@@ -138,7 +138,7 @@ export async function upsertTrack(track: Track): Promise<void> {
       duration_sec = CASE WHEN excluded.duration_sec > 0 THEN excluded.duration_sec ELSE tracks.duration_sec END,
       duration_text = CASE WHEN excluded.duration_text != '0:00' THEN excluded.duration_text ELSE tracks.duration_text END,
       artwork_url = CASE WHEN excluded.artwork_url != '' THEN excluded.artwork_url ELSE tracks.artwork_url END,
-      artwork_thumb_url = COALESCE(excluded.artwork_thumb_url, tracks.artwork_thumb_url)`,
+      artwork_thumb_url = CASE WHEN excluded.artwork_thumb_url IS NOT NULL AND excluded.artwork_thumb_url != '' THEN excluded.artwork_thumb_url ELSE tracks.artwork_thumb_url END`,
     track.videoId,
     track.title,
     track.artistNames,
@@ -304,8 +304,7 @@ export async function pruneInvalidAudioCache(): Promise<void> {
   const rows = await db.getAllAsync<{
     video_id: string;
     rel_path: string;
-    size_bytes: number;
-  }>("SELECT video_id, rel_path, size_bytes FROM audio_cache");
+  }>("SELECT video_id, rel_path FROM audio_cache");
   for (const row of rows) {
     if (!isValidAudioFile(new File(Paths.document, row.rel_path)))
       await db
@@ -469,11 +468,16 @@ export async function cleanupStaleDownloads(): Promise<void> {
       }
       continue;
     }
-    if (!isValidAudioFile(new File(row.local_uri), 0)) {
+    let valid = false;
+    if (row.local_uri) {
+      try {
+        valid = isValidAudioFile(new File(row.local_uri), 0);
+      } catch {}
+    }
+    if (!valid)
       await db
         .runAsync("DELETE FROM downloads WHERE video_id = ?", row.video_id)
         .catch(() => {});
-    }
   }
 }
 export async function getDownloadedTracks(): Promise<
@@ -514,7 +518,7 @@ export async function getLocalDownloadUri(
     );
     if (!row?.local_uri) return null;
     const file = new File(row.local_uri);
-    if (file.exists && (file.size ?? 0) > 0) return row.local_uri;
+    if (isValidAudioFile(file, 0)) return row.local_uri;
     await db
       .runAsync(
         "DELETE FROM downloads WHERE video_id = ? AND status = 'completed'",

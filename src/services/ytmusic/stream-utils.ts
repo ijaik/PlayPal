@@ -89,7 +89,6 @@ export function pickCandidateFormats<T extends AudioCandidateFormat>(
   adaptiveFormats: T[],
   progressiveFormats: T[],
   quality: StreamQualityPreference,
-  preferProgressive = false,
   excludeMimePrefixes?: Set<string>
 ): T[] {
   const playableAdaptive = adaptiveFormats.filter(
@@ -122,7 +121,5 @@ export function pickCandidateFormats<T extends AudioCandidateFormat>(
     ),
     quality
   );
-  return preferProgressive
-    ? [...playableProgressive, ...adaptiveOrdered]
-    : [...adaptiveOrdered, ...playableProgressive];
+  return [...adaptiveOrdered, ...playableProgressive];
 }

@@ -10,7 +10,11 @@ import { Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import { CollectionActionsBar } from "@/components/ui/collection-actions-bar";
-import { AsyncContentState, ExpoImage } from "@/components/ui/primitives";
+import {
+  AsyncContentState,
+  ExpoImage,
+  InlineRetryBanner,
+} from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
 import { formatTrackCount } from "@/lib/format";
 import { usePlayerStore } from "@/stores/use-player-store";
@@ -37,7 +41,9 @@ export function CollectionDetailScreen<
   unavailableText: string;
   showIndex?: boolean;
 }) {
-  const { data, isPending, error, refetch } = useQuery(queryOptions);
+  const { data, isLoading, fetchStatus, error, refetch } =
+    useQuery(queryOptions);
+  const isPausedOffline = fetchStatus === "paused" && !data;
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
@@ -46,9 +52,10 @@ export function CollectionDetailScreen<
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />
-      {!data && (isPending || error) ? (
+      {!data && (isLoading || isPausedOffline || error) ? (
         <AsyncContentState
-          loading={isPending}
+          loading={isLoading}
+          paused={isPausedOffline}
           error={error ?? null}
           title={unavailableText}
           onRetry={() => void refetch()}
@@ -60,6 +67,14 @@ export function CollectionDetailScreen<
           contentContainerStyle={{ paddingBottom: 48 }}
           ListHeaderComponent={
             <View className="w-full max-w-5xl items-center self-center px-6 pb-5 pt-4">
+              {error ? (
+                <View className="mb-3 w-full">
+                  <InlineRetryBanner
+                    message="Could not refresh tracks. Showing saved list."
+                    onRetry={() => void refetch()}
+                  />
+                </View>
+              ) : null}
               <ExpoImage
                 source={{ uri: data.artworkUrl }}
                 className="h-56 w-56 rounded-3xl border border-border bg-surface-elevated"
@@ -86,6 +101,11 @@ export function CollectionDetailScreen<
                 onShuffle={() => void playCollection(data.tracks, true)}
               />
             </View>
+          }
+          ListEmptyComponent={
+            <Text className="px-6 py-10 text-center text-sm font-medium text-muted">
+              No songs in this collection.
+            </Text>
           }
           renderItem={({ item, index }) => (
             <View className="w-full max-w-5xl self-center">

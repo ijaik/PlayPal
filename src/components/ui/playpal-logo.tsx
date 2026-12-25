@@ -32,28 +32,18 @@ export function PlayPalLogo({ size = 34 }: { size?: number }) {
   );
 }
 type PlayPalWordmarkProps = {
-  size?: "sm" | "md" | "lg";
   showTagline?: boolean;
   className?: string;
 };
 export function PlayPalWordmark({
-  size = "md",
   showTagline = false,
   className,
 }: PlayPalWordmarkProps) {
-  const logoSize = size === "lg" ? 58 : size === "sm" ? 38 : 48;
-  const titleSizeClass =
-    size === "lg" ? "text-2xl" : size === "sm" ? "text-lg" : "text-xl";
   return (
     <View className={cn("min-w-0 flex-row items-center", className)}>
-      <PlayPalLogo size={logoSize} />
+      <PlayPalLogo size={48} />
       <View className="min-w-0 shrink">
-        <Text
-          className={cn(
-            "font-extrabold leading-tight tracking-tight text-foreground",
-            titleSizeClass,
-          )}
-        >
+        <Text className="text-xl font-extrabold leading-tight tracking-tight text-foreground">
           Play<Text className="text-primary">Pal</Text>
         </Text>
         {showTagline ? (

@@ -22,7 +22,7 @@ export type StreamResolveOptions = {
   skipCache?: boolean;
   excludeClients?: string[];
   excludeMimePrefixes?: string[];
-  allowChunked?: boolean;
+  excludeHls?: boolean;
 };
 type NativeCandidateFormat = AudioCandidateFormat & {
   url: string;
@@ -38,7 +38,8 @@ const MAX_STREAM_CACHE_ENTRIES = 30;
 let streamCacheEpoch = 0;
 function toClientTag(item: NativeExtractedStream): string {
   if (item.deliveryMethod === "HLS") return "NEWPIPE-HLS";
-  return item.itag > 0 ? `NEWPIPE-${item.itag}` : "NEWPIPE";
+  const trackSuffix = item.isOriginalTrack ? "" : "-alt";
+  return item.itag > 0 ? `NEWPIPE-${item.itag}${trackSuffix}` : `NEWPIPE${trackSuffix}`;
 }
 export function clearCachedStream(videoId: string): void {
   for (const key of STREAM_CACHE.keys())
@@ -75,7 +76,7 @@ export async function resolveAudioStream(
   }
   const excluded = new Set(options?.excludeClients ?? []);
   const excludedMimes = new Set(options?.excludeMimePrefixes ?? []);
-  if (options?.allowChunked) {
+  if (options?.excludeHls) {
     excludedMimes.add(HLS_MIME_TYPE);
   }
   const cacheKey = `${videoId}:${quality}`;
@@ -88,6 +89,8 @@ export async function resolveAudioStream(
       (!cachedMimePrefix || !excludedMimes.has(cachedMimePrefix)) &&
       cached.expiresAt - EXPIRY_SAFETY_BUFFER_MS > Date.now()
     ) {
+      STREAM_CACHE.delete(cacheKey);
+      STREAM_CACHE.set(cacheKey, cached);
       return cached;
     }
   }
@@ -164,7 +167,6 @@ async function resolveViaNewPipe(
       adaptiveAudio,
       progressiveVideo,
       quality,
-      false,
       excludedMimes,
     ),
     ...hlsStreams,

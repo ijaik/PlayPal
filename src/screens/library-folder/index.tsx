@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
-import { PressableScale } from "@/components/ui/pressable-scale";
+import { ErrorRetryCard, NotFoundState } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
 import {
   sortTracks,
@@ -15,6 +15,7 @@ import {
 import { useBulkDownload } from "@/hooks/use-bulk-download";
 import { confirmClearSongCache } from "@/lib/confirm-clear-cache";
 import { goBackOrHome } from "@/lib/navigation";
+import { libraryKeys, queryClient } from "@/lib/query-client";
 import {
   formatBytes,
   getAudioCacheUsage,
@@ -66,6 +67,7 @@ export default function LibraryFolderScreen() {
   const [sortMode, setSortMode] = useState<TrackSortMode>("recent");
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
+  const hydrated = useLibraryStore((s) => s.hydrated);
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
   const clearDownloads = useLibraryStore((s) => s.clearDownloads);
@@ -75,8 +77,10 @@ export default function LibraryFolderScreen() {
   const playCollection = usePlayerStore((s) => s.playCollection);
   const screenOptions = useMemo(() => ({ title: meta.title }), [meta.title]);
   const isPagedCollection = collection === "history" || collection === "cached";
+  const pagedQueryKey =
+    collection === "cached" ? libraryKeys.cached : libraryKeys.history;
   const localPagedQuery = useInfiniteQuery({
-    queryKey: ["library", collection],
+    queryKey: pagedQueryKey,
     enabled: isPagedCollection,
     networkMode: "always",
     staleTime: 0,
@@ -101,7 +105,7 @@ export default function LibraryFolderScreen() {
     },
   });
   const { data: cachedUsage = { bytes: 0, files: 0 } } = useQuery({
-    queryKey: ["library", "cached", "usage"],
+    queryKey: libraryKeys.cachedUsage,
     queryFn: getAudioCacheUsage,
     enabled: collection === "cached",
     networkMode: "always",
@@ -130,8 +134,50 @@ export default function LibraryFolderScreen() {
           : pagedTracks;
     return sortTracks(base, sortMode);
   }, [collection, downloadedTracks, likedTracks, pagedTracks, sortMode]);
-  const { bulk, missingCount, downloadDisabled, downloadAll } =
-    useBulkDownload(tracks);
+  const pagedTotal = localPagedQuery.data?.pages[0]?.total ?? -1;
+  const hasUnloaded = isPagedCollection && Boolean(localPagedQuery.hasNextPage);
+  const loadAllPaged = useCallback(async (): Promise<Track[] | null> => {
+    if (!isPagedCollection || !localPagedQuery.hasNextPage) return tracks;
+    try {
+      const fetchPage =
+        collection === "cached" ? getCachedTracksPage : getHistoryPage;
+      const fetchCount =
+        collection === "cached" ? getCachedTracksCount : getHistoryCount;
+      const total = await fetchCount();
+      const rows = await fetchPage(Math.max(total, PAGE_SIZE), 0);
+      queryClient.setQueryData(pagedQueryKey, {
+        pages: [{ tracks: rows, total: rows.length, nextOffset: rows.length }],
+        pageParams: [0],
+      });
+      return rows;
+    } catch {
+      showToast({
+        message: "Unable to load all songs right now.",
+        tone: "error",
+      });
+      return null;
+    }
+  }, [
+    collection,
+    isPagedCollection,
+    localPagedQuery.hasNextPage,
+    pagedQueryKey,
+    showToast,
+    tracks,
+  ]);
+  const handleSortChange = useCallback(
+    (mode: TrackSortMode) => {
+      setSortMode(mode);
+      if (mode !== "recent" && hasUnloaded) void loadAllPaged();
+    },
+    [hasUnloaded, loadAllPaged],
+  );
+  const { bulk, missingCount, downloadDisabled, downloadAll } = useBulkDownload(
+    tracks,
+    hasUnloaded
+      ? { loadAll: loadAllPaged, unloadedCount: Math.max(pagedTotal, 1) }
+      : undefined,
+  );
   const loadMorePaged = useCallback(() => {
     if (
       isPagedCollection &&
@@ -169,28 +215,17 @@ export default function LibraryFolderScreen() {
       setClearing: setClearingCache,
     });
   };
-  const pagedTotal = localPagedQuery.data?.pages[0]?.total ?? -1;
   const displayedCount =
     isPagedCollection && pagedTotal >= 0 ? pagedTotal : tracks.length;
   if (!isValidCollection) {
     return (
       <ScreenShell>
         <Stack.Screen options={{ title: "Collection" }} />
-        <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-base font-bold text-foreground">
-            Collection not found
-          </Text>
-          <PressableScale
-            onPress={goBackOrHome}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            containerClassName="mt-5 min-h-11 justify-center rounded-full bg-primary px-5 py-2.5"
-          >
-            <Text className="text-xs font-bold text-primary-foreground">
-              Go back
-            </Text>
-          </PressableScale>
-        </View>
+        <NotFoundState
+          title="Collection not found"
+          message="This library collection does not exist."
+          onGoBack={goBackOrHome}
+        />
       </ScreenShell>
     );
   }
@@ -231,7 +266,7 @@ export default function LibraryFolderScreen() {
             trackCount={displayedCount}
             metaSuffix={metaSuffix}
             sortMode={sortMode}
-            onSortChange={setSortMode}
+            onSortChange={handleSortChange}
             onPlay={() => void playCollection(tracks, false)}
             onShuffle={() => void playCollection(tracks, true)}
             showDownloadAll={collection !== "downloads"}
@@ -243,7 +278,16 @@ export default function LibraryFolderScreen() {
           />
         }
         ListEmptyComponent={
-          isPagedCollection && localPagedQuery.isPending ? null : (
+          isPagedCollection && localPagedQuery.error ? (
+            <ErrorRetryCard
+              title="Unable to load songs"
+              message={
+                localPagedQuery.error.message || "Try again in a moment."
+              }
+              onRetry={() => void localPagedQuery.refetch()}
+            />
+          ) : (isPagedCollection && localPagedQuery.isPending) ||
+            (!isPagedCollection && !hydrated) ? null : (
             <View className="items-center px-6 py-16">
               <Text className="text-base font-bold text-foreground">
                 Nothing here yet

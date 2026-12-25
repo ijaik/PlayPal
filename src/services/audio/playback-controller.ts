@@ -26,6 +26,7 @@ import {
   bufferStreamToCache,
   cacheTrackAudio,
   evictCachedStream,
+  setActiveStreamUriProvider,
 } from "@/services/storage/downloads";
 import {
   clearCachedStream,
@@ -134,6 +135,7 @@ class AudioPlaybackController {
   private playVerifyTimer: ReturnType<typeof setTimeout> | null = null;
   private callbacks: PlaybackCallbacks | null = null;
   private activeTrack: Track | null = null;
+  private activeStreamUri: string | null = null;
   private activeTrackLiked = false;
   private activeQuality: StreamQualityPreference = "high";
   private activeRepeatMode: RepeatMode = "off";
@@ -148,6 +150,7 @@ class AudioPlaybackController {
   private handledFinishForEpoch = false;
   setCallbacks(callbacks: PlaybackCallbacks): void {
     this.callbacks = callbacks;
+    setActiveStreamUriProvider(() => this.activeStreamUri);
     releaseOrphanedGlobalPlayer(this);
   }
   hasLoadedTrack(videoId?: string): boolean {
@@ -261,6 +264,12 @@ class AudioPlaybackController {
         );
       }, 220);
     } catch {
+      if (
+        this.player !== player ||
+        this.sourceEpoch !== expectedEpoch ||
+        this.pendingPlayEpoch !== expectedEpoch
+      )
+        return;
       this.pendingPlayEpoch = 0;
       void this.ensureAudioMode("doNotMixPersistent").catch(() => {});
       this.emitStatusSnapshot(player);
@@ -345,6 +354,11 @@ class AudioPlaybackController {
       if (isNetworkError(err) || (await isDeviceOffline())) {
         throw new OfflineNetworkError();
       }
+      if (
+        err instanceof Error &&
+        err.message.includes("no playable NewPipe formats")
+      )
+        throw err;
       try {
         return await bufferStreamToCache(track.videoId, quality);
       } catch (cacheErr) {
@@ -357,6 +371,7 @@ class AudioPlaybackController {
   }
   private setActiveMetadata(track: Track, resolved: ResolvedStream): void {
     this.activeTrack = track;
+    this.activeStreamUri = resolved.url;
     this.activeIsOffline = resolved.isOffline;
     this.activeClientUsed = resolved.clientUsed;
     this.activeStreamLabel = `${resolved.clientUsed} · ${resolved.mimeType.split(";")[0]}`;
@@ -602,12 +617,26 @@ class AudioPlaybackController {
     this.clearPlayVerifyTimer();
     this.cacheRequestedEpoch = 0;
     this.activeTrack = track;
+    this.activeStreamUri = null;
     this.activeTrackLiked = isLiked;
     this.resetRetryState();
     this.player?.pause();
     await this.ensureAudioMode("doNotMixPersistent");
     if (epoch !== this.playEpoch) return false;
-    const resolved = await this.resolvePlayableStream(track, quality);
+    let resolved: ResolvedStream;
+    try {
+      resolved = await this.resolvePlayableStream(track, quality);
+    } catch (err) {
+      if (epoch === this.playEpoch) {
+        this.activeStreamUri = null;
+        try {
+          this.player?.replace(null);
+          this.player?.clearLockScreenControls();
+        } catch {}
+        this.lockScreenBound = false;
+      }
+      throw err;
+    }
     if (epoch !== this.playEpoch) return false;
     this.mountSource(track, resolved, epoch);
     if (upcomingTracks.length > 0) {
@@ -654,7 +683,7 @@ class AudioPlaybackController {
   }
   play(): void {
     const target = this.player;
-    if (!target) return;
+    if (!target || this.sourceEpoch === 0) return;
     const expectedEpoch = this.sourceEpoch;
     this.pendingPlayEpoch = expectedEpoch;
     this.mixRetryEpoch = 0;
@@ -685,6 +714,12 @@ class AudioPlaybackController {
         this.scheduleMixFallbackCheck(target, expectedEpoch);
       })
       .catch(() => {
+        if (
+          this.player !== target ||
+          this.sourceEpoch !== expectedEpoch ||
+          this.pendingPlayEpoch !== expectedEpoch
+        )
+          return;
         this.pendingPlayEpoch = 0;
       });
   }

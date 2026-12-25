@@ -38,7 +38,7 @@ import {
   UserRound,
   X,
 } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import {
   ComposeModalSheet,
@@ -70,42 +70,66 @@ type TrackActionSheetProps = {
   playlistId?: number;
   queueContext?: QueueSheetContext;
 };
-export function TrackActionSheet({
-  track,
+export function TrackActionSheet(props: TrackActionSheetProps) {
+  const [activeTrack, setActiveTrack] = useState<Track | null>(props.track);
+  const [lastVideoId, setLastVideoId] = useState<string | undefined>(
+    props.track?.videoId,
+  );
+  if (props.track?.videoId !== lastVideoId) {
+    setLastVideoId(props.track?.videoId);
+    if (props.track) setActiveTrack(props.track);
+  } else if (props.track && props.track !== activeTrack) {
+    setActiveTrack(props.track);
+  }
+  const handleHidden = useCallback(() => {
+    setActiveTrack(null);
+  }, []);
+  if (!activeTrack) return null;
+  return (
+    <TrackActionSheetBody
+      {...props}
+      visible={Boolean(props.track)}
+      activeTrack={activeTrack}
+      onHidden={handleHidden}
+    />
+  );
+}
+function TrackActionSheetBody({
+  visible,
+  activeTrack,
+  onHidden,
   onClose,
   onOpenSleepTimer,
   sleepTimerActive = false,
   onBeforeNavigate,
   playlistId,
   queueContext,
-}: TrackActionSheetProps) {
-  const [activeTrack, setActiveTrack] = useState<Track | null>(track);
-  const [lastTrack, setLastTrack] = useState<Track | null>(track);
+}: TrackActionSheetProps & {
+  visible: boolean;
+  activeTrack: Track;
+  onHidden: () => void;
+}) {
   const [view, setView] = useState<"actions" | "playlists" | "artists">(
     "actions",
   );
+  const [lastVideoId, setLastVideoId] = useState<string>(activeTrack.videoId);
   const newPlaylistState = useNativeState("");
   const submittingRef = useRef(false);
   const sessionRef = useRef(0);
   const [submitting, setSubmitting] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
   const [cachedVideoId, setCachedVideoId] = useState<string | null>(null);
-  if (track !== lastTrack) {
-    setLastTrack(track);
-    if (track) {
-      setActiveTrack(track);
-      setView("actions");
-      setSubmitting(false);
-      setCachedVideoId(null);
-    }
+  if (activeTrack.videoId !== lastVideoId) {
+    setLastVideoId(activeTrack.videoId);
+    setView("actions");
+    setSubmitting(false);
+    setInlineError(null);
+    setCachedVideoId(null);
   }
-  const isLiked = useLibraryStore((s) =>
-    activeTrack ? s.likedIds.has(activeTrack.videoId) : false,
-  );
+  const isLiked = useLibraryStore((s) => s.likedIds.has(activeTrack.videoId));
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
   const downloaded = useLibraryStore((s) =>
-    activeTrack
-      ? s.downloadedTracks.find((d) => d.videoId === activeTrack.videoId)
-      : undefined,
+    s.downloadedTracks.find((d) => d.videoId === activeTrack.videoId),
   );
   const toggleLike = useLibraryStore((s) => s.toggleLike);
   const startDownload = useLibraryStore((s) => s.startDownload);
@@ -121,11 +145,11 @@ export function TrackActionSheet({
   const tokens = useThemeTokens();
   useEffect(() => {
     sessionRef.current++;
-    if (!track) return;
+    if (!visible) return;
     let active = true;
-    void getCachedEntry(track.videoId)
+    void getCachedEntry(activeTrack.videoId)
       .then((entry) => {
-        if (active) setCachedVideoId(entry ? track.videoId : null);
+        if (active) setCachedVideoId(entry ? activeTrack.videoId : null);
       })
       .catch(() => {
         if (active) setCachedVideoId(null);
@@ -133,55 +157,56 @@ export function TrackActionSheet({
     return () => {
       active = false;
     };
-  }, [track]);
-  const isCached = Boolean(track && cachedVideoId === activeTrack?.videoId);
-  const closeAll = () => {
-    onClose();
-  };
-  if (!activeTrack) return null;
+  }, [visible, activeTrack.videoId]);
+  const isCached = cachedVideoId === activeTrack.videoId;
   const linkedArtists = activeTrack.artists.filter(
     (a): a is { id: string; name: string } => Boolean(a.id),
   );
-  const handleCreateAndAdd = async () => {
+  const runPlaylistMutation = async (
+    work: () => Promise<string>,
+    fallbackError: string,
+  ) => {
     if (submittingRef.current) return;
-    const trimmed = newPlaylistState.get().trim();
-    if (!trimmed) return;
     const currentSession = sessionRef.current;
     submittingRef.current = true;
     setSubmitting(true);
+    setInlineError(null);
     try {
+      const successMessage = await work();
+      if (currentSession === sessionRef.current) onClose();
+      showToast({ message: successMessage, tone: "success" });
+    } catch {
+      if (currentSession === sessionRef.current) setInlineError(fallbackError);
+    } finally {
+      submittingRef.current = false;
+      if (currentSession === sessionRef.current) setSubmitting(false);
+    }
+  };
+  const handleCreateAndAdd = () => {
+    const trimmed = newPlaylistState.get().trim();
+    if (!trimmed) {
+      setInlineError("Enter a playlist name.");
+      return;
+    }
+    void runPlaylistMutation(async () => {
       const id = await createPlaylist(trimmed);
       await addToPlaylist(id, activeTrack);
-      if (currentSession === sessionRef.current) closeAll();
-      showToast({ message: `Saved to "${trimmed}"`, tone: "success" });
-    } catch {
-      showToast({
-        message: "Unable to save track to playlist.",
-        tone: "error",
-      });
-    } finally {
-      submittingRef.current = false;
-      if (currentSession === sessionRef.current) setSubmitting(false);
-    }
+      return `Saved to "${trimmed}"`;
+    }, "Unable to save track to playlist.");
   };
-  const handleAddExisting = async (targetPlaylistId: number, name: string) => {
-    if (submittingRef.current) return;
-    const currentSession = sessionRef.current;
-    submittingRef.current = true;
-    setSubmitting(true);
-    try {
+  const handleAddExisting = (targetPlaylistId: number, name: string) => {
+    void runPlaylistMutation(async () => {
       await addToPlaylist(targetPlaylistId, activeTrack);
-      if (currentSession === sessionRef.current) closeAll();
-      showToast({ message: `Added to "${name}"`, tone: "success" });
-    } catch {
-      showToast({ message: "Unable to add track to playlist.", tone: "error" });
-    } finally {
-      submittingRef.current = false;
-      if (currentSession === sessionRef.current) setSubmitting(false);
-    }
+      return `Added to "${name}"`;
+    }, "Unable to add track to playlist.");
   };
   return (
-    <ComposeModalSheet visible={Boolean(track)} onDismiss={closeAll}>
+    <ComposeModalSheet
+      visible={visible}
+      onDismiss={onClose}
+      onHidden={onHidden}
+      initialFullyExpanded
+    >
       <Column modifiers={[fillMaxWidth(), padding(0, 0, 0, 12)]}>
         <Row
           horizontalArrangement={{ spacedBy: 12 }}
@@ -194,6 +219,7 @@ export function TrackActionSheet({
                 source={{
                   uri: activeTrack.artworkThumbUrl || activeTrack.artworkUrl,
                 }}
+                recyclingKey={activeTrack.videoId}
                 className="h-full w-full"
                 contentFit="cover"
               />
@@ -219,7 +245,7 @@ export function TrackActionSheet({
           </Column>
           <RNHostView matchContents>
             <Pressable
-              onPress={closeAll}
+              onPress={onClose}
               accessibilityRole="button"
               accessibilityLabel="Close song options"
               hitSlop={4}
@@ -255,7 +281,7 @@ export function TrackActionSheet({
                 value={newPlaylistState}
                 singleLine
                 keyboardOptions={{ imeAction: "done" }}
-                keyboardActions={{ onDone: () => void handleCreateAndAdd() }}
+                keyboardActions={{ onDone: handleCreateAndAdd }}
                 colors={composeFieldColors(tokens)}
                 modifiers={[weight(1)]}
               >
@@ -265,7 +291,7 @@ export function TrackActionSheet({
               </OutlinedTextField>
               <Button
                 enabled={!submitting}
-                onClick={() => void handleCreateAndAdd()}
+                onClick={handleCreateAndAdd}
                 colors={{
                   containerColor: tokens.primary,
                   contentColor: tokens.primaryForeground,
@@ -276,6 +302,11 @@ export function TrackActionSheet({
                 </Text>
               </Button>
             </Row>
+            {inlineError ? (
+              <Text color={tokens.error} style={{ typography: "bodySmall" }}>
+                {inlineError}
+              </Text>
+            ) : null}
             {localPlaylists.map((pl) => (
               <PlaylistRow
                 key={pl.id}
@@ -285,14 +316,15 @@ export function TrackActionSheet({
                 containerColor={tokens.surfaceElevated}
                 contentColor={tokens.foreground}
                 mutedColor={tokens.muted}
-                onPress={() => {
-                  void handleAddExisting(pl.id, pl.name);
-                }}
+                onPress={() => handleAddExisting(pl.id, pl.name)}
               />
             ))}
             <TextButton
               enabled={!submitting}
-              onClick={() => setView("actions")}
+              onClick={() => {
+                setInlineError(null);
+                setView("actions");
+              }}
               colors={{ contentColor: tokens.secondary }}
               modifiers={[fillMaxWidth()]}
             >
@@ -312,7 +344,7 @@ export function TrackActionSheet({
                 textColor={tokens.foreground}
                 surfaceColor={tokens.surface}
                 onPress={() => {
-                  closeAll();
+                  onClose();
                   onBeforeNavigate?.();
                   router.push({
                     pathname: "/artist/[id]",
@@ -343,7 +375,7 @@ export function TrackActionSheet({
               textColor={tokens.foreground}
               surfaceColor={tokens.surface}
               onPress={() => {
-                closeAll();
+                onClose();
                 void toggleLike(activeTrack)
                   .then((liked) =>
                     showToast({
@@ -368,7 +400,7 @@ export function TrackActionSheet({
               surfaceColor={tokens.surface}
               onPress={() => {
                 playNext(activeTrack);
-                closeAll();
+                onClose();
                 showToast({ message: "Playing next", tone: "neutral" });
               }}
             />
@@ -379,7 +411,7 @@ export function TrackActionSheet({
               surfaceColor={tokens.surface}
               onPress={() => {
                 addToQueue(activeTrack);
-                closeAll();
+                onClose();
                 showToast({ message: "Added to queue", tone: "neutral" });
               }}
             />
@@ -390,7 +422,7 @@ export function TrackActionSheet({
               surfaceColor={tokens.surface}
               onPress={() => {
                 void startRadioFromTrack(activeTrack);
-                closeAll();
+                onClose();
               }}
             />
             {queueContext ? (
@@ -407,7 +439,7 @@ export function TrackActionSheet({
                       surfaceColor={tokens.surface}
                       onPress={() => {
                         queueContext.onReorder(queueContext.index, 0);
-                        closeAll();
+                        onClose();
                       }}
                     />
                     <SheetActionRow
@@ -420,7 +452,7 @@ export function TrackActionSheet({
                           queueContext.index,
                           queueContext.index - 1,
                         );
-                        closeAll();
+                        onClose();
                       }}
                     />
                   </>
@@ -436,7 +468,7 @@ export function TrackActionSheet({
                         queueContext.index,
                         queueContext.index + 1,
                       );
-                      closeAll();
+                      onClose();
                     }}
                   />
                 ) : null}
@@ -448,7 +480,7 @@ export function TrackActionSheet({
                     surfaceColor={tokens.surface}
                     onPress={() => {
                       queueContext.onRemove(queueContext.index);
-                      closeAll();
+                      onClose();
                     }}
                   />
                 ) : null}
@@ -462,6 +494,7 @@ export function TrackActionSheet({
               surfaceColor={tokens.surface}
               onPress={() => {
                 newPlaylistState.set("");
+                setInlineError(null);
                 setView("playlists");
               }}
             />
@@ -472,7 +505,7 @@ export function TrackActionSheet({
                 textColor={tokens.danger}
                 surfaceColor={tokens.surface}
                 onPress={() => {
-                  closeAll();
+                  onClose();
                   void removeFromPlaylist(
                     playlistId,
                     activeTrack.videoId,
@@ -491,7 +524,7 @@ export function TrackActionSheet({
               textColor={tokens.foreground}
               surfaceColor={tokens.surface}
               onPress={() => {
-                closeAll();
+                onClose();
                 void shareTrack(activeTrack).catch(() => {});
               }}
             />
@@ -511,7 +544,7 @@ export function TrackActionSheet({
                 textColor={tokens.foreground}
                 surfaceColor={tokens.surface}
                 onPress={() => {
-                  closeAll();
+                  onClose();
                   onOpenSleepTimer();
                 }}
               />
@@ -523,7 +556,7 @@ export function TrackActionSheet({
                 textColor={tokens.danger}
                 surfaceColor={tokens.surface}
                 onPress={() => {
-                  closeAll();
+                  onClose();
                   void deleteDownload(
                     activeTrack.videoId,
                     downloaded.download.localUri,
@@ -549,13 +582,13 @@ export function TrackActionSheet({
                 textColor={tokens.foreground}
                 surfaceColor={tokens.surface}
                 onPress={() => {
-                  closeAll();
+                  onClose();
                   showToast({
                     message: "Downloading for offline...",
                     tone: "info",
                   });
                   void startDownload(activeTrack).then((result) => {
-                    if (result.ok) {
+                    if (result.ok && !result.skipped) {
                       showToast({
                         message: "Downloaded for offline",
                         tone: "success",
@@ -575,7 +608,7 @@ export function TrackActionSheet({
                 textColor={tokens.danger}
                 surfaceColor={tokens.surface}
                 onPress={() => {
-                  closeAll();
+                  onClose();
                   void removeCachedTrack(activeTrack.videoId)
                     .then(() =>
                       showToast({
@@ -603,7 +636,7 @@ export function TrackActionSheet({
                 surfaceColor={tokens.surface}
                 onPress={() => {
                   const id = linkedArtists[0].id;
-                  closeAll();
+                  onClose();
                   onBeforeNavigate?.();
                   router.push({
                     pathname: "/artist/[id]",
@@ -644,7 +677,7 @@ export function TrackActionSheet({
                 surfaceColor={tokens.surface}
                 onPress={() => {
                   const id = activeTrack.album?.id;
-                  closeAll();
+                  onClose();
                   if (id) {
                     onBeforeNavigate?.();
                     router.push({

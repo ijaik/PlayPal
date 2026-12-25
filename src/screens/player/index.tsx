@@ -30,6 +30,7 @@ import {
 import {
   ActivityIndicator,
   BackHandler,
+  type LayoutChangeEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -60,6 +61,10 @@ import {
 import { PlayPalLogo } from "@/components/ui/playpal-logo";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import { ExpoImage, SafeArea } from "@/components/ui/primitives";
+import {
+  RadioOptionSheet,
+  type RadioOption,
+} from "@/components/ui/radio-option-sheet";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
@@ -76,13 +81,11 @@ import { computePlayerArtworkSize } from "@/screens/player/artwork-layout";
 import { LyricsPane } from "@/screens/player/lyrics-pane";
 import { QueueList } from "@/screens/player/queue-list";
 import { SeekBar } from "@/screens/player/seek-bar";
-import { SleepTimerSheet } from "@/screens/player/sleep-timer-sheet";
-import { SpeedSheet } from "@/screens/player/speed-sheet";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
-import type { Track } from "@/types/music";
+import type { RepeatMode, Track } from "@/types/music";
 type PlayerViewMode = "artwork" | "lyrics" | "queue";
 type SidePaneMode = "lyrics" | "queue";
 const PLAYER_TABS = [
@@ -94,6 +97,232 @@ const SIDE_TABS = [
   { key: "lyrics" as const, label: "Lyrics", Icon: Mic2 },
   { key: "queue" as const, label: "Queue", Icon: ListMusic },
 ];
+const SLEEP_OPTIONS: readonly RadioOption<number | null>[] = [
+  { key: "off", label: "Off", value: null },
+  { key: "15", label: "15 minutes", value: 15 },
+  { key: "30", label: "30 minutes", value: 30 },
+  { key: "45", label: "45 minutes", value: 45 },
+  { key: "60", label: "60 minutes", value: 60 },
+];
+const SPEED_OPTIONS: readonly RadioOption<number>[] = [
+  0.5, 0.75, 1, 1.25, 1.5, 2,
+].map((rate) => ({
+  key: String(rate),
+  label: rate === 1 ? "1x (Normal)" : `${rate}x`,
+  value: rate,
+}));
+function DownloadTrackButton({
+  track,
+  onError,
+}: {
+  track: Track;
+  onError: (err: { videoId: string; message: string } | null) => void;
+}) {
+  const isDownloaded = useLibraryStore((s) =>
+    s.downloadedIds.has(track.videoId),
+  );
+  const isDownloading = useLibraryStore(
+    (s) => typeof s.downloadProgress[track.videoId] === "number",
+  );
+  const startDownload = useLibraryStore((s) => s.startDownload);
+  const showToast = useUiStore((s) => s.showToast);
+  const tokens = useThemeTokens();
+  const disabled = isDownloaded || isDownloading;
+  return (
+    <PressableScale
+      disabled={disabled}
+      onPress={() => {
+        onError(null);
+        showToast({ message: "Downloading for offline...", tone: "info" });
+        void startDownload(track).then((result) => {
+          if (result.ok && !result.skipped)
+            showToast({ message: "Downloaded for offline", tone: "success" });
+          else if (result.error)
+            onError({ videoId: track.videoId, message: result.error });
+        });
+      }}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel={
+        isDownloaded
+          ? "Downloaded for offline playback"
+          : isDownloading
+            ? "Downloading for offline playback"
+            : "Download for offline playback"
+      }
+      accessibilityState={{
+        disabled,
+        selected: isDownloaded,
+        busy: isDownloading,
+      }}
+      containerClassName="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface"
+    >
+      {isDownloaded ? (
+        <CheckCircle2 size={20} color={tokens.success} />
+      ) : isDownloading ? (
+        <ActivityIndicator size="small" colorClassName="accent-primary" />
+      ) : (
+        <Download size={19} color={tokens.foreground} />
+      )}
+    </PressableScale>
+  );
+}
+function PlayerControlsBar({
+  compactVertical,
+  isPlaying,
+  isResolving,
+  isBuffering,
+  shuffle,
+  repeatMode,
+  playbackRate,
+  onToggleShuffle,
+  onPrev,
+  onTogglePlayPause,
+  onNext,
+  onCycleRepeat,
+  onOpenSpeed,
+  onRefreshRadio,
+}: {
+  compactVertical: boolean;
+  isPlaying: boolean;
+  isResolving: boolean;
+  isBuffering: boolean;
+  shuffle: boolean;
+  repeatMode: RepeatMode;
+  playbackRate: number;
+  onToggleShuffle: () => void;
+  onPrev: () => void;
+  onTogglePlayPause: () => void;
+  onNext: () => void;
+  onCycleRepeat: () => void;
+  onOpenSpeed: () => void;
+  onRefreshRadio: () => void;
+}) {
+  const tokens = useThemeTokens();
+  return (
+    <>
+      <View className="flex-row items-center justify-between px-1">
+        <PressableScale
+          hitSlop={8}
+          onPress={onToggleShuffle}
+          accessibilityRole="button"
+          accessibilityLabel="Shuffle queue"
+          accessibilityState={{ selected: shuffle }}
+          containerClassName={cn(
+            "h-11 w-11 items-center justify-center rounded-full",
+            shuffle
+              ? "border border-border-strong bg-moment-soft"
+              : "bg-transparent",
+          )}
+        >
+          <Shuffle size={20} color={shuffle ? tokens.primary : tokens.muted} />
+        </PressableScale>
+        <PressableScale
+          hitSlop={8}
+          onPress={onPrev}
+          accessibilityRole="button"
+          accessibilityLabel="Previous song"
+          containerClassName="h-12 w-12 items-center justify-center rounded-full"
+        >
+          <SkipBack
+            size={28}
+            color={tokens.foreground}
+            fill={tokens.foreground}
+          />
+        </PressableScale>
+        <PressableScale
+          onPress={onTogglePlayPause}
+          scaleTo={0.93}
+          accessibilityRole="button"
+          accessibilityLabel={isPlaying ? "Pause" : "Play"}
+          accessibilityState={{ busy: isResolving || isBuffering }}
+          containerClassName={cn(
+            "items-center justify-center rounded-full bg-primary shadow-xl",
+            compactVertical ? "h-16 w-16" : "h-[72px] w-[72px]",
+          )}
+        >
+          {isResolving || isBuffering ? (
+            <ActivityIndicator
+              size="large"
+              colorClassName="accent-primary-foreground"
+            />
+          ) : isPlaying ? (
+            <Pause
+              size={30}
+              color={tokens.primaryForeground}
+              fill={tokens.primaryForeground}
+            />
+          ) : (
+            <Play
+              size={30}
+              color={tokens.primaryForeground}
+              fill={tokens.primaryForeground}
+            />
+          )}
+        </PressableScale>
+        <PressableScale
+          hitSlop={8}
+          onPress={onNext}
+          accessibilityRole="button"
+          accessibilityLabel="Next song"
+          containerClassName="h-12 w-12 items-center justify-center rounded-full"
+        >
+          <SkipForward
+            size={28}
+            color={tokens.foreground}
+            fill={tokens.foreground}
+          />
+        </PressableScale>
+        <PressableScale
+          hitSlop={8}
+          onPress={onCycleRepeat}
+          accessibilityRole="button"
+          accessibilityLabel={`Repeat mode: ${repeatMode}`}
+          accessibilityState={{ selected: repeatMode !== "off" }}
+          containerClassName={cn(
+            "h-11 w-11 items-center justify-center rounded-full",
+            repeatMode !== "off"
+              ? "border border-border-strong bg-moment-soft"
+              : "bg-transparent",
+          )}
+        >
+          {repeatMode === "one" ? (
+            <Repeat1 size={20} color={tokens.primary} />
+          ) : (
+            <Repeat
+              size={20}
+              color={repeatMode === "all" ? tokens.primary : tokens.muted}
+            />
+          )}
+        </PressableScale>
+      </View>
+      <View className="flex-row items-center justify-center gap-2.5 pt-0.5">
+        <PressableScale
+          onPress={onOpenSpeed}
+          accessibilityRole="button"
+          accessibilityLabel={`Playback speed ${playbackRate}x. Tap to change.`}
+          containerClassName="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-4 py-2"
+        >
+          <Gauge size={14} color={tokens.muted} />
+          <Text className="font-mono text-xs text-foreground">
+            {playbackRate}x
+          </Text>
+        </PressableScale>
+        <PressableScale
+          onPress={onRefreshRadio}
+          accessibilityRole="button"
+          accessibilityLabel="Start moment radio"
+          containerClassName="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-4 py-2"
+        >
+          <Radio size={14} color={tokens.primary} />
+          <Text className="text-xs font-semibold text-foreground">
+            Moment Radio
+          </Text>
+        </PressableScale>
+      </View>
+    </>
+  );
+}
 function PaneLayer({
   active,
   children,
@@ -131,7 +360,10 @@ export default function PlayerScreen() {
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
   const [speedSheetOpen, setSpeedSheetOpen] = useState(false);
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<{
+    videoId: string;
+    message: string;
+  } | null>(null);
   const [sheetTarget, setSheetTarget] = useState<{
     track: Track;
     queueIndex: number;
@@ -152,6 +384,12 @@ export default function PlayerScreen() {
     sheetY.set(withSpring(0, SPRING_SHEET));
     backdropAlpha.set(1);
   }, [backdropAlpha, reduced, sheetY]);
+  const clearSleepOpenTimer = useCallback(() => {
+    if (sleepOpenTimerRef.current) {
+      clearTimeout(sleepOpenTimerRef.current);
+      sleepOpenTimerRef.current = null;
+    }
+  }, []);
   useEffect(() => {
     const timer = setTimeout(
       () => setMountedPanes({ lyrics: true, queue: true }),
@@ -159,12 +397,9 @@ export default function PlayerScreen() {
     );
     return () => {
       clearTimeout(timer);
-      if (sleepOpenTimerRef.current) {
-        clearTimeout(sleepOpenTimerRef.current);
-        sleepOpenTimerRef.current = null;
-      }
+      clearSleepOpenTimer();
     };
-  }, []);
+  }, [clearSleepOpenTimer]);
   const {
     currentTrack,
     queue,
@@ -237,20 +472,12 @@ export default function PlayerScreen() {
       clearOfflineNotice: s.clearOfflineNotice,
     })),
   );
-  const { isLiked, isDownloaded, downloadProgress, toggleLike, startDownload } =
-    useLibraryStore(
-      useShallow((s) => ({
-        isLiked: currentTrack ? s.likedIds.has(currentTrack.videoId) : false,
-        isDownloaded: currentTrack
-          ? s.downloadedIds.has(currentTrack.videoId)
-          : false,
-        downloadProgress: currentTrack
-          ? s.downloadProgress[currentTrack.videoId]
-          : undefined,
-        toggleLike: s.toggleLike,
-        startDownload: s.startDownload,
-      })),
-    );
+  const { isLiked, toggleLike } = useLibraryStore(
+    useShallow((s) => ({
+      isLiked: currentTrack ? s.likedIds.has(currentTrack.videoId) : false,
+      toggleLike: s.toggleLike,
+    })),
+  );
   const showToast = useUiStore((s) => s.showToast);
   const tokens = useThemeTokens();
   useEffect(() => {
@@ -260,11 +487,13 @@ export default function PlayerScreen() {
     }
     artScale.set(withSpring(isPlaying ? 1 : 0.94, SPRING_SNAP));
   }, [artScale, isPlaying, reduced]);
-  const finishClose = useCallback(() => {
+  const closeForNavigation = useCallback(() => {
     if (dismissingRef.current) return;
     dismissingRef.current = true;
+    clearSleepOpenTimer();
     goBackOrHome();
-  }, []);
+  }, [clearSleepOpenTimer]);
+  const finishClose = closeForNavigation;
   const animateDismiss = useCallback(
     (velocityY = 0) => {
       if (dismissingRef.current) return;
@@ -295,6 +524,7 @@ export default function PlayerScreen() {
   );
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      clearSleepOpenTimer();
       if (actionSheetOpen || sheetTarget || sleepSheetOpen || speedSheetOpen)
         return false;
       if (!isWide && mode !== "artwork") {
@@ -308,6 +538,7 @@ export default function PlayerScreen() {
   }, [
     actionSheetOpen,
     animateDismiss,
+    clearSleepOpenTimer,
     isWide,
     mode,
     sheetTarget,
@@ -335,9 +566,21 @@ export default function PlayerScreen() {
     },
     [loadLyrics],
   );
+  const handleSeek = useCallback(
+    (sec: number) => {
+      void seekTo(sec);
+    },
+    [seekTo],
+  );
+  const handleJumpToQueueIndex = useCallback(
+    (idx: number) => {
+      void jumpToQueueIndex(idx);
+    },
+    [jumpToQueueIndex],
+  );
   const handleRemoveQueueItem = useCallback(
     (index: number) => {
-      const removed = queue[index];
+      const removed = usePlayerStore.getState().queue[index];
       if (!removed) return;
       removeFromQueue(index);
       showToast({
@@ -347,8 +590,16 @@ export default function PlayerScreen() {
         onAction: () => insertQueueItemAt(removed, index),
       });
     },
-    [insertQueueItemAt, queue, removeFromQueue, showToast],
+    [insertQueueItemAt, removeFromQueue, showToast],
   );
+  const handleArtBoundsLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width: nextW, height: nextH } = e.nativeEvent.layout;
+    setArtBounds((prev) =>
+      Math.abs(prev.width - nextW) < 1 && Math.abs(prev.height - nextH) < 1
+        ? prev
+        : { width: nextW, height: nextH },
+    );
+  }, []);
   const openQueueMore = useCallback((track: Track, index: number) => {
     setSheetTarget({ track, queueIndex: index });
   }, []);
@@ -428,6 +679,7 @@ export default function PlayerScreen() {
     artworkSwipePan,
   );
   const sheetStyle = useAnimatedStyle(() => ({
+    opacity: reduced ? backdropAlpha.get() : 1,
     transform: [{ translateY: sheetY.get() }],
   }));
   const backdropStyle = useAnimatedStyle(() => ({
@@ -471,7 +723,14 @@ export default function PlayerScreen() {
       </View>
     );
   }
-  const activeError = playbackError || downloadError;
+  const scopedDownloadError =
+    downloadError?.videoId === currentTrack.videoId
+      ? downloadError.message
+      : null;
+  const activeError = playbackError || scopedDownloadError;
+  const handleRefreshRadio = () => {
+    void startRadioFromTrack(currentTrack);
+  };
   const artSize = computePlayerArtworkSize({
     containerWidth: artBounds.width,
     containerHeight: artBounds.height,
@@ -507,7 +766,7 @@ export default function PlayerScreen() {
         Up Next · {formatTrackCount(queue.length)}
       </Text>
       <PressableScale
-        onPress={() => void startRadioFromTrack(currentTrack)}
+        onPress={handleRefreshRadio}
         accessibilityRole="button"
         accessibilityLabel="Refresh moment radio queue"
         containerClassName="min-h-10 flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5"
@@ -551,7 +810,7 @@ export default function PlayerScreen() {
         <Pressable
           onPress={() => {
             if (playbackError) clearError();
-            if (downloadError) setDownloadError(null);
+            if (scopedDownloadError) setDownloadError(null);
             if (offlineNotice) clearOfflineNotice();
           }}
           accessibilityRole="button"
@@ -604,7 +863,7 @@ export default function PlayerScreen() {
                   accessibilityLabel={`Open artist ${artist.name}`}
                   onPress={() => {
                     if (!artist.id) return;
-                    goBackOrHome();
+                    closeForNavigation();
                     router.push({
                       pathname: "/artist/[id]",
                       params: { id: artist.id },
@@ -626,45 +885,10 @@ export default function PlayerScreen() {
           </ScrollView>
         </View>
         <View className="flex-row items-center gap-2">
-          <PressableScale
-            onPress={() => {
-              if (!isDownloaded && typeof downloadProgress !== "number") {
-                setDownloadError(null);
-                showToast({
-                  message: "Downloading for offline...",
-                  tone: "info",
-                });
-                void startDownload(currentTrack).then((result) => {
-                  if (result.ok)
-                    showToast({
-                      message: "Downloaded for offline",
-                      tone: "success",
-                    });
-                  else if (result.error) setDownloadError(result.error);
-                });
-              }
-            }}
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel={
-              isDownloaded
-                ? "Downloaded for offline playback"
-                : "Download for offline playback"
-            }
-            accessibilityState={{
-              selected: isDownloaded,
-              busy: typeof downloadProgress === "number",
-            }}
-            containerClassName="h-11 w-11 items-center justify-center rounded-full border border-border bg-surface"
-          >
-            {isDownloaded ? (
-              <CheckCircle2 size={20} color={tokens.success} />
-            ) : typeof downloadProgress === "number" ? (
-              <ActivityIndicator size="small" colorClassName="accent-primary" />
-            ) : (
-              <Download size={19} color={tokens.foreground} />
-            )}
-          </PressableScale>
+          <DownloadTrackButton
+            track={currentTrack}
+            onError={setDownloadError}
+          />
           <PressableScale
             onPress={handleLikePress}
             hitSlop={4}
@@ -685,130 +909,57 @@ export default function PlayerScreen() {
           </PressableScale>
         </View>
       </View>
-      <SeekBar onSeek={(sec) => void seekTo(sec)} />
-      <View className="flex-row items-center justify-between px-1">
-        <PressableScale
-          hitSlop={8}
-          onPress={toggleShuffle}
-          accessibilityRole="button"
-          accessibilityLabel="Shuffle queue"
-          accessibilityState={{ selected: shuffle }}
-          containerClassName={cn(
-            "h-11 w-11 items-center justify-center rounded-full",
-            shuffle
-              ? "border border-border-strong bg-moment-soft"
-              : "bg-transparent",
-          )}
-        >
-          <Shuffle size={20} color={shuffle ? tokens.primary : tokens.muted} />
-        </PressableScale>
-        <PressableScale
-          hitSlop={8}
-          onPress={handleSkipPrev}
-          accessibilityRole="button"
-          accessibilityLabel="Previous song"
-          containerClassName="h-12 w-12 items-center justify-center rounded-full"
-        >
-          <SkipBack
-            size={28}
-            color={tokens.foreground}
-            fill={tokens.foreground}
-          />
-        </PressableScale>
-        <PressableScale
-          onPress={togglePlayPause}
-          scaleTo={0.93}
-          accessibilityRole="button"
-          accessibilityLabel={isPlaying ? "Pause" : "Play"}
-          accessibilityState={{ busy: isResolving || isBuffering }}
-          containerClassName={cn(
-            "items-center justify-center rounded-full bg-primary shadow-xl",
-            compactVertical ? "h-16 w-16" : "h-[72px] w-[72px]",
-          )}
-        >
-          {isResolving || isBuffering ? (
-            <ActivityIndicator
-              size="large"
-              colorClassName="accent-primary-foreground"
-            />
-          ) : isPlaying ? (
-            <Pause
-              size={30}
-              color={tokens.primaryForeground}
-              fill={tokens.primaryForeground}
-            />
-          ) : (
-            <Play
-              size={30}
-              color={tokens.primaryForeground}
-              fill={tokens.primaryForeground}
-            />
-          )}
-        </PressableScale>
-        <PressableScale
-          hitSlop={8}
-          onPress={handleSkipNext}
-          accessibilityRole="button"
-          accessibilityLabel="Next song"
-          containerClassName="h-12 w-12 items-center justify-center rounded-full"
-        >
-          <SkipForward
-            size={28}
-            color={tokens.foreground}
-            fill={tokens.foreground}
-          />
-        </PressableScale>
-        <PressableScale
-          hitSlop={8}
-          onPress={cycleRepeatMode}
-          accessibilityRole="button"
-          accessibilityLabel={`Repeat mode: ${repeatMode}`}
-          accessibilityState={{ selected: repeatMode !== "off" }}
-          containerClassName={cn(
-            "h-11 w-11 items-center justify-center rounded-full",
-            repeatMode !== "off"
-              ? "border border-border-strong bg-moment-soft"
-              : "bg-transparent",
-          )}
-        >
-          {repeatMode === "one" ? (
-            <Repeat1 size={20} color={tokens.primary} />
-          ) : (
-            <Repeat
-              size={20}
-              color={repeatMode === "all" ? tokens.primary : tokens.muted}
-            />
-          )}
-        </PressableScale>
-      </View>
-      <View className="flex-row items-center justify-center gap-2.5 pt-0.5">
-        <PressableScale
-          onPress={() => setSpeedSheetOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel={`Playback speed ${playbackRate}x. Tap to change.`}
-          containerClassName="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-4 py-2"
-        >
-          <Gauge size={14} color={tokens.muted} />
-          <Text className="font-mono text-xs text-foreground">
-            {playbackRate}x
-          </Text>
-        </PressableScale>
-        <PressableScale
-          onPress={() => {
-            void startRadioFromTrack(currentTrack);
-            showToast({ message: "Refreshing Moment Radio...", tone: "info" });
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Start moment radio"
-          containerClassName="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface px-4 py-2"
-        >
-          <Radio size={14} color={tokens.primary} />
-          <Text className="text-xs font-semibold text-foreground">
-            Moment Radio
-          </Text>
-        </PressableScale>
-      </View>
+      <SeekBar onSeek={handleSeek} />
+      <PlayerControlsBar
+        compactVertical={compactVertical}
+        isPlaying={isPlaying}
+        isResolving={isResolving}
+        isBuffering={isBuffering}
+        shuffle={shuffle}
+        repeatMode={repeatMode}
+        playbackRate={playbackRate}
+        onToggleShuffle={toggleShuffle}
+        onPrev={handleSkipPrev}
+        onTogglePlayPause={togglePlayPause}
+        onNext={handleSkipNext}
+        onCycleRepeat={cycleRepeatMode}
+        onOpenSpeed={() => {
+          clearSleepOpenTimer();
+          setSpeedSheetOpen(true);
+        }}
+        onRefreshRadio={handleRefreshRadio}
+      />
     </View>
+  );
+  const lyricsAndQueuePanes = (activePane: "artwork" | "lyrics" | "queue") => (
+    <>
+      {mountedPanes.lyrics ? (
+        <PaneLayer active={activePane === "lyrics"}>
+          <LyricsPane
+            lyrics={lyrics}
+            loading={lyricsLoading}
+            active={activePane === "lyrics"}
+            onSeek={handleSeek}
+          />
+        </PaneLayer>
+      ) : null}
+      {mountedPanes.queue ? (
+        <PaneLayer active={activePane === "queue"}>
+          <View className={cn("flex-1", !isWide && "pt-2")}>
+            {queueHeader}
+            <QueueList
+              queue={queue}
+              queueIndex={queueIndex}
+              isPlaying={isPlaying}
+              onSelect={handleJumpToQueueIndex}
+              onRemove={handleRemoveQueueItem}
+              onReorder={reorderQueue}
+              onMorePress={openQueueMore}
+            />
+          </View>
+        </PaneLayer>
+      ) : null}
+    </>
   );
   return (
     <View className="flex-1">
@@ -852,10 +1003,17 @@ export default function PlayerScreen() {
                   </Text>
                 )}
                 <PressableScale
-                  onPress={() => setActionSheetOpen(true)}
+                  onPress={() => {
+                    clearSleepOpenTimer();
+                    setActionSheetOpen(true);
+                  }}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel="More song options"
+                  accessibilityLabel={
+                    sleepTimerEndsAt
+                      ? "More song options, sleep timer active"
+                      : "More song options"
+                  }
                   containerClassName="relative h-11 w-11 items-center justify-center rounded-full border border-border bg-surface"
                 >
                   <MoreVertical size={19} color={tokens.foreground} />
@@ -871,16 +1029,7 @@ export default function PlayerScreen() {
               <View className="flex-1 justify-between pb-2">
                 <View
                   className="flex-1 overflow-hidden"
-                  onLayout={(e) => {
-                    const { width: nextW, height: nextH } =
-                      e.nativeEvent.layout;
-                    setArtBounds((prev) =>
-                      Math.abs(prev.width - nextW) < 1 &&
-                      Math.abs(prev.height - nextH) < 1
-                        ? prev
-                        : { width: nextW, height: nextH },
-                    );
-                  }}
+                  onLayout={handleArtBoundsLayout}
                 >
                   {artworkView}
                 </View>
@@ -895,32 +1044,7 @@ export default function PlayerScreen() {
                   />
                 </View>
                 <View className="relative flex-1 overflow-hidden">
-                  {mountedPanes.lyrics ? (
-                    <PaneLayer active={sideMode === "lyrics"}>
-                      <LyricsPane
-                        lyrics={lyrics}
-                        loading={lyricsLoading}
-                        active={sideMode === "lyrics"}
-                        onSeek={(sec) => void seekTo(sec)}
-                      />
-                    </PaneLayer>
-                  ) : null}
-                  {mountedPanes.queue ? (
-                    <PaneLayer active={sideMode === "queue"}>
-                      <View className="flex-1">
-                        {queueHeader}
-                        <QueueList
-                          queue={queue}
-                          queueIndex={queueIndex}
-                          isPlaying={isPlaying}
-                          onSelect={(idx) => void jumpToQueueIndex(idx)}
-                          onRemove={handleRemoveQueueItem}
-                          onReorder={reorderQueue}
-                          onMorePress={openQueueMore}
-                        />
-                      </View>
-                    </PaneLayer>
-                  ) : null}
+                  {lyricsAndQueuePanes(sideMode)}
                 </View>
               </View>
             </View>
@@ -928,43 +1052,10 @@ export default function PlayerScreen() {
             <View className="flex-1 justify-between">
               <View
                 className="relative flex-1 overflow-hidden"
-                onLayout={(e) => {
-                  const { width: nextW, height: nextH } = e.nativeEvent.layout;
-                  setArtBounds((prev) =>
-                    Math.abs(prev.width - nextW) < 1 &&
-                    Math.abs(prev.height - nextH) < 1
-                      ? prev
-                      : { width: nextW, height: nextH },
-                  );
-                }}
+                onLayout={handleArtBoundsLayout}
               >
                 <PaneLayer active={mode === "artwork"}>{artworkView}</PaneLayer>
-                {mountedPanes.lyrics ? (
-                  <PaneLayer active={mode === "lyrics"}>
-                    <LyricsPane
-                      lyrics={lyrics}
-                      loading={lyricsLoading}
-                      active={mode === "lyrics"}
-                      onSeek={(sec) => void seekTo(sec)}
-                    />
-                  </PaneLayer>
-                ) : null}
-                {mountedPanes.queue ? (
-                  <PaneLayer active={mode === "queue"}>
-                    <View className="flex-1 pt-2">
-                      {queueHeader}
-                      <QueueList
-                        queue={queue}
-                        queueIndex={queueIndex}
-                        isPlaying={isPlaying}
-                        onSelect={(idx) => void jumpToQueueIndex(idx)}
-                        onRemove={handleRemoveQueueItem}
-                        onReorder={reorderQueue}
-                        onMorePress={openQueueMore}
-                      />
-                    </View>
-                  </PaneLayer>
-                ) : null}
+                {lyricsAndQueuePanes(mode)}
               </View>
               {controlsBlock}
             </View>
@@ -982,8 +1073,7 @@ export default function PlayerScreen() {
           sheetTarget
             ? undefined
             : () => {
-                if (sleepOpenTimerRef.current)
-                  clearTimeout(sleepOpenTimerRef.current);
+                clearSleepOpenTimer();
                 sleepOpenTimerRef.current = setTimeout(() => {
                   sleepOpenTimerRef.current = null;
                   setSleepSheetOpen(true);
@@ -991,17 +1081,23 @@ export default function PlayerScreen() {
               }
         }
         sleepTimerActive={!sheetTarget && Boolean(sleepTimerEndsAt)}
-        onBeforeNavigate={goBackOrHome}
+        onBeforeNavigate={closeForNavigation}
       />
-      <SleepTimerSheet
+      <RadioOptionSheet
         visible={sleepSheetOpen}
-        selectedMinutes={sleepTimerMinutes}
+        title="Sleep Timer"
+        subtitle="Pause playback automatically after your chosen moment."
+        options={SLEEP_OPTIONS}
+        isSelected={(minutes) => sleepTimerMinutes === minutes}
         onDismiss={() => setSleepSheetOpen(false)}
         onSelect={setSleepTimer}
       />
-      <SpeedSheet
+      <RadioOptionSheet
         visible={speedSheetOpen}
-        selectedRate={playbackRate}
+        title="Playback Speed"
+        subtitle="Choose how fast audio plays."
+        options={SPEED_OPTIONS}
+        isSelected={(rate) => Math.abs(playbackRate - rate) < 0.01}
         onDismiss={() => setSpeedSheetOpen(false)}
         onSelect={setPlaybackRate}
       />

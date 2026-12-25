@@ -8,6 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import { FadeEdgeMask } from "@/components/ui/fade-edge-mask";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import { cn } from "@/lib/cn";
@@ -80,6 +81,7 @@ export function LyricsPane({
       : -1,
   );
   const { secondary, background } = useThemeTokens();
+  const reducedMotion = useReducedMotion();
   const [autoSync, setAutoSync] = useState(true);
   const [lastVideoId, setLastVideoId] = useState<string | undefined>(
     lyrics?.videoId,
@@ -90,6 +92,20 @@ export function LyricsPane({
   }
   const listRef = useRef<FlatList<{ timeMs: number; text: string }>>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoSyncRef = useRef(autoSync);
+  const activeRef = useRef(active);
+  const activeIndexRef = useRef(activeIndex);
+  useEffect(() => {
+    autoSyncRef.current = autoSync;
+    activeRef.current = active;
+    activeIndexRef.current = activeIndex;
+  }, [autoSync, active, activeIndex]);
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
   const handleRowSeek = useCallback(
     (seconds: number) => {
       setAutoSync(true);
@@ -97,26 +113,22 @@ export function LyricsPane({
     },
     [onSeek],
   );
-  const scrollToActive = useCallback((index: number) => {
-    if (index < 0) return;
-    listRef.current?.scrollToIndex({
-      index,
-      animated: true,
-      viewPosition: 0.38,
-    });
-  }, []);
+  const scrollToActive = useCallback(
+    (index: number) => {
+      if (index < 0) return;
+      listRef.current?.scrollToIndex({
+        index,
+        animated: !reducedMotion,
+        viewPosition: 0.38,
+      });
+    },
+    [reducedMotion],
+  );
   useEffect(() => {
     if (active && autoSync && activeIndex >= 0 && lyrics?.synced)
       scrollToActive(activeIndex);
   }, [active, activeIndex, autoSync, lyrics?.synced, scrollToActive]);
-  useEffect(() => {
-    return () => {
-      if (retryTimerRef.current) {
-        clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = null;
-      }
-    };
-  }, []);
+  useEffect(() => clearRetryTimer, [clearRetryTimer]);
   if (loading) {
     return (
       <View className="flex-1 items-center justify-center gap-2">
@@ -138,7 +150,10 @@ export function LyricsPane({
           showsVerticalScrollIndicator={false}
           contentContainerClassName="py-12 gap-3"
           initialNumToRender={20}
-          onScrollBeginDrag={() => setAutoSync(false)}
+          onScrollBeginDrag={() => {
+            clearRetryTimer();
+            setAutoSync(false);
+          }}
           ListFooterComponent={
             <Text className="pt-8 text-center text-caption font-medium text-muted">
               Synced via LRCLIB · Tap any line to jump
@@ -149,9 +164,11 @@ export function LyricsPane({
               offset: info.averageItemLength * info.index,
               animated: false,
             });
-            if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+            clearRetryTimer();
             retryTimerRef.current = setTimeout(() => {
               retryTimerRef.current = null;
+              if (!autoSyncRef.current || !activeRef.current) return;
+              if (activeIndexRef.current !== info.index) return;
               scrollToActive(info.index);
             }, 100);
           }}

@@ -57,6 +57,9 @@ describe("PlayPal Queue Helpers", () => {
     expect(
       buildUpcomingItems(tracks, 1, "one", 2).map((x) => x.videoId),
     ).toEqual(["t2"]);
+    expect(buildUpcomingItems([], 0, "all", 2)).toEqual([]);
+    expect(buildUpcomingItems([tracks[0]], 0, "all", 2)).toEqual([]);
+    expect(buildUpcomingItems(tracks, 0, "all", 0)).toEqual([]);
   });
   test("validates pre-resolved stream freshness with safety buffer and offline bypass", () => {
     const base = {
@@ -131,5 +134,10 @@ describe("PlayPal Queue Helpers", () => {
     expect(computeTargetQueueIndex(320, 64, 64, 20)).toBe(6);
     expect(computeTargetQueueIndex(-50, 0, 64, 20)).toBe(0);
     expect(computeTargetQueueIndex(9999, 300, 64, 20)).toBe(19);
+    expect(computeTargetQueueIndex(0, 0, 0, 20)).toBe(0);
+    expect(computeTargetQueueIndex(0, 0, 64, 1)).toBe(0);
+    expect(computeEdgeAutoScrollDelta(0, 0, 100, 500, 0.016)).toBe(0);
+    expect(computeEdgeAutoScrollDelta(0, 400, 100, 0, 0.016)).toBe(0);
+    expect(computeEdgeAutoScrollDelta(0, 400, 100, 500, 0)).toBe(0);
   });
 });

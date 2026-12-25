@@ -17,7 +17,7 @@ class OkHttpDownloader private constructor() : Downloader() {
     val headers = request.headers()
     val dataToSend = request.dataToSend()
     val requestBody = dataToSend?.toRequestBody(null)
-      ?: if (httpMethod == "POST" || httpMethod == "PUT") ByteArray(0).toRequestBody(null) else null
+      ?: if (httpMethod == "POST" || httpMethod == "PUT" || httpMethod == "PATCH") ByteArray(0).toRequestBody(null) else null
     val builder = okhttp3.Request.Builder()
       .method(httpMethod, requestBody)
       .url(url)

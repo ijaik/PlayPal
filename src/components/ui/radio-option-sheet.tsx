@@ -1,68 +1,83 @@
 import { Column, ListItem, RadioButton, Text } from "@expo/ui/jetpack-compose";
-import { clickable, fillMaxWidth, padding } from "@expo/ui/jetpack-compose/modifiers";
+import {
+  fillMaxWidth,
+  padding,
+  selectable,
+  selectableGroup,
+} from "@expo/ui/jetpack-compose/modifiers";
 import {
   ComposeModalSheet,
   composeListColors,
   composeRadioColors,
 } from "@/components/ui/compose-host";
 import { useThemeTokens } from "@/theme/tokens";
-const SLEEP_OPTIONS = [
-  { label: "Off", minutes: null },
-  { label: "15 minutes", minutes: 15 },
-  { label: "30 minutes", minutes: 30 },
-  { label: "45 minutes", minutes: 45 },
-  { label: "60 minutes", minutes: 60 },
-] as const;
-type SleepTimerSheetProps = {
-  visible: boolean;
-  selectedMinutes: number | null;
-  onDismiss: () => void;
-  onSelect: (minutes: number | null) => void;
+export type RadioOption<T> = {
+  key: string;
+  label: string;
+  value: T;
 };
-export function SleepTimerSheet({
+export function RadioOptionSheet<T>({
   visible,
-  selectedMinutes,
+  title,
+  subtitle,
+  options,
+  isSelected,
   onDismiss,
   onSelect,
-}: SleepTimerSheetProps) {
+}: {
+  visible: boolean;
+  title: string;
+  subtitle: string;
+  options: readonly RadioOption<T>[];
+  isSelected: (value: T) => boolean;
+  onDismiss: () => void;
+  onSelect: (value: T) => void;
+}) {
   const tokens = useThemeTokens();
   return (
     <ComposeModalSheet visible={visible} onDismiss={onDismiss}>
-      <Column modifiers={[fillMaxWidth(), padding(0, 0, 0, 16)]}>
+      <Column
+        modifiers={[fillMaxWidth(), padding(0, 0, 0, 16), selectableGroup()]}
+      >
         <Column modifiers={[fillMaxWidth(), padding(20, 4, 20, 12)]}>
           <Text
             color={tokens.foreground}
             style={{ typography: "titleMedium", fontWeight: "700" }}
           >
-            Sleep Timer
+            {title}
           </Text>
           <Text color={tokens.muted} style={{ typography: "bodySmall" }}>
-            Pause playback automatically after your chosen moment.
+            {subtitle}
           </Text>
         </Column>
-        {SLEEP_OPTIONS.map((opt) => {
-          const selected = selectedMinutes === opt.minutes;
+        {options.map((opt) => {
+          const selected = isSelected(opt.value);
           const handlePress = () => {
-            onSelect(opt.minutes);
+            onSelect(opt.value);
             onDismiss();
           };
           return (
             <ListItem
-              key={opt.label}
+              key={opt.key}
               colors={composeListColors(tokens)}
-              modifiers={[fillMaxWidth(), clickable(handlePress)]}
+              modifiers={[
+                fillMaxWidth(),
+                selectable(selected, handlePress, "radioButton"),
+              ]}
             >
               <ListItem.LeadingContent>
                 <RadioButton
                   selected={selected}
-                  onClick={handlePress}
                   colors={composeRadioColors(tokens)}
                 />
               </ListItem.LeadingContent>
               <ListItem.HeadlineContent>
                 <Text
                   color={tokens.foreground}
-                  style={{ typography: "bodyLarge", fontWeight: "500" }}
+                  style={{
+                    typography: "bodyLarge",
+                    fontWeight: selected ? "700" : "500",
+                  }}
                 >
                   {opt.label}
                 </Text>

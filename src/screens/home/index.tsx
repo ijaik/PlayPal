@@ -19,6 +19,7 @@ import { PressableScale } from "@/components/ui/pressable-scale";
 import {
   ErrorRetryCard,
   ExpoImage,
+  InlineRetryBanner,
   PillChip,
   SafeArea,
   SkeletonBlock,
@@ -147,10 +148,11 @@ export default function HomeScreen() {
         ? "w-[23.5%]"
         : recentCols === 3
           ? "w-[31.5%]"
-          : "w-[48.8%]";
-  const { data, isPending, error } = useQuery(
+          : "w-[48%]";
+  const { data, isLoading, fetchStatus, error } = useQuery(
     homeFeedQueryOptions(selectedFilter),
   );
+  const isPausedOffline = fetchStatus === "paused" && !data;
   const sections = useMemo(() => data?.sections ?? [], [data?.sections]);
   const filters = useMemo(() => data?.filters ?? [], [data?.filters]);
   const surpriseInFlightRef = useRef(false);
@@ -232,7 +234,10 @@ export default function HomeScreen() {
                   disabled={surpriseLoading}
                   accessibilityRole="button"
                   accessibilityLabel="Discover a new song"
-                  accessibilityState={{ busy: surpriseLoading }}
+                  accessibilityState={{
+                    busy: surpriseLoading,
+                    disabled: surpriseLoading,
+                  }}
                   hitSlop={4}
                   containerClassName={cn(
                     "min-h-11 flex-row items-center gap-1.5 rounded-full bg-primary px-3.5",
@@ -360,7 +365,7 @@ export default function HomeScreen() {
             {localPlaylists.length > 0 ? (
               <PlaylistsRail localPlaylists={localPlaylists} />
             ) : null}
-            {isPending && sections.length === 0 ? (
+            {isLoading && sections.length === 0 ? (
               <View className="gap-5 px-4 pt-6">
                 <SkeletonBlock className="h-6 w-44" />
                 <View className="flex-row gap-3">
@@ -373,10 +378,18 @@ export default function HomeScreen() {
                 <SkeletonBlock className="h-16 w-full" />
               </View>
             ) : null}
-            {error && sections.length === 0 ? (
+            {(isPausedOffline || error) && sections.length === 0 ? (
               <ErrorRetryCard
-                title="You are offline or rate-limited"
-                message={error.message || "Unable to reach YouTube Music."}
+                title={
+                  isPausedOffline
+                    ? "You are offline"
+                    : "You are offline or rate-limited"
+                }
+                message={
+                  isPausedOffline
+                    ? "Connect to load online moments, or listen to saved music."
+                    : error?.message || "Unable to reach YouTube Music."
+                }
                 onRetry={() => void reloadFeed()}
                 extraAction={
                   downloadedTracks.length > 0 ? (
@@ -389,7 +402,7 @@ export default function HomeScreen() {
                       }
                       accessibilityRole="button"
                       accessibilityLabel="Open offline downloads"
-                      className="min-h-11 flex-row items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-4 py-2.5"
+                      className="min-h-12 flex-row items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-4 py-2.5"
                     >
                       <Download size={14} color={tokens.foreground} />
                       <Text className="text-xs font-semibold text-foreground">
@@ -400,7 +413,37 @@ export default function HomeScreen() {
                 }
               />
             ) : null}
+            {error && sections.length > 0 ? (
+              <InlineRetryBanner
+                message="Could not refresh feed. Showing saved moments."
+                onRetry={() => void reloadFeed()}
+              />
+            ) : null}
           </View>
+        }
+        ListEmptyComponent={
+          !isLoading && !isPausedOffline && !error && data ? (
+            <View className="items-center px-6 py-16">
+              <Text className="text-base font-bold text-foreground">
+                No moments found
+              </Text>
+              <Text className="mt-1 text-center text-xs font-medium text-muted">
+                Try another filter or pull down to refresh.
+              </Text>
+              {selectedFilter !== null ? (
+                <PressableScale
+                  onPress={() => setSelectedFilter(null)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Reset filter to For You"
+                  containerClassName="mt-4 min-h-12 justify-center rounded-full bg-primary px-5 py-2.5"
+                >
+                  <Text className="text-xs font-bold text-primary-foreground">
+                    Show For You
+                  </Text>
+                </PressableScale>
+              ) : null}
+            </View>
+          ) : null
         }
         renderItem={({ item: section }) => (
           <View className="w-full max-w-5xl self-center">

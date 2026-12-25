@@ -12,12 +12,16 @@ import {
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { PlaylistActionSheet } from "@/components/ui/playlist-action-sheet";
-import { PlaylistPromptDialog } from "@/components/ui/playlist-prompt-dialog";
+import {
+  PlaylistPromptDialog,
+  RenamePlaylistDialog,
+} from "@/components/ui/playlist-prompt-dialog";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import { ExpoImage, SafeArea, ScreenTitle } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { confirmDeleteLocalPlaylist } from "@/lib/confirm-clear-cache";
 import { formatTrackCount } from "@/lib/format";
+import { libraryKeys } from "@/lib/query-client";
 import { FolderCard } from "@/screens/library/folder-card";
 import {
   getCachedTracksCount,
@@ -34,24 +38,24 @@ export default function LibraryScreen() {
   const [newPlaylistModal, setNewPlaylistModal] = useState(false);
   const [renaming, setRenaming] = useState<LocalPlaylist | null>(null);
   const [menuPlaylist, setMenuPlaylist] = useState<LocalPlaylist | null>(null);
+  const hydrated = useLibraryStore((s) => s.hydrated);
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const downloadedTracks = useLibraryStore((s) => s.downloadedTracks);
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
   const recentHistory = useLibraryStore((s) => s.recentHistory);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
-  const renamePlaylist = useLibraryStore((s) => s.renamePlaylist);
   const playCollection = usePlayerStore((s) => s.playCollection);
   const showToast = useUiStore((s) => s.showToast);
   const tokens = useThemeTokens();
   const { isExpanded } = useLayoutMetrics();
   const { data: historyCount = 0 } = useQuery({
-    queryKey: ["library", "history", "count", recentHistory.length],
+    queryKey: libraryKeys.historyCount,
     queryFn: getHistoryCount,
     networkMode: "always",
     staleTime: 60_000,
   });
   const { data: cachedCount = 0 } = useQuery({
-    queryKey: ["library", "cached", "count"],
+    queryKey: libraryKeys.cachedCount,
     queryFn: getCachedTracksCount,
     networkMode: "always",
     staleTime: 30_000,
@@ -207,7 +211,7 @@ export default function LibraryScreen() {
                   </Pressable>
                 </Pressable>
               ))}
-              {localPlaylists.length === 0 ? (
+              {hydrated && localPlaylists.length === 0 ? (
                 <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
                   <ListMusic size={30} color={tokens.secondary} />
                   <Text className="mt-2.5 text-sm font-bold text-foreground">
@@ -253,19 +257,9 @@ export default function LibraryScreen() {
           showToast({ message: `Created "${name}"`, tone: "success" });
         }}
       />
-      <PlaylistPromptDialog
-        visible={renaming !== null}
-        title="Rename Playlist"
-        placeholder="Playlist name..."
-        initialValue={renaming?.name ?? ""}
-        submitLabel="Save"
+      <RenamePlaylistDialog
+        playlist={renaming}
         onDismiss={() => setRenaming(null)}
-        onSubmit={async (nextName) => {
-          if (!renaming) return;
-          await renamePlaylist(renaming.id, nextName);
-          setRenaming(null);
-          showToast({ message: "Playlist renamed", tone: "success" });
-        }}
       />
     </SafeArea>
   );

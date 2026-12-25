@@ -1,6 +1,6 @@
 import type { HomeSection, Track } from "@/types/music";
 import { stripPlaylistPrefix } from "./mappers";
-export const DEFAULT_SURPRISE_QUEUE_LIMIT = 16;
+const DEFAULT_SURPRISE_QUEUE_LIMIT = 16;
 export function buildExcludedTrackIds(params: {
   downloadedTracks: readonly Track[];
   recentHistory: readonly Track[];

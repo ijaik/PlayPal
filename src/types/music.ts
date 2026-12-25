@@ -2,16 +2,12 @@ export type ArtistRef = {
   id?: string;
   name: string;
 };
-export type AlbumRef = {
-  id?: string;
-  name: string;
-};
 export type Track = {
   videoId: string;
   title: string;
   artists: ArtistRef[];
   artistNames: string;
-  album?: AlbumRef;
+  album?: { id?: string; name: string };
   durationSec: number;
   durationText: string;
   artworkUrl: string;

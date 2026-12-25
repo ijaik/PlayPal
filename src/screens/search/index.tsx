@@ -30,6 +30,7 @@ import { TrackRow } from "@/components/media/track-row";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import {
   ErrorRetryCard,
+  InlineRetryBanner,
   PillChip,
   SafeArea,
   ScreenTitle,
@@ -38,7 +39,7 @@ import {
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { chunkItems } from "@/lib/format";
-import { openMediaCard } from "@/lib/navigation";
+import { openMediaCard, openMoodBrowse } from "@/lib/navigation";
 import {
   exploreQueryOptions,
   searchMusicQueryOptions,
@@ -141,17 +142,10 @@ export default function SearchScreen() {
   const openMood = useCallback(
     (mood: MoodGenreItem) => {
       if (mood.browseId)
-        router.push({
-          pathname: "/mood",
-          params: {
-            browseId: mood.browseId,
-            params: mood.params ?? "",
-            title: mood.title,
-          },
-        });
+        openMoodBrowse(mood.browseId, mood.title, mood.params);
       else runSearch(mood.title, "all");
     },
-    [router, runSearch],
+    [runSearch],
   );
   useEffect(() => {
     const incoming = params.q?.trim();
@@ -186,7 +180,11 @@ export default function SearchScreen() {
   );
   const suggestions = activeDebounced ? (suggestionsQuery.data ?? []) : [];
   const results = submittedQuery ? resultsQuery.data : undefined;
-  const loading = Boolean(submittedQuery) && resultsQuery.isPending;
+  const loading = Boolean(submittedQuery) && resultsQuery.isLoading;
+  const isPausedOffline =
+    Boolean(submittedQuery) &&
+    resultsQuery.fetchStatus === "paused" &&
+    !results;
   const error = submittedQuery ? resultsQuery.error : null;
   const showFilters = query.trim().length > 0 || Boolean(submittedQuery);
   const handleQueryChange = (text: string) => {
@@ -278,7 +276,7 @@ export default function SearchScreen() {
                 onPress={() => handleQueryChange("")}
                 accessibilityRole="button"
                 accessibilityLabel="Clear search"
-                hitSlop={4}
+                hitSlop={6}
                 containerClassName="h-9 w-9 items-center justify-center rounded-full bg-surface-elevated"
               >
                 <X size={14} color={tokens.foreground} />
@@ -313,10 +311,17 @@ export default function SearchScreen() {
               <SkeletonBlock className="h-44 flex-1" />
             </View>
           </View>
+        ) : isPausedOffline ? (
+          <ErrorRetryCard
+            title="You are offline"
+            message="Connect to the internet to search YouTube Music."
+            onRetry={() => void resultsQuery.refetch()}
+          />
         ) : results ? (
           flatRows.length === 0 ? (
             <ScrollView
               keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
               contentContainerClassName="items-center px-6 py-14"
             >
               <View className="h-14 w-14 items-center justify-center rounded-full border border-border bg-surface">
@@ -351,11 +356,19 @@ export default function SearchScreen() {
               </View>
             </ScrollView>
           ) : (
-            <FlashList
-              data={flatRows}
-              keyExtractor={(item) => item.key}
-              keyboardDismissMode="on-drag"
-              contentContainerStyle={{ paddingBottom: 32 }}
+            <View className="flex-1">
+              {error ? (
+                <InlineRetryBanner
+                  message="Could not refresh results. Showing saved results."
+                  onRetry={() => void resultsQuery.refetch()}
+                />
+              ) : null}
+              <FlashList
+                data={flatRows}
+                keyExtractor={(item) => item.key}
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ paddingBottom: 32 }}
               getItemType={(item) => item.type}
               renderItem={({ item }) => {
                 if (item.type === "header")
@@ -403,7 +416,8 @@ export default function SearchScreen() {
                   </View>
                 );
               }}
-            />
+              />
+            </View>
           )
         ) : error ? (
           <ErrorRetryCard
@@ -504,7 +518,7 @@ export default function SearchScreen() {
                         onPress={() => fillQuery(item)}
                         accessibilityRole="button"
                         accessibilityLabel={`Fill search with ${item}`}
-                        className="h-12 w-10 items-center justify-center active:bg-surface-elevated"
+                        className="h-12 w-12 items-center justify-center active:bg-surface-elevated"
                       >
                         <ArrowUpLeft size={15} color={tokens.secondary} />
                       </Pressable>
@@ -512,7 +526,7 @@ export default function SearchScreen() {
                         onPress={() => removeSearchQuery(item)}
                         accessibilityRole="button"
                         accessibilityLabel={`Remove ${item} from recent searches`}
-                        className="h-12 w-11 items-center justify-center active:bg-surface-elevated"
+                        className="h-12 w-12 items-center justify-center active:bg-surface-elevated"
                       >
                         <X size={14} color={tokens.secondary} />
                       </Pressable>

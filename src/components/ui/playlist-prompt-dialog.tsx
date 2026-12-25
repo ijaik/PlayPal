@@ -6,12 +6,16 @@ import {
   TextButton,
   useNativeState,
 } from "@expo/ui/jetpack-compose";
-import { fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
+import {
+  fillMaxWidth,
+  verticalScroll,
+} from "@expo/ui/jetpack-compose/modifiers";
 import { useRef, useState } from "react";
 import {
   ComposeOverlayHost,
   composeFieldColors,
 } from "@/components/ui/compose-host";
+import { useLibraryStore } from "@/stores/use-library-store";
 import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
 type PlaylistPromptDialogProps = {
@@ -35,22 +39,27 @@ function PromptDialogBody({
 }: Omit<PlaylistPromptDialogProps, "visible">) {
   const tokens = useThemeTokens();
   const valueState = useNativeState(initialValue);
-  const latestRef = useRef(initialValue);
   const submittingRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
-  const handleSave = async (raw = latestRef.current) => {
+  const [error, setError] = useState("");
+  const handleSave = async (raw = valueState.get()) => {
     if (submittingRef.current) return;
     const cleaned = raw.trim();
-    if (!cleaned) return;
+    if (!cleaned) {
+      setError("Enter a playlist name.");
+      return;
+    }
+    setError("");
     submittingRef.current = true;
     setSubmitting(true);
     try {
       await onSubmit(cleaned);
-    } catch {
-      useUiStore.getState().showToast({
-        message: "Unable to save playlist right now.",
-        tone: "error",
-      });
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Unable to save playlist right now.",
+      );
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -60,6 +69,10 @@ function PromptDialogBody({
     <ComposeOverlayHost>
       <AlertDialog
         onDismissRequest={submitting ? () => {} : onDismiss}
+        properties={{
+          dismissOnBackPress: !submitting,
+          dismissOnClickOutside: !submitting,
+        }}
         colors={{
           containerColor: tokens.surface,
           titleContentColor: tokens.foreground,
@@ -72,7 +85,7 @@ function PromptDialogBody({
         <AlertDialog.Text>
           <Column
             verticalArrangement={{ spacedBy: 12 }}
-            modifiers={[fillMaxWidth()]}
+            modifiers={[fillMaxWidth(), verticalScroll()]}
           >
             {description ? (
               <Text color={tokens.muted} style={{ typography: "bodySmall" }}>
@@ -89,8 +102,8 @@ function PromptDialogBody({
                   void handleSave(val);
                 },
               }}
-              onValueChange={(val) => {
-                latestRef.current = val;
+              onValueChange={() => {
+                if (error) setError("");
               }}
               colors={composeFieldColors(tokens)}
               modifiers={[fillMaxWidth()]}
@@ -101,6 +114,11 @@ function PromptDialogBody({
                 </OutlinedTextField.Placeholder>
               ) : null}
             </OutlinedTextField>
+            {error ? (
+              <Text color={tokens.danger} style={{ typography: "bodySmall" }}>
+                {error}
+              </Text>
+            ) : null}
           </Column>
         </AlertDialog.Text>
         <AlertDialog.DismissButton>
@@ -140,6 +158,32 @@ export function PlaylistPromptDialog({
       title={title}
       initialValue={initialValue}
       {...rest}
+    />
+  );
+}
+export function RenamePlaylistDialog({
+  playlist,
+  onDismiss,
+}: {
+  playlist: { id: number; name: string } | null;
+  onDismiss: () => void;
+}) {
+  const renamePlaylist = useLibraryStore((s) => s.renamePlaylist);
+  const showToast = useUiStore((s) => s.showToast);
+  return (
+    <PlaylistPromptDialog
+      visible={playlist !== null}
+      title="Rename Playlist"
+      placeholder="Playlist name..."
+      initialValue={playlist?.name ?? ""}
+      submitLabel="Save"
+      onDismiss={onDismiss}
+      onSubmit={async (nextName) => {
+        if (!playlist) return;
+        await renamePlaylist(playlist.id, nextName);
+        onDismiss();
+        showToast({ message: "Playlist renamed", tone: "success" });
+      }}
     />
   );
 }
