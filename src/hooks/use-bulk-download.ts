@@ -62,7 +62,7 @@ export function useBulkDownload(
       return;
     }
     if (missingDownloads.length === 0) return;
-    confirmDownload([...missingDownloads]);
+    confirmDownload(missingDownloads);
   }, [
     bulk,
     confirmDownload,

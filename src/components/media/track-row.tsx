@@ -3,14 +3,11 @@ import {
   Download,
   Heart,
   MoreVertical,
-  Music2,
   Play,
 } from "lucide-react-native";
 import { memo } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import { useShallow } from "zustand/react/shallow";
-import { EqualizerBars } from "@/components/ui/equalizer-bars";
-import { ExpoImage } from "@/components/ui/primitives";
+import { ArtworkThumb } from "@/components/media/artwork-thumb";
 import { cn } from "@/lib/cn";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
@@ -33,30 +30,27 @@ export const TrackRow = memo(function TrackRow({
   onMorePress,
   className,
 }: TrackRowProps) {
-  const { currentVideoId, isPlaying } = usePlayerStore(
-    useShallow((s) => ({
-      currentVideoId: s.currentTrack?.videoId,
-      isPlaying: s.isPlaying,
-    })),
+  const isActive = usePlayerStore(
+    (s) => s.currentTrack?.videoId === track.videoId,
   );
-  const { isLiked, isDownloaded, downloadProgress, toggleLike } =
-    useLibraryStore(
-      useShallow((s) => ({
-        isLiked: s.likedIds.has(track.videoId),
-        isDownloaded: s.downloadedIds.has(track.videoId),
-        downloadProgress: s.downloadProgress[track.videoId],
-        toggleLike: s.toggleLike,
-      })),
-    );
+  const isPlaying = usePlayerStore(
+    (s) => s.currentTrack?.videoId === track.videoId && s.isPlaying,
+  );
+  const isLiked = useLibraryStore((s) => s.likedIds.has(track.videoId));
+  const isDownloaded = useLibraryStore((s) =>
+    s.downloadedIds.has(track.videoId),
+  );
+  const isDownloading = useLibraryStore((s) =>
+    s.downloadingIds.has(track.videoId),
+  );
   const { primary, secondary, success, onMedia } = useThemeTokens();
-  const isActive = currentVideoId === track.videoId;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${track.title} by ${track.artistNames}`}
       accessibilityState={{
         selected: isActive,
-        busy: typeof downloadProgress === "number",
+        busy: isDownloading,
       }}
       onPress={onPress}
       onLongPress={() => {
@@ -77,29 +71,14 @@ export const TrackRow = memo(function TrackRow({
           )}
         </View>
       ) : null}
-      <View className="relative h-12 w-12 overflow-hidden rounded-xl bg-surface-elevated">
-        {track.artworkThumbUrl || track.artworkUrl ? (
-          <ExpoImage
-            source={{ uri: track.artworkThumbUrl || track.artworkUrl }}
-            recyclingKey={track.videoId}
-            className="h-full w-full"
-            contentFit="cover"
-          />
-        ) : (
-          <View className="h-full w-full items-center justify-center">
-            <Music2 size={18} color={secondary} />
-          </View>
-        )}
-        {isActive ? (
-          <View className="absolute inset-0 items-center justify-center bg-scrim">
-            {isPlaying ? (
-              <EqualizerBars playing color={onMedia} height={14} />
-            ) : (
-              <Play size={14} color={onMedia} fill={onMedia} />
-            )}
-          </View>
-        ) : null}
-      </View>
+      <ArtworkThumb
+        uri={track.artworkThumbUrl || track.artworkUrl}
+        recyclingKey={track.videoId}
+        fallbackColor={secondary}
+        className="h-12 w-12 rounded-xl"
+        overlayMode={isActive ? (isPlaying ? "playing" : "paused") : "none"}
+        onMediaColor={onMedia}
+      />
       <View className="flex-1 justify-center">
         <Text
           numberOfLines={1}
@@ -113,7 +92,7 @@ export const TrackRow = memo(function TrackRow({
         <View className="mt-0.5 flex-row items-center gap-1.5">
           {isDownloaded ? (
             <CheckCircle2 size={12} color={success} />
-          ) : typeof downloadProgress === "number" ? (
+          ) : isDownloading ? (
             <ActivityIndicator size="small" colorClassName="accent-primary" />
           ) : null}
           <Text
@@ -140,12 +119,15 @@ export const TrackRow = memo(function TrackRow({
           }
           accessibilityState={{ selected: isLiked }}
           onPress={() => {
-            void toggleLike(track).catch(() =>
-              useUiStore.getState().showToast({
-                message: "Unable to update like.",
-                tone: "error",
-              }),
-            );
+            void useLibraryStore
+              .getState()
+              .toggleLike(track)
+              .catch(() =>
+                useUiStore.getState().showToast({
+                  message: "Unable to update like.",
+                  tone: "error",
+                }),
+              );
           }}
           className="h-11 w-11 items-center justify-center rounded-full active:bg-surface-elevated"
         >
@@ -163,7 +145,7 @@ export const TrackRow = memo(function TrackRow({
             onPress={() => onMorePress(track)}
             className="h-11 w-11 items-center justify-center rounded-full active:bg-surface-elevated"
           >
-            {typeof downloadProgress === "number" ? (
+            {isDownloading ? (
               <Download size={16} color={primary} />
             ) : (
               <MoreVertical size={16} color={secondary} />

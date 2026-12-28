@@ -1,5 +1,9 @@
 import { FlashList } from "@shopify/flash-list";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
@@ -34,6 +38,7 @@ import { usePlayerStore } from "@/stores/use-player-store";
 import { useUiStore } from "@/stores/use-ui-store";
 import type { Track } from "@/types/music";
 type Collection = "liked" | "downloads" | "cached" | "history";
+type FolderPage = { tracks: Track[]; total: number; nextOffset: number };
 const PAGE_SIZE = 50;
 const META: Record<Collection, { title: string; empty: string }> = {
   liked: {
@@ -130,8 +135,12 @@ export default function LibraryFolderScreen() {
     queryKey: pagedQueryKey,
     enabled: isValidCollection,
     networkMode: "always",
-    staleTime: 0,
+    staleTime: Infinity,
     initialPageParam: 0,
+    placeholderData: (
+      prev: InfiniteData<FolderPage, number> | undefined,
+      prevQuery,
+    ) => (prevQuery?.queryKey[1] === collection ? prev : undefined),
     queryFn: async ({ pageParam }) => {
       const fetcher = FETCHERS[collection];
       const [tracks, total] = await Promise.all([
@@ -153,7 +162,7 @@ export default function LibraryFolderScreen() {
     queryFn: getAudioCacheUsage,
     enabled: collection === "cached",
     networkMode: "always",
-    staleTime: 0,
+    staleTime: Infinity,
   });
   const tracks = useMemo(() => {
     const pages = pagedQuery.data?.pages ?? [];
@@ -174,9 +183,11 @@ export default function LibraryFolderScreen() {
     tracksRef.current = tracks;
   }, [tracks]);
   const pagedTotal = pagedQuery.data?.pages[0]?.total ?? -1;
-  const hasUnloaded = Boolean(pagedQuery.hasNextPage);
+  const hasUnloaded =
+    !pagedQuery.isPlaceholderData && Boolean(pagedQuery.hasNextPage);
   const loadAllPaged = useCallback(async (): Promise<Track[] | null> => {
-    if (!pagedQuery.hasNextPage) return tracksRef.current;
+    if (pagedQuery.isPlaceholderData || !pagedQuery.hasNextPage)
+      return tracksRef.current;
     try {
       const fetcher = FETCHERS[collection];
       const total = await fetcher.count();
@@ -193,7 +204,14 @@ export default function LibraryFolderScreen() {
       });
       return null;
     }
-  }, [collection, pagedQuery.hasNextPage, pagedQueryKey, showToast, sortMode]);
+  }, [
+    collection,
+    pagedQuery.hasNextPage,
+    pagedQuery.isPlaceholderData,
+    pagedQueryKey,
+    showToast,
+    sortMode,
+  ]);
   const { bulk, missingCount, downloadDisabled, downloadAll } = useBulkDownload(
     tracks,
     hasUnloaded
@@ -201,7 +219,11 @@ export default function LibraryFolderScreen() {
       : undefined,
   );
   const loadMorePaged = useCallback(() => {
-    if (pagedQuery.hasNextPage && !pagedQuery.isFetchingNextPage)
+    if (
+      !pagedQuery.isPlaceholderData &&
+      pagedQuery.hasNextPage &&
+      !pagedQuery.isFetchingNextPage
+    )
       void pagedQuery.fetchNextPage();
   }, [pagedQuery]);
   const handleTrackPress = useCallback(
@@ -299,6 +321,7 @@ export default function LibraryFolderScreen() {
       <FlashList
         data={tracks}
         keyExtractor={(track) => track.videoId}
+        maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{ paddingBottom: 48 }}
         onEndReached={loadMorePaged}
         onEndReachedThreshold={0.4}
@@ -326,7 +349,7 @@ export default function LibraryFolderScreen() {
               message={pagedQuery.error.message || "Try again in a moment."}
               onRetry={() => void pagedQuery.refetch()}
             />
-          ) : pagedQuery.isPending ? null : (
+          ) : pagedQuery.isPending || pagedQuery.isPlaceholderData ? null : (
             <View className="items-center px-6 py-16">
               <Text className="text-base font-bold text-foreground">
                 Nothing here yet

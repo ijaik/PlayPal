@@ -133,7 +133,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     nextRepeatMode: RepeatMode = get().repeatMode,
   ) => {
     set(partial);
-    settingsStorage.saveLastQueueSnapshot(nextQueue, nextIndex);
+    settingsStorage.scheduleLastQueueSnapshot(nextQueue, nextIndex);
     void playbackController.syncUpcomingSlots(
       buildUpcomingItems(nextQueue, nextIndex, nextRepeatMode),
       useLibraryStore.getState().quality,
@@ -205,7 +205,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     cancelActiveLyricsFetch();
     const { quality, isLiked } = useLibraryStore.getState();
     const upcoming = buildUpcomingItems(queue, index, get().repeatMode);
-    settingsStorage.saveLastQueueSnapshot(queue, index);
+    settingsStorage.scheduleLastQueueSnapshot(queue, index);
     set({
       queue,
       queueIndex: index,
@@ -235,7 +235,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
       set({ isResolving: false });
       void useLibraryStore.getState().logHistory(track);
-      void get().loadLyrics();
       maybeTopUpRadio(track, queue, index, myActivationEpoch);
     } catch (err) {
       if (myActivationEpoch !== activationEpoch) return;
@@ -390,7 +389,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     init: () => {
       playbackController.setCallbacks({
         onStatus: (status) => {
-          const { isPlaying, isBuffering, currentTrack } = get();
+          const { isPlaying, isBuffering, currentTrack, sleepTimerEndsAt } =
+            get();
+          if (sleepTimerEndsAt !== null && Date.now() >= sleepTimerEndsAt) {
+            if (sleepTimerHandle) {
+              clearTimeout(sleepTimerHandle);
+              sleepTimerHandle = null;
+            }
+            playbackController.pause();
+            set({
+              isPlaying: false,
+              isBuffering: false,
+              sleepTimerEndsAt: null,
+              sleepTimerMinutes: null,
+            });
+            return;
+          }
           if (
             isPlaying !== status.playing ||
             isBuffering !== status.isBuffering
@@ -505,7 +519,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         targetQueue = [track];
         targetIdx = 0;
       }
-      const originalQueue = [...targetQueue];
+      const originalQueue =
+        newQueue && newQueue.length > 0
+          ? [...targetQueue]
+          : state.originalQueue;
       if (state.shuffle && targetQueue.length > 1) {
         targetQueue = shufflePreservingCurrent(targetQueue, targetIdx);
         targetIdx = 0;
@@ -674,7 +691,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       await activateTrack(queue[index], queue, index, null, myRequestEpoch);
     },
     addToQueue: (track) => {
-      const { queue, originalQueue, queueIndex } = get();
+      const { queue, originalQueue, queueIndex, shuffle } = get();
       if (queue.length === 0) {
         void get().playTrack(track);
         return;
@@ -682,7 +699,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (queue.some((t) => t.videoId === track.videoId)) return;
       const nextQueue = [...queue, track];
       commitQueueUpdate(
-        { queue: nextQueue, originalQueue: [...originalQueue, track] },
+        {
+          queue: nextQueue,
+          originalQueue: shuffle ? [...originalQueue, track] : nextQueue,
+        },
         nextQueue,
         queueIndex,
       );
@@ -785,6 +805,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
     toggleShuffle: () => {
       const { shuffle, queue, originalQueue, queueIndex } = get();
+      if (queue.length === 0) {
+        set({ shuffle: !shuffle });
+        return;
+      }
       const current = queue[queueIndex];
       if (!shuffle) {
         const shuffled = shufflePreservingCurrent(queue, queueIndex);

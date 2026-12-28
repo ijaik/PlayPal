@@ -16,16 +16,11 @@ export async function fetchWithTimeout(
   dispose: () => void;
 }> {
   const { headers, timeoutMs = 8000, signal } = options;
+  if (signal?.aborted) throw createAbortError();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const onUpstreamAbort = () => controller.abort();
-  if (signal) {
-    if (signal.aborted) {
-      controller.abort();
-    } else {
-      signal.addEventListener("abort", onUpstreamAbort, { once: true });
-    }
-  }
+  signal?.addEventListener("abort", onUpstreamAbort, { once: true });
   const dispose = () => {
     clearTimeout(timeout);
     signal?.removeEventListener("abort", onUpstreamAbort);

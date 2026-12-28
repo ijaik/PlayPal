@@ -94,7 +94,7 @@ export function localPlaylistTracksQueryOptions(playlistId: number) {
     queryKey: ytmusicKeys.localPlaylist(playlistId),
     queryFn: () => getLocalPlaylistTracks(playlistId),
     enabled: playlistId > 0,
-    staleTime: 0,
+    staleTime: Infinity,
     networkMode: "always",
   });
 }

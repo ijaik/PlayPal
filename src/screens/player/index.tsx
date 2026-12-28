@@ -111,6 +111,50 @@ const SPEED_OPTIONS: readonly RadioOption<number>[] = [
   label: rate === 1 ? "1x (Normal)" : `${rate}x`,
   value: rate,
 }));
+function ConnectedLyricsPane({
+  active,
+  onSeek,
+}: {
+  active: boolean;
+  onSeek: (sec: number) => void;
+}) {
+  const lyrics = usePlayerStore((s) => s.lyrics);
+  const loading = usePlayerStore((s) => s.lyricsLoading);
+  return (
+    <LyricsPane
+      lyrics={lyrics}
+      loading={loading}
+      active={active}
+      onSeek={onSeek}
+    />
+  );
+}
+function ConnectedQueueList({
+  onSelect,
+  onRemove,
+  onReorder,
+  onMorePress,
+}: {
+  onSelect: (index: number) => void;
+  onRemove: (index: number) => void;
+  onReorder: (fromIndex: number, toIndex: number) => void;
+  onMorePress: (track: Track, index: number) => void;
+}) {
+  const queue = usePlayerStore((s) => s.queue);
+  const queueIndex = usePlayerStore((s) => s.queueIndex);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  return (
+    <QueueList
+      queue={queue}
+      queueIndex={queueIndex}
+      isPlaying={isPlaying}
+      onSelect={onSelect}
+      onRemove={onRemove}
+      onReorder={onReorder}
+      onMorePress={onMorePress}
+    />
+  );
+}
 function DownloadTrackButton({
   track,
   onError,
@@ -121,8 +165,8 @@ function DownloadTrackButton({
   const isDownloaded = useLibraryStore((s) =>
     s.downloadedIds.has(track.videoId),
   );
-  const isDownloading = useLibraryStore(
-    (s) => typeof s.downloadProgress[track.videoId] === "number",
+  const isDownloading = useLibraryStore((s) =>
+    s.downloadingIds.has(track.videoId),
   );
   const startDownload = useLibraryStore((s) => s.startDownload);
   const showToast = useUiStore((s) => s.showToast);
@@ -391,18 +435,13 @@ export default function PlayerScreen() {
     }
   }, []);
   useEffect(() => {
-    const timer = setTimeout(
-      () => setMountedPanes({ lyrics: true, queue: true }),
-      360,
-    );
     return () => {
-      clearTimeout(timer);
       clearSleepOpenTimer();
     };
   }, [clearSleepOpenTimer]);
   const {
     currentTrack,
-    queue,
+    queueLength,
     queueIndex,
     isPlaying,
     isBuffering,
@@ -414,12 +453,10 @@ export default function PlayerScreen() {
     repeatMode,
     sleepTimerEndsAt,
     sleepTimerMinutes,
-    lyrics,
-    lyricsLoading,
   } = usePlayerStore(
     useShallow((s) => ({
       currentTrack: s.currentTrack,
-      queue: s.queue,
+      queueLength: s.queue.length,
       queueIndex: s.queueIndex,
       isPlaying: s.isPlaying,
       isBuffering: s.isBuffering,
@@ -431,8 +468,6 @@ export default function PlayerScreen() {
       repeatMode: s.repeatMode,
       sleepTimerEndsAt: s.sleepTimerEndsAt,
       sleepTimerMinutes: s.sleepTimerMinutes,
-      lyrics: s.lyrics,
-      lyricsLoading: s.lyricsLoading,
     })),
   );
   const {
@@ -452,26 +487,13 @@ export default function PlayerScreen() {
     startRadioFromTrack,
     clearError,
     clearOfflineNotice,
-  } = usePlayerStore(
-    useShallow((s) => ({
-      togglePlayPause: s.togglePlayPause,
-      skipNext: s.skipNext,
-      skipPrevious: s.skipPrevious,
-      seekTo: s.seekTo,
-      jumpToQueueIndex: s.jumpToQueueIndex,
-      removeFromQueue: s.removeFromQueue,
-      insertQueueItemAt: s.insertQueueItemAt,
-      reorderQueue: s.reorderQueue,
-      toggleShuffle: s.toggleShuffle,
-      cycleRepeatMode: s.cycleRepeatMode,
-      setPlaybackRate: s.setPlaybackRate,
-      setSleepTimer: s.setSleepTimer,
-      loadLyrics: s.loadLyrics,
-      startRadioFromTrack: s.startRadioFromTrack,
-      clearError: s.clearError,
-      clearOfflineNotice: s.clearOfflineNotice,
-    })),
-  );
+  } = usePlayerStore.getState();
+  const activePaneMode = isWide ? sideMode : mode;
+  useEffect(() => {
+    if (currentTrack?.videoId && activePaneMode === "lyrics") {
+      void usePlayerStore.getState().loadLyrics();
+    }
+  }, [activePaneMode, currentTrack?.videoId]);
   const { isLiked, toggleLike } = useLibraryStore(
     useShallow((s) => ({
       isLiked: currentTrack ? s.likedIds.has(currentTrack.videoId) : false,
@@ -754,7 +776,7 @@ export default function PlayerScreen() {
   const queueSheetContext: QueueSheetContext | undefined = sheetTarget
     ? {
         index: sheetTarget.queueIndex,
-        length: queue.length,
+        length: queueLength,
         isCurrent: sheetTarget.queueIndex === queueIndex,
         onReorder: reorderQueue,
         onRemove: handleRemoveQueueItem,
@@ -763,7 +785,7 @@ export default function PlayerScreen() {
   const queueHeader = (
     <View className="mb-2 flex-row items-center justify-between px-1 pt-1">
       <Text className="text-sm font-bold text-foreground">
-        Up Next · {formatTrackCount(queue.length)}
+        Up Next · {formatTrackCount(queueLength)}
       </Text>
       <PressableScale
         onPress={handleRefreshRadio}
@@ -935,9 +957,7 @@ export default function PlayerScreen() {
     <>
       {mountedPanes.lyrics ? (
         <PaneLayer active={activePane === "lyrics"}>
-          <LyricsPane
-            lyrics={lyrics}
-            loading={lyricsLoading}
+          <ConnectedLyricsPane
             active={activePane === "lyrics"}
             onSeek={handleSeek}
           />
@@ -947,10 +967,7 @@ export default function PlayerScreen() {
         <PaneLayer active={activePane === "queue"}>
           <View className={cn("flex-1", !isWide && "pt-2")}>
             {queueHeader}
-            <QueueList
-              queue={queue}
-              queueIndex={queueIndex}
-              isPlaying={isPlaying}
+            <ConnectedQueueList
               onSelect={handleJumpToQueueIndex}
               onRemove={handleRemoveQueueItem}
               onReorder={reorderQueue}

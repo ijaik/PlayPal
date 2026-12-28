@@ -1,3 +1,4 @@
+import { useCallback, useMemo } from "react";
 import { FlatList, View } from "react-native";
 import { MediaCard } from "@/components/media/media-card";
 import { SectionHeader } from "@/components/ui/primitives";
@@ -25,9 +26,27 @@ export function MediaRail({
   containerClassName?: string;
 }) {
   const { cardWidth } = useLayoutMetrics();
-  const siblingTracks = onItemPress
-    ? []
-    : items.map((item) => item.track).filter((t): t is Track => Boolean(t));
+  const siblingTracks = useMemo(
+    () =>
+      onItemPress
+        ? []
+        : items.map((item) => item.track).filter((t): t is Track => Boolean(t)),
+    [items, onItemPress],
+  );
+  const renderItem = useCallback(
+    ({ item, index }: { item: MediaCardItem; index: number }) => (
+      <MediaCard
+        item={item}
+        cardWidth={cardWidth}
+        onPress={() =>
+          onItemPress
+            ? onItemPress(item, index)
+            : openMediaCard(item, siblingTracks)
+        }
+      />
+    ),
+    [cardWidth, onItemPress, siblingTracks],
+  );
   return (
     <View className={containerClassName}>
       <SectionHeader
@@ -46,17 +65,7 @@ export function MediaRail({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 4 }}
         ItemSeparatorComponent={HorizontalCardGap}
-        renderItem={({ item, index }) => (
-          <MediaCard
-            item={item}
-            cardWidth={cardWidth}
-            onPress={() =>
-              onItemPress
-                ? onItemPress(item, index)
-                : openMediaCard(item, siblingTracks)
-            }
-          />
-        )}
+        renderItem={renderItem}
       />
     </View>
   );

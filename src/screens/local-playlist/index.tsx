@@ -95,6 +95,7 @@ export default function LocalPlaylistScreen() {
       <FlashList
         data={sortedTracks}
         keyExtractor={(track) => track.videoId}
+        maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{ paddingBottom: 48 }}
         ListHeaderComponent={
           <View className="w-full max-w-5xl self-center px-4 pb-3 pt-4">
@@ -103,6 +104,7 @@ export default function LocalPlaylistScreen() {
                 {coverUri ? (
                   <ExpoImage
                     source={{ uri: coverUri }}
+                    recyclingKey={playlist ? String(playlist.id) : coverUri}
                     className="h-full w-full"
                     contentFit="cover"
                   />

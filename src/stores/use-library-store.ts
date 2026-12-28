@@ -33,7 +33,10 @@ import {
   removeOfflineDownload,
   sweepIncompleteFiles,
 } from "@/services/storage/downloads";
-import { settingsStorage } from "@/services/storage/settings";
+import {
+  DEFAULT_CACHE_LIMIT_BYTES,
+  settingsStorage,
+} from "@/services/storage/settings";
 import { stripPlaylistPrefix } from "@/services/ytmusic/mappers";
 import { ytmusicKeys } from "@/services/ytmusic/queries";
 import { useUiStore } from "@/stores/use-ui-store";
@@ -76,7 +79,7 @@ type LibraryState = {
   savedCollectionKeys: Set<string>;
   followedArtists: FollowedArtist[];
   followedArtistIds: Set<string>;
-  downloadProgress: Record<string, number>;
+  downloadingIds: Set<string>;
   bulkDownload: BulkDownloadProgress | null;
   recentSearches: string[];
   hydrate: () => Promise<void>;
@@ -164,7 +167,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   quality: "high",
   autoRadio: true,
   cacheSongs: true,
-  cacheLimitBytes: settingsStorage.getCacheLimitBytes(),
+  cacheLimitBytes: DEFAULT_CACHE_LIMIT_BYTES,
   likedIds: new Set<string>(),
   likedCount: 0,
   downloadedIds: new Set<string>(),
@@ -176,7 +179,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   savedCollectionKeys: new Set<string>(),
   followedArtists: [],
   followedArtistIds: new Set<string>(),
-  downloadProgress: {},
+  downloadingIds: new Set<string>(),
   bulkDownload: null,
   recentSearches: [],
   hydrate: async () => {
@@ -206,7 +209,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     setTimeout(() => {
       const sweepEpoch = downloadsEpoch;
       void sweepIncompleteFiles()
-        .then(async () => {
+        .then(async (didMutate) => {
+          if (!didMutate) return;
           void queryClient.invalidateQueries({ queryKey: libraryKeys.cached });
           if (sweepEpoch !== downloadsEpoch) return;
           const downloads = await fetchDownloadsSnapshot();
@@ -343,30 +347,25 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     return followed;
   },
   startDownload: async (track) => {
-    if (track.videoId in get().downloadProgress)
+    if (get().downloadingIds.has(track.videoId))
       return { ok: true, skipped: true };
     mutationEpoch++;
     const quality = get().quality;
-    set((s) => ({
-      downloadProgress: { ...s.downloadProgress, [track.videoId]: 0.02 },
-    }));
+    set((s) => {
+      const next = new Set(s.downloadingIds);
+      next.add(track.videoId);
+      return { downloadingIds: next };
+    });
     try {
-      await downloadTrackOffline(track, quality, (progress) => {
-        set((s) => ({
-          downloadProgress: {
-            ...s.downloadProgress,
-            [track.videoId]: progress,
-          },
-        }));
-      });
+      await downloadTrackOffline(track, quality);
       const epoch = ++downloadsEpoch;
       const downloads = await fetchDownloadsSnapshot();
       mutationEpoch++;
       set((s) => {
-        const nextProgress = { ...s.downloadProgress };
-        delete nextProgress[track.videoId];
-        if (epoch !== downloadsEpoch) return { downloadProgress: nextProgress };
-        return { ...downloads, downloadProgress: nextProgress };
+        const next = new Set(s.downloadingIds);
+        next.delete(track.videoId);
+        if (epoch !== downloadsEpoch) return { downloadingIds: next };
+        return { ...downloads, downloadingIds: next };
       });
       void queryClient.invalidateQueries({ queryKey: libraryKeys.downloads });
       return { ok: true };
@@ -374,9 +373,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       const message =
         err instanceof Error ? err.message : "Unable to download track";
       set((s) => {
-        const nextProgress = { ...s.downloadProgress };
-        delete nextProgress[track.videoId];
-        return { downloadProgress: nextProgress };
+        const next = new Set(s.downloadingIds);
+        next.delete(track.videoId);
+        return { downloadingIds: next };
       });
       if (err instanceof Error && err.name === "AbortError")
         return { ok: true, skipped: true };

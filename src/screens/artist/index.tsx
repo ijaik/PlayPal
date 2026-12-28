@@ -4,13 +4,13 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { Play, Radio, UserCheck, UserPlus } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
+import { ArtworkThumb } from "@/components/media/artwork-thumb";
 import { MediaRail } from "@/components/media/media-section-carousel";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import {
   AsyncContentState,
-  ExpoImage,
   InlineRetryBanner,
   SectionHeader,
 } from "@/components/ui/primitives";
@@ -45,7 +45,8 @@ export default function ArtistScreen() {
   );
   const toggleFollowArtist = useLibraryStore((s) => s.toggleFollowArtist);
   const showToast = useUiStore((s) => s.showToast);
-  const { primary, primaryForeground, foreground } = useThemeTokens();
+  const { primary, primaryForeground, foreground, secondary } =
+    useThemeTokens();
   const handleToggleFollow = () => {
     if (!artist || !artistId) return;
     void toggleFollowArtist({
@@ -116,10 +117,12 @@ export default function ArtistScreen() {
                   />
                 </View>
               ) : null}
-              <ExpoImage
-                source={{ uri: artist.artworkUrl }}
+              <ArtworkThumb
+                uri={artist.artworkUrl}
+                recyclingKey={artist.artistId}
+                fallbackColor={secondary}
+                fallbackSize={48}
                 className="h-44 w-44 rounded-full border border-border-strong bg-surface-elevated"
-                contentFit="cover"
               />
               <Text
                 numberOfLines={2}

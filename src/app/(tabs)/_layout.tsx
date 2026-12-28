@@ -9,6 +9,7 @@ import { PressableScale } from "@/components/ui/pressable-scale";
 import { SafeArea } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
+import { usePlayerStore } from "@/stores/use-player-store";
 import { useThemeTokens } from "@/theme/tokens";
 type PlayPalTabBarProps = Parameters<
   NonNullable<ComponentProps<typeof Tabs>["tabBar"]>
@@ -96,9 +97,22 @@ function TabBarButton({
     </Pressable>
   );
 }
+function SettingsRailButton({ primary }: { primary: string }) {
+  return (
+    <PressableScale
+      onPress={() => router.push("/settings")}
+      accessibilityRole="button"
+      accessibilityLabel="Open settings"
+      containerClassName="h-12 w-12 items-center justify-center rounded-full border border-border bg-background"
+    >
+      <Settings size={19} color={primary} />
+    </PressableScale>
+  );
+}
 function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
   const insets = useSafeAreaInsets();
   const { isExpanded } = useLayoutMetrics();
+  const hasTrack = usePlayerStore((s) => Boolean(s.currentTrack));
   const { primary, secondary } = useThemeTokens();
   const routes = state.routes.map((route, index) => {
     const cfg = TAB_CONFIG.find((t) => t.name === route.name) ?? TAB_CONFIG[0];
@@ -120,7 +134,7 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
         style={{
           width: 88 + insets.left,
           paddingTop: Math.max(insets.top, 12),
-          paddingBottom: Math.max(insets.bottom, 12),
+          paddingBottom: hasTrack ? 0 : Math.max(insets.bottom, 12),
           paddingLeft: Math.max(insets.left, 8),
           paddingRight: 8,
         }}
@@ -139,16 +153,11 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
             />
           ))}
         </View>
-        <View className="items-center pt-2">
-          <PressableScale
-            onPress={() => router.push("/settings")}
-            accessibilityRole="button"
-            accessibilityLabel="Open settings"
-            containerClassName="h-12 w-12 items-center justify-center rounded-full border border-border bg-background"
-          >
-            <Settings size={19} color={primary} />
-          </PressableScale>
-        </View>
+        {!hasTrack ? (
+          <View className="items-center pt-2">
+            <SettingsRailButton primary={primary} />
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -177,13 +186,13 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
 }
 function TabScreenFrame({ children }: { children: ReactNode }) {
   const { isExpanded } = useLayoutMetrics();
+  const hasTrack = usePlayerStore((s) => Boolean(s.currentTrack));
   return (
     <SafeArea
-      edges={isExpanded ? ["bottom", "right"] : []}
+      edges={isExpanded ? (hasTrack ? ["right"] : ["bottom", "right"]) : []}
       className="flex-1 bg-background"
     >
       <View className="flex-1">{children}</View>
-      {isExpanded ? <MiniPlayer /> : null}
     </SafeArea>
   );
 }
@@ -195,7 +204,10 @@ function renderTabBar(props: PlayPalTabBarProps) {
 }
 export default function TabsLayout() {
   const { isExpanded } = useLayoutMetrics();
+  const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  const { primary } = useThemeTokens();
+  const hasTrack = usePlayerStore((s) => Boolean(s.currentTrack));
   const screenOptions = useMemo(
     () => ({
       headerShown: false,
@@ -205,16 +217,42 @@ export default function TabsLayout() {
     [isExpanded, reduced],
   );
   return (
-    <Tabs
-      activityEnabled
-      screenOptions={screenOptions}
-      screenLayout={renderTabScreenLayout}
-      tabBar={renderTabBar}
-    >
-      <Tabs.Screen name="index" />
-      <Tabs.Screen name="explore" />
-      <Tabs.Screen name="search" />
-      <Tabs.Screen name="library" />
-    </Tabs>
+    <View className="flex-1 bg-background">
+      <Tabs
+        activityEnabled
+        screenOptions={screenOptions}
+        screenLayout={renderTabScreenLayout}
+        tabBar={renderTabBar}
+      >
+        <Tabs.Screen name="index" />
+        <Tabs.Screen name="explore" />
+        <Tabs.Screen name="search" />
+        <Tabs.Screen name="library" />
+      </Tabs>
+      {isExpanded && hasTrack ? (
+        <View className="flex-row items-end">
+          <View
+            className="items-center justify-end self-stretch border-r border-border bg-surface pt-2"
+            style={{
+              width: 88 + insets.left,
+              paddingBottom: Math.max(insets.bottom, 12),
+              paddingLeft: Math.max(insets.left, 8),
+              paddingRight: 8,
+            }}
+          >
+            <SettingsRailButton primary={primary} />
+          </View>
+          <View
+            className="flex-1"
+            style={{
+              paddingBottom: insets.bottom,
+              paddingRight: insets.right,
+            }}
+          >
+            <MiniPlayer />
+          </View>
+        </View>
+      ) : null}
+    </View>
   );
 }

@@ -1,4 +1,4 @@
-import { Image } from "expo-image";
+import { Image, type ImageProps } from "expo-image";
 import { RefreshCw, WifiOff } from "lucide-react-native";
 import { type ReactNode, useEffect } from "react";
 import {
@@ -23,7 +23,10 @@ import { withUniwind } from "uniwind";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import { cn } from "@/lib/cn";
 import { useThemeTokens } from "@/theme/tokens";
-export const ExpoImage = withUniwind(Image);
+const StyledImage = withUniwind(Image);
+export function ExpoImage(props: ImageProps) {
+  return <StyledImage cachePolicy="memory-disk" {...props} />;
+}
 export const SafeArea = withUniwind(RNSafeAreaView);
 type PillChipProps = PressableProps & {
   label: string;

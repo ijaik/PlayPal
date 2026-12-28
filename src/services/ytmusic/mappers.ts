@@ -217,19 +217,20 @@ export function mapToMediaCard(raw: unknown): MediaCardItem | null {
     kind = "artist";
   else if (itemType === "video") kind = "video";
   else if (!videoId && browseId) kind = "album";
+  const track =
+    kind === "song" || kind === "video"
+      ? (mapToTrack(item) ?? undefined)
+      : undefined;
   const rawThumbs = item.thumbnails ?? item.thumbnail;
-  const artworkUrl = pickBestThumbnail(rawThumbs, 544);
+  const artworkUrl = track?.artworkUrl || pickBestThumbnail(rawThumbs, 544);
   const subtitle =
     item.subtitle?.toString()?.trim() ||
+    track?.artistNames ||
     (item.artists
       ?.map((a) => a.name)
       .filter(Boolean)
       .join(", ") ??
       "");
-  const track =
-    kind === "song" || kind === "video"
-      ? (mapToTrack(item) ?? undefined)
-      : undefined;
   const id = videoId ?? browseId ?? playlistId ?? item.id ?? title;
   return {
     id,

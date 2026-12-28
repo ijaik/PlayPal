@@ -29,7 +29,6 @@ export function buildAudioFile(
 }
 export function safeDeleteFile(file: File): void {
   try {
-    if (!file.exists) return;
     file.delete();
   } catch {}
 }
@@ -38,7 +37,7 @@ export function isValidAudioFile(
   minBytes = MIN_VALID_AUDIO_BYTES,
 ): boolean {
   try {
-    return file.exists && (file.size ?? 0) > minBytes;
+    return (file.size ?? 0) > minBytes;
   } catch {
     return false;
   }
@@ -52,7 +51,9 @@ export function pruneDirectoryByMaxFiles(
   try {
     const files = dir
       .list()
-      .filter((entry): entry is File => entry instanceof File && !shouldSkip?.(entry));
+      .filter(
+        (entry): entry is File => entry instanceof File && !shouldSkip?.(entry),
+      );
     if (files.length <= maxFiles) return deletedUris;
     const sorted = files
       .map((file) => {

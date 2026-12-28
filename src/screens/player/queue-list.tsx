@@ -1,5 +1,5 @@
 import { FlashList } from "@shopify/flash-list";
-import { GripVertical, MoreVertical, Play, Trash2 } from "lucide-react-native";
+import { GripVertical, MoreVertical, Trash2 } from "lucide-react-native";
 import {
   createContext,
   memo,
@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentRef,
   type Ref,
 } from "react";
 import { Pressable, Text, View, type ScrollViewProps } from "react-native";
@@ -39,9 +40,8 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { EqualizerBars } from "@/components/ui/equalizer-bars";
+import { ArtworkThumb } from "@/components/media/artwork-thumb";
 import { FadeEdgeMask } from "@/components/ui/fade-edge-mask";
-import { ExpoImage } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { EASE_OUT, project } from "@/lib/motion";
@@ -53,17 +53,18 @@ import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 const ROW_HEIGHT = 64;
 const LIST_BOTTOM_PADDING = 8;
+type ScrollViewRef = ComponentRef<typeof GHScrollView>;
 type QueueScrollContextValue = {
-  animatedScrollRef: AnimatedRef<any>;
+  animatedScrollRef: AnimatedRef<ScrollViewRef>;
 };
 const QueueScrollContext = createContext<QueueScrollContextValue | null>(null);
 function QueueScrollView({
   ref: forwardedRef,
   ...props
-}: ScrollViewProps & { ref?: Ref<any> }) {
+}: ScrollViewProps & { ref?: Ref<ScrollViewRef> }) {
   const ctx = use(QueueScrollContext);
   const combinedRef = useCallback(
-    (node: any) => {
+    (node: ScrollViewRef | null) => {
       if (typeof forwardedRef === "function") forwardedRef(node);
       else if (forwardedRef) forwardedRef.current = node;
       if (ctx) ctx.animatedScrollRef(node);
@@ -167,23 +168,17 @@ function QueueRowCard({
             : "border border-border bg-surface active:bg-surface-elevated",
       )}
     >
-      <View className="relative h-10 w-10 overflow-hidden rounded-lg bg-surface-elevated">
-        <ExpoImage
-          source={{ uri: item.artworkThumbUrl || item.artworkUrl }}
-          recyclingKey={item.videoId}
-          className="h-full w-full"
-          contentFit="cover"
-        />
-        {isCurrent ? (
-          <View className="absolute inset-0 items-center justify-center bg-scrim">
-            {isPlaying ? (
-              <EqualizerBars playing color={onMediaColor} height={12} />
-            ) : (
-              <Play size={12} color={onMediaColor} fill={onMediaColor} />
-            )}
-          </View>
-        ) : null}
-      </View>
+      <ArtworkThumb
+        uri={item.artworkThumbUrl || item.artworkUrl}
+        recyclingKey={item.videoId}
+        fallbackColor={onMediaColor}
+        fallbackSize={15}
+        className="h-10 w-10 rounded-lg"
+        overlayMode={isCurrent ? (isPlaying ? "playing" : "paused") : "none"}
+        onMediaColor={onMediaColor}
+        equalizerHeight={12}
+        playIconSize={12}
+      />
       <View className="flex-1 pr-1">
         <Text
           numberOfLines={1}
@@ -252,7 +247,7 @@ export function QueueList({
   const activeDrag = dragState?.queue === queue ? dragState : null;
   const swipedRowIndex = swipedRow?.queue === queue ? swipedRow.index : -1;
   const scrollLocked = scrollLockedQueue === queue;
-  const animatedScrollRef = useAnimatedRef<any>();
+  const animatedScrollRef = useAnimatedRef<ScrollViewRef>();
   const listHeightSV = useSharedValue(0);
   const listWidthSV = useSharedValue(320);
   const scrollYSV = useSharedValue(0);
@@ -634,7 +629,7 @@ export function QueueList({
             data={queue}
             extraData={listExtraData}
             keyExtractor={keyExtractor}
-            drawDistance={Math.max(rowHeight * 12, 768)}
+            drawDistance={rowHeight * 4}
             maintainVisibleContentPosition={{ disabled: true }}
             scrollEnabled={!scrollLocked}
             showsVerticalScrollIndicator={false}
@@ -727,14 +722,21 @@ const QueueRow = memo(function QueueRow({
     return 0;
   });
   useAnimatedReaction(
-    () => ({ shift: targetShiftSV.get(), active: draggingIndexSV.get() >= 0 }),
+    () => (draggingIndexSV.get() >= 0 ? targetShiftSV.get() : Number.NaN),
     (next, prev) => {
-      if (prev && next.shift === prev.shift && next.active === prev.active)
+      if (
+        next === prev ||
+        (Number.isNaN(next) && (prev === null || Number.isNaN(prev)))
+      )
         return;
+      if (Number.isNaN(next)) {
+        shiftAnimSV.set(targetShiftSV.get());
+        return;
+      }
       shiftAnimSV.set(
-        !next.active || reducedMotion
-          ? next.shift
-          : withTiming(next.shift, { duration: 140, easing: EASE_OUT }),
+        reducedMotion
+          ? next
+          : withTiming(next, { duration: 140, easing: EASE_OUT }),
       );
     },
   );

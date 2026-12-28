@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { Flame, TrendingUp } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { FlatList, RefreshControl, Text, View } from "react-native";
 import { HomeSectionView } from "@/components/media/home-section-view";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { PressableScale } from "@/components/ui/pressable-scale";
@@ -130,9 +130,7 @@ export default function ExploreScreen() {
             moods.length === 0 ? (
               <ErrorRetryCard
                 title={
-                  isPausedOffline
-                    ? "You are offline"
-                    : "Unable to load Explore"
+                  isPausedOffline ? "You are offline" : "Unable to load Explore"
                 }
                 message={
                   isPausedOffline
@@ -154,13 +152,21 @@ export default function ExploreScreen() {
                   title="Moods & Genres"
                   subtitle="Pick your vibe"
                 />
-                <ScrollView
+                <FlatList
                   horizontal
+                  data={moodColumns}
+                  keyExtractor={(_, colIdx) => `mood-col-${colIdx}`}
+                  initialNumToRender={4}
+                  maxToRenderPerBatch={4}
+                  windowSize={3}
                   showsHorizontalScrollIndicator={false}
-                  contentContainerClassName="gap-2.5 px-4 pb-1"
-                >
-                  {moodColumns.map((column, colIdx) => (
-                    <View key={`mood-col-${colIdx}`} className="w-40 gap-2">
+                  contentContainerStyle={{
+                    paddingHorizontal: 16,
+                    paddingBottom: 4,
+                    gap: 10,
+                  }}
+                  renderItem={({ item: column, index: colIdx }) => (
+                    <View className="w-40 gap-2">
                       {column.map((mood, rowIdx) => (
                         <PressableScale
                           key={`${mood.title}-${colIdx}-${rowIdx}`}
@@ -191,8 +197,8 @@ export default function ExploreScreen() {
                         </PressableScale>
                       ))}
                     </View>
-                  ))}
-                </ScrollView>
+                  )}
+                />
               </View>
             ) : null}
           </View>

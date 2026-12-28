@@ -7,10 +7,9 @@ import { useUiStore } from "@/stores/use-ui-store";
 import {
   buildUpdateMessage,
   GITHUB_RELEASES_API_URL,
-  GITHUB_RELEASES_PAGE_URL,
   isNewerVersion,
   normalizeVersionTag,
-  selectApkDownloadUrl,
+  PLAYPAL_DOWNLOAD_URL,
   UPDATE_CHECK_COOLDOWN_MS,
   type GitHubReleasePayload,
 } from "./release-utils";
@@ -23,11 +22,26 @@ type UpdateCheckOutcome =
 export function getInstalledAppVersion(): string {
   return Constants.expoConfig?.version ?? "1.0.0";
 }
-let activeAutoCheck: Promise<UpdateCheckOutcome> | null = null;
-let activeManualCheck: Promise<UpdateCheckOutcome> | null = null;
+let activeCheck: Promise<UpdateCheckOutcome> | null = null;
+let activeCheckIsManual = false;
+function notifyManualOutcome(outcome: UpdateCheckOutcome): void {
+  const { showToast } = useUiStore.getState();
+  if (outcome.status === "none")
+    showToast({
+      message: "No published APK releases were found on GitHub yet.",
+      tone: "info",
+    });
+  else if (outcome.status === "up-to-date")
+    showToast({
+      message: `PlayPal v${outcome.version} is the latest release.`,
+      tone: "success",
+    });
+  else if (outcome.status === "error")
+    showToast({ message: outcome.message, tone: "error" });
+}
 export async function openExternalUrl(
   url: string,
-  fallbackMessage = `Download the latest APK manually at:\n${GITHUB_RELEASES_PAGE_URL}`,
+  fallbackMessage = `Download the latest APK manually at:\n${PLAYPAL_DOWNLOAD_URL}`,
 ): Promise<void> {
   try {
     await Linking.openURL(url);
@@ -53,12 +67,15 @@ async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
   let dispose = () => {};
   try {
     const result = await fetchWithTimeout(GITHUB_RELEASES_API_URL, {
-      headers: { Accept: "application/vnd.github+json" },
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": `PlayPal/${currentVersion} (https://github.com/ijaik/PlayPal)`,
+      },
       timeoutMs: 8000,
     });
     dispose = result.dispose;
     const res = result.response;
-    if (res.ok || res.status === 404)
+    if (res.ok || res.status === 404 || res.status === 403)
       settingsStorage.setLastUpdateCheckAt(Date.now());
     if (res.status === 404) {
       if (force)
@@ -97,21 +114,17 @@ async function runUpdateCheck(force: boolean): Promise<UpdateCheckOutcome> {
     }
     if (!force && settingsStorage.getDismissedUpdateVersion() === latestVersion)
       return { status: "skipped" };
-    const { url, isDirectApk, multipleApks } = selectApkDownloadUrl(release);
-    const message =
-      buildUpdateMessage(release.tag_name, currentVersion, release.body) +
-      (multipleApks
-        ? "\n\nChoose arm64-v8a for modern 64-bit phones or armeabi-v7a for older 32-bit phones."
-        : "");
+    const url = PLAYPAL_DOWNLOAD_URL;
+    const message = buildUpdateMessage(
+      release.tag_name,
+      currentVersion,
+      release.body,
+    );
     useUiStore.getState().showDialog({
       title: `Update Available (v${latestVersion})`,
       message,
       cancelLabel: "Later",
-      confirmLabel: isDirectApk
-        ? "Download APK"
-        : multipleApks
-          ? "Choose APK"
-          : "View Release",
+      confirmLabel: "Download",
       onCancel: () => {
         if (!force) settingsStorage.setDismissedUpdateVersion(latestVersion);
       },
@@ -135,16 +148,21 @@ export function checkAndPromptForUpdate(
   options: { force?: boolean } = {},
 ): Promise<UpdateCheckOutcome> {
   const force = Boolean(options.force);
-  if (force) {
-    if (activeManualCheck) return activeManualCheck;
-    activeManualCheck = runUpdateCheck(true).finally(() => {
-      activeManualCheck = null;
-    });
-    return activeManualCheck;
+  if (activeCheck) {
+    if (force && !activeCheckIsManual) {
+      return activeCheck.then((outcome) => {
+        if (outcome.status === "skipped")
+          return checkAndPromptForUpdate({ force: true });
+        notifyManualOutcome(outcome);
+        return outcome;
+      });
+    }
+    return activeCheck;
   }
-  if (activeAutoCheck) return activeAutoCheck;
-  activeAutoCheck = runUpdateCheck(false).finally(() => {
-    activeAutoCheck = null;
+  activeCheckIsManual = force;
+  activeCheck = runUpdateCheck(force).finally(() => {
+    activeCheck = null;
+    activeCheckIsManual = false;
   });
-  return activeAutoCheck;
+  return activeCheck;
 }

@@ -70,13 +70,13 @@ CREATE TABLE IF NOT EXISTS audio_cache (
   cached_at INTEGER NOT NULL,
   last_played_at INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status);
+CREATE INDEX IF NOT EXISTS idx_downloads_status ON downloads(status, downloaded_at DESC);
 CREATE INDEX IF NOT EXISTS idx_playlist_tracks_order ON playlist_tracks(playlist_id, position);
 CREATE INDEX IF NOT EXISTS idx_tracks_liked ON tracks(is_liked, liked_at DESC);
-CREATE INDEX IF NOT EXISTS idx_tracks_liked_title ON tracks(is_liked, title COLLATE NOCASE);
-CREATE INDEX IF NOT EXISTS idx_tracks_liked_artist ON tracks(is_liked, artist_names COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_tracks_liked_title ON tracks(is_liked, title COLLATE NOCASE, liked_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tracks_liked_artist ON tracks(is_liked, artist_names COLLATE NOCASE, title COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_play_history_video_played ON play_history(video_id, played_at DESC);
-CREATE INDEX IF NOT EXISTS idx_audio_cache_last_played ON audio_cache(last_played_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audio_cache_last_played ON audio_cache(last_played_at DESC, cached_at DESC);
 CREATE TABLE IF NOT EXISTS saved_collections (
   id TEXT NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN ('album', 'playlist')),
@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS saved_collections (
   saved_at INTEGER NOT NULL,
   PRIMARY KEY (kind, id)
 );
-CREATE INDEX IF NOT EXISTS idx_saved_collections_saved_at ON saved_collections(kind, saved_at DESC);
+CREATE INDEX IF NOT EXISTS idx_saved_collections_saved_at ON saved_collections(saved_at DESC);
 CREATE TABLE IF NOT EXISTS followed_artists (
   artist_id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL,
@@ -95,13 +95,36 @@ CREATE TABLE IF NOT EXISTS followed_artists (
   followed_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_followed_artists_at ON followed_artists(followed_at DESC);
-PRAGMA user_version = 2;
+`;
+const INDEX_MIGRATION_V3_SQL = `
+DROP INDEX IF EXISTS idx_downloads_status;
+DROP INDEX IF EXISTS idx_tracks_liked_title;
+DROP INDEX IF EXISTS idx_tracks_liked_artist;
+DROP INDEX IF EXISTS idx_audio_cache_last_played;
+DROP INDEX IF EXISTS idx_saved_collections_saved_at;
+CREATE INDEX idx_downloads_status ON downloads(status, downloaded_at DESC);
+CREATE INDEX idx_tracks_liked_title ON tracks(is_liked, title COLLATE NOCASE, liked_at DESC);
+CREATE INDEX idx_tracks_liked_artist ON tracks(is_liked, artist_names COLLATE NOCASE, title COLLATE NOCASE);
+CREATE INDEX idx_audio_cache_last_played ON audio_cache(last_played_at DESC, cached_at DESC);
+CREATE INDEX idx_saved_collections_saved_at ON saved_collections(saved_at DESC);
+PRAGMA user_version = 3;
 `;
 async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
     dbPromise = (async () => {
       const db = await SQLite.openDatabaseAsync("playpal.db");
+      const existing = await db.getFirstAsync(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tracks'",
+      );
+      const ver = existing
+        ? await db.getFirstAsync<{ user_version: number }>(
+            "PRAGMA user_version",
+          )
+        : null;
       await db.execAsync(SCHEMA_SQL);
+      if (!existing) await db.execAsync("PRAGMA user_version = 3;");
+      else if ((ver?.user_version ?? 0) < 3)
+        await db.execAsync(INDEX_MIGRATION_V3_SQL);
       return db;
     })().catch((err) => {
       dbPromise = null;
@@ -161,8 +184,10 @@ async function yieldIfNeeded(index: number): Promise<void> {
   if (index > 0 && index % 25 === 0)
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
-export async function upsertTrack(track: Track): Promise<void> {
-  const db = await getDatabase();
+async function upsertTrackWithDb(
+  db: SQLite.SQLiteDatabase,
+  track: Track,
+): Promise<void> {
   await db.runAsync(
     `INSERT INTO tracks (
       video_id, title, artist_names, artists_json, album_id, album_name,
@@ -189,6 +214,10 @@ export async function upsertTrack(track: Track): Promise<void> {
     track.artworkUrl ?? "",
     track.artworkThumbUrl ?? null,
   );
+}
+export async function upsertTrack(track: Track): Promise<void> {
+  const db = await getDatabase();
+  await upsertTrackWithDb(db, track);
 }
 export async function toggleTrackLike(track: Track): Promise<boolean> {
   await upsertTrack(track);
@@ -233,19 +262,44 @@ export async function getLikedCount(): Promise<number> {
   );
   return row?.total ?? 0;
 }
+async function deleteByIdsInBatches(
+  db: SQLite.SQLiteDatabase,
+  table: "audio_cache" | "downloads",
+  ids: string[],
+): Promise<void> {
+  if (ids.length === 0) return;
+  const chunkSize = 500;
+  await db.withTransactionAsync(async () => {
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize);
+      const placeholders = chunk.map(() => "?").join(",");
+      await db.runAsync(
+        `DELETE FROM ${table} WHERE video_id IN (${placeholders})`,
+        ...chunk,
+      );
+    }
+  });
+}
 export async function recordPlayHistory(track: Track): Promise<void> {
-  await upsertTrack(track);
   const db = await getDatabase();
-  await db.runAsync(
-    "INSERT INTO play_history (video_id, played_at) VALUES (?, ?)",
-    track.videoId,
-    Date.now(),
-  );
-  await db.runAsync(
-    `DELETE FROM play_history
-     WHERE id NOT IN (SELECT id FROM play_history ORDER BY played_at DESC LIMIT ?)`,
-    MAX_HISTORY_ROWS,
-  );
+  await db.withTransactionAsync(async () => {
+    await upsertTrackWithDb(db, track);
+    await db.runAsync(
+      "INSERT INTO play_history (video_id, played_at) VALUES (?, ?)",
+      track.videoId,
+      Date.now(),
+    );
+    const countRow = await db.getFirstAsync<{ total: number }>(
+      "SELECT COUNT(*) AS total FROM play_history",
+    );
+    if ((countRow?.total ?? 0) > MAX_HISTORY_ROWS) {
+      await db.runAsync(
+        `DELETE FROM play_history
+         WHERE id NOT IN (SELECT id FROM play_history ORDER BY played_at DESC LIMIT ?)`,
+        MAX_HISTORY_ROWS,
+      );
+    }
+  });
 }
 export function getRecentHistory(limit = 30): Promise<Track[]> {
   return getHistoryPage(limit, 0);
@@ -255,6 +309,22 @@ export async function getHistoryPage(
   offset = 0,
   sortMode: TrackSortMode = "recent",
 ): Promise<Track[]> {
+  if (sortMode === "recent") {
+    return queryTracks(
+      `SELECT t.*
+       FROM (
+         SELECT video_id, MAX(played_at) AS last_played, MAX(id) AS last_id
+         FROM play_history
+         GROUP BY video_id
+         ORDER BY last_played DESC, last_id DESC
+         LIMIT ? OFFSET ?
+       ) h
+       JOIN tracks t ON t.video_id = h.video_id
+       ORDER BY h.last_played DESC, h.last_id DESC`,
+      limit,
+      offset,
+    );
+  }
   return queryTracks(
     `SELECT t.*, MAX(h.played_at) AS last_played
      FROM play_history h
@@ -363,20 +433,47 @@ export async function deleteAudioCacheEntry(videoId: string): Promise<void> {
   const db = await getDatabase();
   await db.runAsync("DELETE FROM audio_cache WHERE video_id = ?", videoId);
 }
-export async function pruneInvalidAudioCache(): Promise<void> {
+export async function deleteAudioCacheEntries(
+  videoIds: string[],
+): Promise<void> {
+  if (videoIds.length === 0) return;
+  const db = await getDatabase();
+  await deleteByIdsInBatches(db, "audio_cache", videoIds);
+}
+export async function clearAllAudioCacheEntries(): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync("DELETE FROM audio_cache");
+}
+export async function pruneInvalidAudioCache(): Promise<boolean> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{
     video_id: string;
     rel_path: string;
   }>("SELECT video_id, rel_path FROM audio_cache");
+  const invalidIds: string[] = [];
   for (let i = 0; i < rows.length; i++) {
     await yieldIfNeeded(i);
     const row = rows[i];
     if (!isValidAudioFile(new File(Paths.document, row.rel_path)))
-      await db
-        .runAsync("DELETE FROM audio_cache WHERE video_id = ?", row.video_id)
-        .catch(() => {});
+      invalidIds.push(row.video_id);
   }
+  if (invalidIds.length === 0) return false;
+  await deleteByIdsInBatches(db, "audio_cache", invalidIds);
+  return true;
+}
+export async function getCachedOnlyTracksWithPaths(): Promise<
+  { track: Track; relPath: string }[]
+> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<TrackRow & { rel_path: string }>(
+    `SELECT t.*, c.rel_path
+     FROM audio_cache c
+     JOIN tracks t ON t.video_id = c.video_id
+     LEFT JOIN downloads d ON d.video_id = c.video_id AND d.status = 'completed'
+     WHERE d.video_id IS NULL
+     ORDER BY c.last_played_at DESC, c.cached_at DESC`,
+  );
+  return rows.map((row) => ({ track: rowToTrack(row), relPath: row.rel_path }));
 }
 export async function getAudioCacheStats(): Promise<{
   files: number;
@@ -529,7 +626,7 @@ export async function clearAllDownloadsRecords(): Promise<void> {
 export async function cleanupStaleDownloads(
   olderThanMs?: number,
   activeIds?: ReadonlySet<string>,
-): Promise<void> {
+): Promise<boolean> {
   const db = await getDatabase();
   const rows = await db.getAllAsync<{
     video_id: string;
@@ -537,6 +634,7 @@ export async function cleanupStaleDownloads(
     status: string;
     downloaded_at: number;
   }>("SELECT video_id, local_uri, status, downloaded_at FROM downloads");
+  const deleteIds: string[] = [];
   for (let i = 0; i < rows.length; i++) {
     await yieldIfNeeded(i);
     const row = rows[i];
@@ -546,9 +644,7 @@ export async function cleanupStaleDownloads(
         (typeof olderThanMs === "number" && row.downloaded_at >= olderThanMs)
       )
         continue;
-      await db
-        .runAsync("DELETE FROM downloads WHERE video_id = ?", row.video_id)
-        .catch(() => {});
+      deleteIds.push(row.video_id);
       if (row.local_uri) {
         try {
           safeDeleteFile(new File(row.local_uri));
@@ -562,11 +658,11 @@ export async function cleanupStaleDownloads(
         valid = isValidAudioFile(new File(row.local_uri), 0);
       } catch {}
     }
-    if (!valid)
-      await db
-        .runAsync("DELETE FROM downloads WHERE video_id = ?", row.video_id)
-        .catch(() => {});
+    if (!valid) deleteIds.push(row.video_id);
   }
+  if (deleteIds.length === 0) return false;
+  await deleteByIdsInBatches(db, "downloads", deleteIds);
+  return true;
 }
 export async function getDownloadedIds(): Promise<Set<string>> {
   const db = await getDatabase();

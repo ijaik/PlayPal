@@ -138,7 +138,7 @@ Pick the APK that matches your phone's CPU architecture:
 | **Explore & Search**        | Charts, New Releases, and Moods & Genres browsing, plus scoped search across All, Songs, Videos, Albums, Artists, and Playlists with live suggestions.                         |
 | **Player & Synced Lyrics**  | Full-screen artwork player with synced `LRCLIB` lyrics (plus YouTube Music fallback), playback speed, sleep timer, shuffle, repeat modes, and smart call/audio-focus recovery. |
 | **Interactive Queue**       | Drag-to-reorder with edge auto-scroll, swipe-to-remove, jump-to-track, quick action sheets, and optional **Auto Moment Radio** top-up near the end of a queue.                 |
-| **Local Library & Offline** | Guest-first SQLite library for Liked Songs, Listening History, Local Playlists, Offline Downloads, and Cached Songs (up to 2 GB managed LRU cache).                            |
+| **Local Library & Offline** | Guest-first SQLite library for Liked Songs, Listening History, Local Playlists, Offline Downloads, and Cached Songs (configurable 512 MB–Unlimited LRU cache).                 |
 | **Android Media Controls**  | Background Media3 playback with PlayPal's monochrome notification icon, Previous / Play-Pause / Next controls, two-way Like heart toggle, and headset/Bluetooth media keys.    |
 | **Adaptive Light Steel UI** | Responsive phone bottom bar and tablet navigation rail with System, Light (_Bright Snow_), and Dark (_Shadow Grey_) themes.                                                    |
 | **Zero-Wall Updates**       | In-app GitHub Releases update check inside **Settings → App Updates** that prompts you to pick the matching ABI APK.                                                           |
@@ -157,12 +157,12 @@ Pick the APK that matches your phone's CPU architecture:
 
 | Layer                | Technology                                                                                                                      |
 | :------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
-| **Core**             | Expo SDK `~58.1.4` · React Native `0.88.2` (New Architecture + React Compiler) · React `19.3.0`                                 |
-| **Navigation**       | Expo Router `~58.1.1` (file-based typed routes, native stack + tabs)                                                            |
-| **UI & Styling**     | Uniwind `^1.14.1` (Tailwind CSS `^4.3.5`) · `@expo/ui` `~58.2.0` (Jetpack Compose) · `lucide-react-native`                      |
+| **Core**             | Expo SDK `~58.1.5` · React Native `0.88.2` (New Architecture + React Compiler) · React `19.3.0`                                 |
+| **Navigation**       | Expo Router `~58.1.2` (file-based typed routes, native stack + tabs)                                                            |
+| **UI & Styling**     | Uniwind `^1.14.1` (Tailwind CSS `^4.3.5`) · `@expo/ui` `~58.2.1` (Jetpack Compose) · `lucide-react-native`                      |
 | **State & Data**     | Zustand `^5.1.0` · TanStack Query `^5.108.7` · FlashList `~2.3.2`                                                               |
 | **Streams & Lyrics** | Local Kotlin module (`modules/newpipe-extractor`) · `youtubei.js` `^18.3.0` · `LRCLIB`                                          |
-| **Audio & Storage**  | `expo-audio` `~58.0.12` (Media3 `ExoPlayer` + `MediaSessionService`) · `expo-sqlite` `~58.0.19` · `expo-file-system` `~58.0.18` |
+| **Audio & Storage**  | `expo-audio` `~58.0.12` (Media3 `ExoPlayer` + `MediaSessionService`) · `expo-sqlite` `~58.0.20` · `expo-file-system` `~58.0.18` |
 
 <details>
 <summary><strong>Project Structure</strong></summary>
@@ -234,8 +234,8 @@ To build only a single architecture APK (e.g. for fast device testing):
 Pushing a version tag matching `app.json` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds **both** `arm64-v8a` and `armeabi-v7a` APKs in a single EAS Cloud build and publishes them to GitHub Releases:
 
 ```bash
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.0.4
+git push origin v1.0.4
 ```
 
 ---

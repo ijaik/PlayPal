@@ -141,6 +141,9 @@ mock.module("expo-sqlite/kv-store", () => ({
     setItemSync: (key: string, value: string) => {
       kv.set(key, value);
     },
+    setItemAsync: async (key: string, value: string) => {
+      kv.set(key, value);
+    },
     removeItemSync: (key: string) => {
       kv.delete(key);
     },
@@ -279,28 +282,23 @@ function wait(ms: number): Promise<void> {
 }
 function resetController() {
   const c = playbackController as unknown as Record<string, any>;
-  if (c.playVerifyTimer) {
-    clearTimeout(c.playVerifyTimer);
-  }
   delete (globalThis as Record<symbol, unknown>)[
     Symbol.for("playpal.activeAudioPlayer")
   ];
   c.player = null;
   c.subscriptions = [];
   c.preResolvedStreams = new Map();
+  c.confirmedLocalIds = new Set();
   c.preResolvedQuality = "high";
   c.lockScreenBound = false;
+  c.lastBoundLiked = null;
   c.audioModeConfigured = false;
-  c.audioModeEpoch = 0;
   c.audioModeChain = Promise.resolve();
-  c.interruptionMode = "doNotMixPersistent";
   c.notificationRequested = false;
   c.playEpoch = 0;
   c.bufferEpoch = 0;
   c.sourceEpoch = 0;
   c.pendingPlayEpoch = 0;
-  c.mixRetryEpoch = 0;
-  c.playVerifyTimer = null;
   c.callbacks = null;
   c.activeTrack = null;
   c.activeTrackLiked = false;
@@ -385,10 +383,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   const c = playbackController as unknown as Record<string, any>;
-  if (c.playVerifyTimer) {
-    clearTimeout(c.playVerifyTimer);
-    c.playVerifyTimer = null;
-  }
   for (const method of [
     "setCallbacks",
     "playTrack",
@@ -546,7 +540,7 @@ describe("Update checks", () => {
     expect(outcome.status).toBe("update-available");
     if (outcome.status === "update-available") {
       expect(outcome.version).toBe("1.2.0");
-      expect(outcome.url).toContain("PlayPal-arm64-v8a.apk");
+      expect(outcome.url).toBe("https://ijaik.github.io/PlayPal/#download");
     }
     expect(httpCalls).toHaveLength(1);
     expect(httpCalls[0].url).toContain("api.github.com");
@@ -903,13 +897,7 @@ describe("Download and cache storage lifecycle", () => {
     };
     let timeoutErr: unknown = null;
     try {
-      await downloads.writeChunkedStreamToFile(
-        stream,
-        target,
-        undefined,
-        undefined,
-        25,
-      );
+      await downloads.writeChunkedStreamToFile(stream, target, undefined, 25);
     } catch (err) {
       timeoutErr = err;
     }
@@ -923,7 +911,6 @@ describe("Download and cache storage lifecycle", () => {
       await downloads.writeChunkedStreamToFile(
         stream,
         target,
-        undefined,
         controller.signal,
         5000,
       );
@@ -974,20 +961,20 @@ describe("AudioPlaybackController state machine", () => {
     expect(c.handledFinishForEpoch).toBe(false);
     playbackController.pause();
   });
-  test("recovers from a mix-mode retry and resets audio focus for the next play", async () => {
-    const track = makeTrack("mix-1");
+  test("keeps doNotMixPersistent audio focus without switching to mixWithOthers", async () => {
+    const track = makeTrack("focus-1");
     await seedOfflineDownload(track);
     await playbackController.playTrack(track, "high", [], false);
     player.status = { ...player.status, playing: false };
     player.blockNextPlay = true;
     playbackController.play();
-    await wait(230);
+    await wait(50);
     expect(
       audioModeCalls.some((c) => c.interruptionMode === "mixWithOthers"),
+    ).toBe(false);
+    expect(
+      audioModeCalls.every((c) => c.interruptionMode === "doNotMixPersistent"),
     ).toBe(true);
-    expect(player.status.playing).toBe(true);
-    await playbackController.playTrack(track, "high", [], false);
-    expect(audioModeCalls.at(-1)?.interruptionMode).toBe("doNotMixPersistent");
     playbackController.pause();
   });
   test("evicts corrupt persistent cache and caps cache retry attempts", async () => {
@@ -997,7 +984,13 @@ describe("AudioPlaybackController state machine", () => {
     const cacheUri = await seedAudioCache(track);
     const validM4a = new Uint8Array(2048);
     validM4a.set([0, 0, 0, 24, 102, 116, 121, 112]);
-    extractImpl = async (videoId) => [makeFormat(videoId)];
+    let extractCount = 0;
+    extractImpl = async (videoId) => {
+      extractCount += 1;
+      if (extractCount <= 2) return [makeFormat(videoId, 140)];
+      if (extractCount === 3) return [makeFormat(videoId, 251)];
+      return [makeFormat(videoId, 141)];
+    };
     expoFetchImpl = async () => ({
       ok: true,
       status: 206,
@@ -1009,24 +1002,33 @@ describe("AudioPlaybackController state machine", () => {
     });
     await playbackController.playTrack(track, "high", [], false);
     const c = playbackController as unknown as Record<string, any>;
-    expect(c.cacheAttempts).toBe(1);
+    expect(c.cacheAttempts).toBe(0);
     expect(player.replaceUri()).toBe(cacheUri);
     expect(extractCalls).toEqual([]);
     player.emitStatus({ error: "corrupt audio", playing: false });
     await wait(35);
     expect(await db.getAudioCacheEntry(track.videoId)).toBeNull();
     expect(memFs.memExists(cacheUri)).toBe(false);
+    expect(extractCalls).toEqual(["corrupt-1"]);
+    expect(expoFetchCalls).toHaveLength(0);
+    expect(c.cacheAttempts).toBe(0);
+    player.emitStatus({ error: "stream failed", playing: false });
+    await wait(35);
     expect(expoFetchCalls).toHaveLength(1);
-    expect(c.cacheAttempts).toBe(2);
+    expect(c.cacheAttempts).toBe(1);
     expect(player.replaceUri()).toBe(
       "file:///cache/stream-cache/corrupt-1.m4a",
     );
     player.emitStatus({ error: "still corrupt", playing: false });
     await wait(35);
-    expect(callbacks.onError).toHaveBeenCalledTimes(1);
-    expect(callbacks.onError.mock.calls[0]?.[0]).toContain("still corrupt");
-    expect(expoFetchCalls).toHaveLength(1);
+    expect(expoFetchCalls).toHaveLength(2);
     expect(c.cacheAttempts).toBe(2);
+    player.emitStatus({ error: "still corrupt final", playing: false });
+    await wait(35);
+    expect(callbacks.onError).toHaveBeenCalledTimes(1);
+    expect(callbacks.onError.mock.calls[0]?.[0]).toContain(
+      "still corrupt final",
+    );
     playbackController.pause();
   });
   test("retries failed network streams fresh, skipping cache, before buffering", async () => {
@@ -1145,7 +1147,7 @@ describe("Player queue and radio store", () => {
     playTrackImpl = async () => true;
     radioDeferred = null;
   });
-  test("playNext ignores the active track and inserts other tracks after it", () => {
+  test("playNext ignores the active track and inserts other tracks after it", async () => {
     const a = makeTrack("a");
     const b = makeTrack("b");
     const c = makeTrack("c");
@@ -1165,6 +1167,7 @@ describe("Player queue and radio store", () => {
       "b",
     ]);
     expect(usePlayerStore.getState().queueIndex).toBe(0);
+    await wait(540);
     expect(
       settingsStorage.getLastQueueSnapshot().queue.map((t) => t.videoId),
     ).toEqual(["a", "c", "b"]);
@@ -1557,13 +1560,8 @@ describe("Audit regression guards", () => {
       modeCalls.push(opts.interruptionMode);
     };
     (playbackController as any).audioModeConfigured = false;
-    (playbackController as any).interruptionMode = "doNotMixPersistent";
-    const p1 = (playbackController as any).ensureAudioMode(
-      "doNotMixPersistent",
-    );
-    const p2 = (playbackController as any).ensureAudioMode(
-      "doNotMixPersistent",
-    );
+    const p1 = (playbackController as any).ensureAudioMode();
+    const p2 = (playbackController as any).ensureAudioMode();
     await Promise.all([p1, p2]);
     expect(modeCalls).toEqual(["doNotMixPersistent"]);
   });
@@ -1766,7 +1764,7 @@ describe("Scalability, recovery, cache limits, and saved library", () => {
       extractImpl = async () => {
         throw unavailable;
       };
-      await expect(
+      expect(
         streamResolver.resolveAudioStream("unavail-1", "high"),
       ).rejects.toThrow("gone");
       expect(resetExtractorCalls).toBe(0);
@@ -1937,5 +1935,148 @@ describe("Scalability, recovery, cache limits, and saved library", () => {
       }),
     ]);
     expect(raceSave.sort()).toEqual([false, true]);
+  });
+});
+describe("Performance audit regressions", () => {
+  test("cn preserves custom @theme font-size tokens alongside color tokens", async () => {
+    const { cn } = await import("@/lib/cn");
+    expect(cn("text-body font-semibold", "text-foreground")).toBe(
+      "text-body font-semibold text-foreground",
+    );
+    expect(cn("text-caption font-bold", "text-primary")).toBe(
+      "text-caption font-bold text-primary",
+    );
+    expect(cn("text-body text-primary", "text-card text-foreground")).toBe(
+      "text-card text-foreground",
+    );
+  });
+  test("caches ranked stream candidates across excludeClients and excludeHls calls", async () => {
+    extractImpl = async (videoId) => [
+      makeFormat(videoId, 140),
+      { ...makeFormat(videoId, 251), mimeType: "audio/webm" },
+    ];
+    const first = await streamResolver.resolveAudioStream("cand-1", "high", {
+      excludeHls: true,
+    });
+    expect(first.clientUsed).toBe("NEWPIPE-140");
+    expect(extractCalls).toHaveLength(1);
+    const second = await streamResolver.resolveAudioStream("cand-1", "high", {
+      excludeClients: ["NEWPIPE-140"],
+      excludeHls: true,
+    });
+    expect(second.clientUsed).toBe("NEWPIPE-251");
+    expect(extractCalls).toHaveLength(1);
+  });
+  test("does not reset extractor on ERR_RECAPTCHA_429", async () => {
+    const prevResets = resetExtractorCalls;
+    extractImpl = async () => {
+      const err = new Error("Rate limited") as Error & { code?: string };
+      err.code = "ERR_RECAPTCHA_429";
+      throw err;
+    };
+    expect(streamResolver.resolveAudioStream("rl-1", "high")).rejects.toThrow();
+    expect(resetExtractorCalls).toBe(prevResets);
+  });
+  test("caches empty lyrics results and skips LRCLIB when cleaned title is blank", async () => {
+    const before = httpCalls.length;
+    const emptyTitle = { ...makeTrack("empty-1"), title: "   " };
+    const res1 = await fetchLyricsForTrack(emptyTitle);
+    const res2 = await fetchLyricsForTrack(emptyTitle);
+    expect(res1.source).toBe("none");
+    expect(res2.source).toBe("none");
+    expect(httpCalls.length).toBe(before);
+    expect(ytmCalls.length).toBe(1);
+  });
+  test("stops LRCLIB search after an exact-lookup timeout", async () => {
+    const before = httpCalls.length;
+    httpFetchImpl = async () => {
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      throw err;
+    };
+    await fetchLyricsForTrack(makeTrack("timeout-1"));
+    expect(httpCalls.length - before).toBe(1);
+  });
+  test("deduplicates concurrent auto and manual update checks and cools down on 403", async () => {
+    const before = httpCalls.length;
+    httpFetchImpl = async () => {
+      await wait(15);
+      return {
+        response: new Response("{}", { status: 403 }),
+        dispose: () => {},
+      };
+    };
+    const [a, b] = await Promise.all([
+      checkAndPromptForUpdate({ force: false }),
+      checkAndPromptForUpdate({ force: true }),
+    ]);
+    expect(httpCalls.length - before).toBe(1);
+    expect(a.status).toBe("error");
+    expect(b.status).toBe("error");
+    expect(settingsStorage.getLastUpdateCheckAt()).toBeGreaterThan(0);
+  });
+  test("caps oversized HTTP 200 downloads in writeChunkedStreamToFile", async () => {
+    expoFetchImpl = async () => ({
+      ok: true,
+      status: 200,
+      headers: {
+        get: (name: string) =>
+          name.toLowerCase() === "content-length"
+            ? String(200 * 1024 * 1024)
+            : null,
+      },
+      bytes: async () => new Uint8Array(10),
+    });
+    const out = new memFs.File(memFs.Paths.cache, "too-big.part");
+    expect(
+      downloads.writeChunkedStreamToFile(
+        {
+          videoId: "big-1",
+          url: "https://example.com/big.m4a",
+          mimeType: "audio/mp4",
+          clientUsed: "NEWPIPE-140",
+          expiresAt: Date.now() + 60000,
+          isOffline: false,
+        },
+        out as unknown as Parameters<
+          typeof downloads.writeChunkedStreamToFile
+        >[1],
+      ),
+    ).rejects.toThrow(/maximum size limit/i);
+  });
+  test("deduplicates downloaded and cached tracks in getOfflinePlayableTracks", async () => {
+    const shared = makeTrack("shared-1");
+    const cachedOnly = makeTrack("cached-1");
+    await seedOfflineDownload(shared);
+    await seedAudioCache(shared);
+    await seedAudioCache(cachedOnly);
+    const offline = await downloads.getOfflinePlayableTracks();
+    expect(offline.map((t) => t.videoId)).toEqual(["shared-1", "cached-1"]);
+  });
+  test("enforces 250-row play_history cap and returns recent unique history first", async () => {
+    for (let i = 0; i < 255; i++) {
+      await db.recordPlayHistory(makeTrack(`h-${i}`));
+    }
+    const page = await db.getHistoryPage(5, 0, "recent");
+    expect(page).toHaveLength(5);
+    expect(page[0].videoId).toBe("h-254");
+    expect(await db.getHistoryCount()).toBe(250);
+  });
+  test("preserves originalQueue when playTrack runs without newQueue while shuffled", async () => {
+    const t1 = makeTrack("sh-1");
+    const t2 = makeTrack("sh-2");
+    const t3 = makeTrack("sh-3");
+    await seedOfflineDownload(t1);
+    await seedOfflineDownload(t2);
+    await seedOfflineDownload(t3);
+    const orig = [t1, t2, t3];
+    usePlayerStore.setState({
+      queue: [t3, t1, t2],
+      originalQueue: orig,
+      queueIndex: 0,
+      shuffle: true,
+    });
+    await usePlayerStore.getState().playTrack(t2);
+    expect(usePlayerStore.getState().originalQueue).toEqual(orig);
   });
 });

@@ -24,6 +24,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MediaCard } from "@/components/media/media-card";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
@@ -93,16 +94,21 @@ export default function SearchScreen() {
   const clearSearchHistory = useLibraryStore((s) => s.clearSearchHistory);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const tokens = useThemeTokens();
+  const insets = useSafeAreaInsets();
   const { width, isWide, isExpanded } = useLayoutMetrics();
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const lastConsumedParam = useRef<string | undefined>(undefined);
-  const exploreQuery = useQuery(exploreQueryOptions());
+  const exploreQuery = useQuery({
+    ...exploreQueryOptions(),
+    select: (d) => d.moods.slice(0, 12),
+  });
   const browseMoods = useMemo<MoodGenreItem[]>(() => {
-    const moods = exploreQuery.data?.moods ?? [];
-    return moods.length > 0 ? moods.slice(0, 12) : STARTER_VIBES;
-  }, [exploreQuery.data?.moods]);
+    const moods = exploreQuery.data ?? [];
+    return moods.length > 0 ? moods : STARTER_VIBES;
+  }, [exploreQuery.data]);
   const gridCols = isWide ? 4 : isExpanded ? 3 : 2;
-  const contentWidth = Math.min(width, 1024);
+  const availableWidth = isExpanded ? width - 88 - insets.left : width;
+  const contentWidth = Math.min(availableWidth, 1024);
   const gridCardWidth = Math.max(
     120,
     Math.floor((contentWidth - 32 - 12 * (gridCols - 1)) / gridCols),
@@ -141,8 +147,7 @@ export default function SearchScreen() {
   );
   const openMood = useCallback(
     (mood: MoodGenreItem) => {
-      if (mood.browseId)
-        openMoodBrowse(mood.browseId, mood.title, mood.params);
+      if (mood.browseId) openMoodBrowse(mood.browseId, mood.title, mood.params);
       else runSearch(mood.title, "all");
     },
     [runSearch],
@@ -369,53 +374,53 @@ export default function SearchScreen() {
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={{ paddingBottom: 32 }}
-              getItemType={(item) => item.type}
-              renderItem={({ item }) => {
-                if (item.type === "header")
+                getItemType={(item) => item.type}
+                renderItem={({ item }) => {
+                  if (item.type === "header")
+                    return (
+                      <View className="flex-row items-center justify-between px-4 pb-2.5 pt-5">
+                        <Text className="text-base font-bold tracking-tight text-foreground">
+                          {item.title}
+                        </Text>
+                        <Text className="font-mono text-caption text-muted">
+                          {item.count}
+                        </Text>
+                      </View>
+                    );
+                  if (item.type === "track")
+                    return (
+                      <TrackRow
+                        track={item.track}
+                        className="mx-2"
+                        onPress={() =>
+                          void playTrack(item.track, results.tracks, item.index)
+                        }
+                        onMorePress={setSheetTrack}
+                      />
+                    );
                   return (
-                    <View className="flex-row items-center justify-between px-4 pb-2.5 pt-5">
-                      <Text className="text-base font-bold tracking-tight text-foreground">
-                        {item.title}
-                      </Text>
-                      <Text className="font-mono text-caption text-muted">
-                        {item.count}
-                      </Text>
+                    <View className="flex-row gap-3 px-4 pb-4">
+                      {item.cards.map((card, cIdx) => (
+                        <MediaCard
+                          key={`${card.id}-${cIdx}`}
+                          item={card}
+                          cardWidth={gridCardWidth}
+                          onPress={() => openMediaCard(card)}
+                        />
+                      ))}
+                      {item.cards.length < gridCols
+                        ? Array.from({
+                            length: gridCols - item.cards.length,
+                          }).map((_, sIdx) => (
+                            <View
+                              key={`sp-${item.key}-${sIdx}`}
+                              style={{ width: gridCardWidth }}
+                            />
+                          ))
+                        : null}
                     </View>
                   );
-                if (item.type === "track")
-                  return (
-                    <TrackRow
-                      track={item.track}
-                      className="mx-2"
-                      onPress={() =>
-                        void playTrack(item.track, results.tracks, item.index)
-                      }
-                      onMorePress={setSheetTrack}
-                    />
-                  );
-                return (
-                  <View className="flex-row gap-3 px-4 pb-4">
-                    {item.cards.map((card, cIdx) => (
-                      <MediaCard
-                        key={`${card.id}-${cIdx}`}
-                        item={card}
-                        cardWidth={gridCardWidth}
-                        onPress={() => openMediaCard(card)}
-                      />
-                    ))}
-                    {item.cards.length < gridCols
-                      ? Array.from({
-                          length: gridCols - item.cards.length,
-                        }).map((_, sIdx) => (
-                          <View
-                            key={`sp-${item.key}-${sIdx}`}
-                            style={{ width: gridCardWidth }}
-                          />
-                        ))
-                      : null}
-                  </View>
-                );
-              }}
+                }}
               />
             </View>
           )

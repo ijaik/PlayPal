@@ -1,11 +1,5 @@
 import { router } from "expo-router";
-import {
-  AlertCircle,
-  Music2,
-  Pause,
-  Play,
-  SkipForward,
-} from "lucide-react-native";
+import { AlertCircle, Pause, Play, SkipForward } from "lucide-react-native";
 import { useCallback, useEffect } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import {
@@ -21,9 +15,8 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { EqualizerBars } from "@/components/ui/equalizer-bars";
+import { ArtworkThumb } from "@/components/media/artwork-thumb";
 import { PressableScale } from "@/components/ui/pressable-scale";
-import { ExpoImage } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { project, rubberband, SPRING_SNAP } from "@/lib/motion";
@@ -77,25 +70,15 @@ function MiniPlayerArt({
 }) {
   const artUri = track.artworkThumbUrl || track.artworkUrl;
   return (
-    <View className="relative h-11 w-11 overflow-hidden rounded-xl bg-surface">
-      {artUri ? (
-        <ExpoImage
-          source={{ uri: artUri }}
-          recyclingKey={track.videoId}
-          className="h-full w-full"
-          contentFit="cover"
-        />
-      ) : (
-        <View className="h-full w-full items-center justify-center">
-          <Music2 size={18} color={mutedColor} />
-        </View>
-      )}
-      {isPlaying ? (
-        <View className="absolute inset-0 items-center justify-center bg-scrim">
-          <EqualizerBars playing color={onMediaColor} height={12} />
-        </View>
-      ) : null}
-    </View>
+    <ArtworkThumb
+      uri={artUri}
+      recyclingKey={track.videoId}
+      fallbackColor={mutedColor}
+      className="h-11 w-11 rounded-xl bg-surface"
+      overlayMode={isPlaying ? "playing" : "none"}
+      onMediaColor={onMediaColor}
+      equalizerHeight={12}
+    />
   );
 }
 export function MiniPlayer() {

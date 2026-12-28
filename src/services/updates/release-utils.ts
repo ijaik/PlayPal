@@ -4,20 +4,14 @@ export const GITHUB_PROFILE_URL = `https://github.com/${GITHUB_OWNER}`;
 const GITHUB_REPO_URL = `${GITHUB_PROFILE_URL}/${GITHUB_REPO}`;
 export const GITHUB_LICENSE_URL = `${GITHUB_REPO_URL}/blob/main/LICENSE`;
 export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
-export const GITHUB_RELEASES_PAGE_URL = `${GITHUB_REPO_URL}/releases/latest`;
+export const PLAYPAL_DOWNLOAD_URL = `https://${GITHUB_OWNER}.github.io/${GITHUB_REPO}/#download`;
 export const UPDATE_CHECK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
-type GitHubReleaseAsset = {
-  name?: string;
-  browser_download_url?: string;
-};
 export type GitHubReleasePayload = {
   tag_name?: string;
   name?: string;
   body?: string | null;
-  html_url?: string;
   draft?: boolean;
   prerelease?: boolean;
-  assets?: GitHubReleaseAsset[];
 };
 type ParsedSemver = {
   core: [number, number, number];
@@ -67,29 +61,6 @@ export function isNewerVersion(
   const current = parseSemver(currentVersion);
   if (!latest || !current) return false;
   return compareSemver(latest, current) > 0;
-}
-export function selectApkDownloadUrl(release: GitHubReleasePayload): {
-  url: string;
-  isDirectApk: boolean;
-  multipleApks?: boolean;
-} {
-  const apkAssets = (release.assets ?? []).filter(
-    (asset): asset is { name: string; browser_download_url: string } =>
-      typeof asset.name === "string" &&
-      asset.name.toLowerCase().endsWith(".apk") &&
-      typeof asset.browser_download_url === "string" &&
-      asset.browser_download_url.startsWith("https://"),
-  );
-  const fallback =
-    typeof release.html_url === "string" &&
-    release.html_url.startsWith("https://")
-      ? release.html_url
-      : GITHUB_RELEASES_PAGE_URL;
-  if (apkAssets.length === 1)
-    return { url: apkAssets[0].browser_download_url, isDirectApk: true };
-  if (apkAssets.length > 1)
-    return { url: fallback, isDirectApk: false, multipleApks: true };
-  return { url: fallback, isDirectApk: false };
 }
 export function buildUpdateMessage(
   latestTag: string,

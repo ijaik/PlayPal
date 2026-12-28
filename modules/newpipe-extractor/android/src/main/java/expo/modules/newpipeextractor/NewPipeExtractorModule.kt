@@ -53,26 +53,38 @@ class NewPipeExtractorModule : Module() {
   }
   private fun mapExtractorError(error: Exception): CodedException {
     if (isNetworkOffline() || isNetworkCause(error)) return NetworkOfflineException(error)
-    val chain = generateSequence<Throwable>(error) { it.cause }.toList()
-    if (chain.any { it is ReCaptchaException })
-      return CodedException("ERR_RECAPTCHA_429", "YouTube rate-limited requests (429).", error)
-    if (chain.any {
-        it is AgeRestrictedContentException ||
-          it is GeographicRestrictionException ||
-          it is ContentNotAvailableException
-      })
+    var hasUnavailable = false
+    var hasParsing = false
+    var has429 = false
+    var has403 = false
+    var current: Throwable? = error
+    while (current != null) {
+      if (current is ReCaptchaException)
+        return CodedException("ERR_RECAPTCHA_429", "YouTube rate-limited requests (429).", error)
+      if (current is AgeRestrictedContentException ||
+        current is GeographicRestrictionException ||
+        current is ContentNotAvailableException
+      ) hasUnavailable = true
+      if (current is ParsingException || current is ExtractionException) hasParsing = true
+      val m = current.message
+      if (m != null) {
+        if (m.contains("429")) has429 = true
+        if (m.contains("403")) has403 = true
+      }
+      current = current.cause
+    }
+    if (hasUnavailable)
       return CodedException(
         "ERR_CONTENT_UNAVAILABLE",
         error.message ?: "This song is unavailable on YouTube Music.",
         error
       )
-    val msg = chain.mapNotNull { it.message }.joinToString(" ")
     val codeHint = when {
-      msg.contains("429") -> " (429)"
-      msg.contains("403") -> " (403)"
+      has429 -> " (429)"
+      has403 -> " (403)"
       else -> ""
     }
-    if (chain.any { it is ParsingException || it is ExtractionException })
+    if (hasParsing)
       return CodedException("ERR_EXTRACTION_FAILED", "Stream extraction failed$codeHint.", error)
     return CodedException("ERR_EXTRACTION_FAILED", error.message ?: "Stream extraction failed$codeHint.", error)
   }

@@ -11,6 +11,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { ArtworkThumb } from "@/components/media/artwork-thumb";
 import { HomeSectionView } from "@/components/media/home-section-view";
 import { MediaRail } from "@/components/media/media-section-carousel";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
@@ -18,7 +19,6 @@ import { PlayPalWordmark } from "@/components/ui/playpal-logo";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import {
   ErrorRetryCard,
-  ExpoImage,
   InlineRetryBanner,
   PillChip,
   SafeArea,
@@ -324,10 +324,11 @@ export default function HomeScreen() {
                         "min-h-14 flex-row items-center gap-2.5 overflow-hidden rounded-2xl border border-border bg-surface pr-3 active:bg-surface-elevated",
                       )}
                     >
-                      <ExpoImage
-                        source={{ uri: t.artworkThumbUrl || t.artworkUrl }}
-                        className="h-14 w-14 bg-surface-elevated"
-                        contentFit="cover"
+                      <ArtworkThumb
+                        uri={t.artworkThumbUrl || t.artworkUrl}
+                        recyclingKey={t.videoId}
+                        fallbackColor={tokens.secondary}
+                        className="h-14 w-14"
                       />
                       <View className="flex-1 py-1.5">
                         <Text

@@ -11,8 +11,6 @@ import {
 } from "@/lib/network";
 import { getCachedStream } from "@/services/storage/audio-cache";
 import { getLocalDownloadUri } from "@/services/storage/database";
-import { clearHomeFeedCache } from "@/services/ytmusic/api";
-import { resetInnertubeSession } from "@/services/ytmusic/client";
 import type { ResolvedStream, StreamQualityPreference } from "@/types/music";
 import {
   extractUrlExpiryMs,
@@ -20,7 +18,7 @@ import {
   pickCandidateFormats,
   type AudioCandidateFormat,
 } from "./stream-utils";
-export type StreamResolveOptions = {
+type StreamResolveOptions = {
   forceRefresh?: boolean;
   skipOffline?: boolean;
   skipCache?: boolean;
@@ -33,9 +31,14 @@ type NativeCandidateFormat = AudioCandidateFormat & {
   itag: number;
   deliveryMethod: "PROGRESSIVE_HTTP" | "HLS";
   clientTag: string;
+  expiresAt: number;
 };
-const STREAM_CACHE = new Map<string, ResolvedStream>();
-const INFLIGHT_RESOLUTIONS = new Map<string, Promise<ResolvedStream>>();
+type CachedCandidateList = {
+  videoId: string;
+  candidates: NativeCandidateFormat[];
+};
+const STREAM_CACHE = new Map<string, CachedCandidateList>();
+const INFLIGHT_RESOLUTIONS = new Map<string, Promise<CachedCandidateList>>();
 const EXPIRY_SAFETY_BUFFER_MS = 5 * 60 * 1000;
 const HLS_MIME_TYPE = "application/x-mpegURL";
 const MAX_STREAM_CACHE_ENTRIES = 30;
@@ -53,10 +56,7 @@ export async function resetStreamingSession(): Promise<boolean> {
   if (now - lastAutoResetAt < AUTO_RESET_COOLDOWN_MS) return false;
   lastAutoResetAt = now;
   clearResolvedStreamCache();
-  INFLIGHT_RESOLUTIONS.clear();
   onSessionReset?.();
-  clearHomeFeedCache();
-  resetInnertubeSession();
   try {
     await resetExtractor();
   } catch {}
@@ -68,6 +68,29 @@ function toClientTag(item: NativeExtractedStream): string {
   return item.itag > 0
     ? `NEWPIPE-${item.itag}${trackSuffix}`
     : `NEWPIPE${trackSuffix}`;
+}
+function selectCandidate(
+  entry: CachedCandidateList,
+  excluded: Set<string>,
+  excludedMimes: Set<string>,
+): ResolvedStream | null {
+  const now = Date.now();
+  const match = entry.candidates.find(
+    (c) =>
+      !excluded.has(c.clientTag) &&
+      isAllowedMime(c.mime_type, excludedMimes) &&
+      c.expiresAt - EXPIRY_SAFETY_BUFFER_MS > now,
+  );
+  if (!match) return null;
+  return {
+    videoId: entry.videoId,
+    url: match.url,
+    mimeType: match.mime_type,
+    clientUsed: match.clientTag,
+    expiresAt: match.expiresAt,
+    isOffline: false,
+    contentLength: match.content_length,
+  };
 }
 export function clearCachedStream(videoId: string): void {
   for (const key of STREAM_CACHE.keys())
@@ -104,59 +127,53 @@ export async function resolveAudioStream(
   }
   const excluded = new Set(options?.excludeClients ?? []);
   const excludedMimes = new Set(options?.excludeMimePrefixes ?? []);
-  if (options?.excludeHls) {
-    excludedMimes.add(HLS_MIME_TYPE);
-  }
+  if (options?.excludeHls) excludedMimes.add(HLS_MIME_TYPE);
   const cacheKey = `${videoId}:${quality}`;
   if (!options?.forceRefresh) {
     const cached = STREAM_CACHE.get(cacheKey);
-    const cachedMimePrefix = cached?.mimeType.split(";")[0]?.trim();
-    if (
-      cached &&
-      !excluded.has(cached.clientUsed) &&
-      (!cachedMimePrefix || !excludedMimes.has(cachedMimePrefix)) &&
-      cached.expiresAt - EXPIRY_SAFETY_BUFFER_MS > Date.now()
-    ) {
-      STREAM_CACHE.delete(cacheKey);
-      STREAM_CACHE.set(cacheKey, cached);
-      return cached;
+    if (cached) {
+      const picked = selectCandidate(cached, excluded, excludedMimes);
+      if (picked) {
+        STREAM_CACHE.delete(cacheKey);
+        STREAM_CACHE.set(cacheKey, cached);
+        return picked;
+      }
     }
   }
-  const inflightKey = `${cacheKey}:${[...excluded].sort().join(",")}:${[...excludedMimes].sort().join(",")}`;
-  const inflight = INFLIGHT_RESOLUTIONS.get(inflightKey);
-  if (inflight) {
-    return inflight;
-  }
-  const resolveEpoch = streamCacheEpoch;
-  const promise = resolveViaNewPipe(videoId, quality, excluded, excludedMimes)
-    .then((resolved) => {
-      if (
-        resolveEpoch === streamCacheEpoch &&
-        excluded.size === 0 &&
-        excludedMimes.size === 0
-      ) {
-        STREAM_CACHE.set(cacheKey, resolved);
-        if (STREAM_CACHE.size > MAX_STREAM_CACHE_ENTRIES) {
-          const oldestKey = STREAM_CACHE.keys().next().value;
-          if (oldestKey) STREAM_CACHE.delete(oldestKey);
+  let promise = options?.forceRefresh
+    ? undefined
+    : INFLIGHT_RESOLUTIONS.get(cacheKey);
+  if (!promise) {
+    const resolveEpoch = streamCacheEpoch;
+    promise = extractCandidates(videoId, quality)
+      .then((entry) => {
+        if (resolveEpoch === streamCacheEpoch) {
+          STREAM_CACHE.set(cacheKey, entry);
+          if (STREAM_CACHE.size > MAX_STREAM_CACHE_ENTRIES) {
+            const oldestKey = STREAM_CACHE.keys().next().value;
+            if (oldestKey) STREAM_CACHE.delete(oldestKey);
+          }
         }
-      }
-      return resolved;
-    })
-    .finally(() => {
-      if (INFLIGHT_RESOLUTIONS.get(inflightKey) === promise)
-        INFLIGHT_RESOLUTIONS.delete(inflightKey);
-    });
-  INFLIGHT_RESOLUTIONS.set(inflightKey, promise);
-  return promise;
+        return entry;
+      })
+      .finally(() => {
+        if (INFLIGHT_RESOLUTIONS.get(cacheKey) === promise)
+          INFLIGHT_RESOLUTIONS.delete(cacheKey);
+      });
+    INFLIGHT_RESOLUTIONS.set(cacheKey, promise);
+  }
+  const entry = await promise;
+  const picked = selectCandidate(entry, excluded, excludedMimes);
+  if (picked) return picked;
+  throw new Error(
+    `Unable to resolve audio stream for ${videoId} (no playable NewPipe formats)`,
+  );
 }
-async function resolveViaNewPipe(
+async function extractCandidates(
   videoId: string,
   quality: StreamQualityPreference,
-  excluded: Set<string>,
-  excludedMimes: Set<string>,
   allowResetRetry = true,
-): Promise<ResolvedStream> {
+): Promise<CachedCandidateList> {
   if (Date.now() < rateLimitUntilMs) {
     const err = new Error("ERR_RECAPTCHA_429") as Error & { code?: string };
     err.code = "ERR_RECAPTCHA_429";
@@ -171,54 +188,36 @@ async function resolveViaNewPipe(
     const code = getErrorCode(err);
     if (code === "ERR_RECAPTCHA_429") {
       rateLimitUntilMs = Date.now() + RATE_LIMIT_COOLDOWN_MS;
-      void resetStreamingSession();
       throw err;
     }
     if (allowResetRetry && code !== "ERR_CONTENT_UNAVAILABLE") {
       const didReset = await resetStreamingSession();
-      if (didReset)
-        return resolveViaNewPipe(
-          videoId,
-          quality,
-          excluded,
-          excludedMimes,
-          false,
-        );
+      if (didReset) return extractCandidates(videoId, quality, false);
     }
     throw err;
   }
-  const allCandidates: NativeCandidateFormat[] = rawStreams
-    .map((item) => ({
-      has_audio: true,
-      has_video: !item.isAudioOnly,
-      mime_type:
-        item.mimeType || (item.isAudioOnly ? "audio/mp4" : "video/mp4"),
-      bitrate: item.bitrate || 128_000,
-      content_length: item.contentLength ?? undefined,
-      itag: item.itag,
-      url: item.url,
-      isOriginalTrack: item.isOriginalTrack,
-      deliveryMethod: item.deliveryMethod,
-      clientTag: toClientTag(item),
-    }))
-    .filter((candidate) => !excluded.has(candidate.clientTag));
+  const allCandidates: NativeCandidateFormat[] = rawStreams.map((item) => ({
+    has_audio: true,
+    has_video: !item.isAudioOnly,
+    mime_type: item.mimeType || (item.isAudioOnly ? "audio/mp4" : "video/mp4"),
+    bitrate: item.bitrate || 128_000,
+    content_length: item.contentLength ?? undefined,
+    itag: item.itag,
+    url: item.url,
+    isOriginalTrack: item.isOriginalTrack,
+    deliveryMethod: item.deliveryMethod,
+    clientTag: toClientTag(item),
+    expiresAt: extractUrlExpiryMs(item.url),
+  }));
   const adaptiveAudio = allCandidates.filter(
     (c) => c.deliveryMethod === "PROGRESSIVE_HTTP" && !c.has_video,
   );
   const progressiveVideo = allCandidates.filter(
     (c) => c.deliveryMethod === "PROGRESSIVE_HTTP" && c.has_video,
   );
-  const hlsStreams = allCandidates.filter(
-    (c) =>
-      c.deliveryMethod === "HLS" && isAllowedMime(c.mime_type, excludedMimes),
-  );
+  const hlsStreams = allCandidates.filter((c) => c.deliveryMethod === "HLS");
   const candidates = [
-    ...pickCandidateFormats(
-      adaptiveAudio,
-      progressiveVideo,
-      quality,
-      excludedMimes,
-    ),
+    ...pickCandidateFormats(adaptiveAudio, progressiveVideo, quality),
     ...hlsStreams,
   ];
   if (candidates.length === 0) {
@@ -226,14 +225,8 @@ async function resolveViaNewPipe(
       `Unable to resolve audio stream for ${videoId} (no playable NewPipe formats)`,
     );
   }
-  const top = candidates[0];
   return {
     videoId,
-    url: top.url,
-    mimeType: top.mime_type,
-    clientUsed: top.clientTag,
-    expiresAt: extractUrlExpiryMs(top.url),
-    isOffline: false,
-    contentLength: top.content_length,
+    candidates,
   };
 }

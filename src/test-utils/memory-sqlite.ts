@@ -9,7 +9,7 @@ export function openDatabaseAsync(_name: string): Promise<unknown> {
   openDatabases.push(db);
   const adapter = {
     execAsync: async (source: string): Promise<void> => {
-      db.exec(source);
+      db.run(source);
     },
     runAsync: async (
       source: string,
@@ -34,6 +34,16 @@ export function openDatabaseAsync(_name: string): Promise<unknown> {
     ): Promise<T[]> => {
       return db.prepare(source).all(...normalizeParams(params)) as T[];
     },
+    withTransactionAsync: async (task: () => Promise<void>): Promise<void> => {
+      db.run("BEGIN");
+      try {
+        await task();
+        db.run("COMMIT");
+      } catch (err) {
+        db.run("ROLLBACK");
+        throw err;
+      }
+    },
   };
   return Promise.resolve(adapter);
 }
@@ -50,7 +60,7 @@ export function memSqliteReset(): void {
       "tracks",
     ]) {
       try {
-        db.exec(`DELETE FROM ${table}`);
+        db.run(`DELETE FROM ${table}`);
       } catch {}
     }
   }

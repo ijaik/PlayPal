@@ -1,26 +1,8 @@
-import type { RepeatMode, ResolvedStream, Track } from '@/types/music';
-export type PlayInterruptionMode = 'doNotMixPersistent' | 'mixWithOthers';
-export function shouldRetryPlayInMixMode(input: {
-  pendingPlay: boolean;
-  interruptionMode: PlayInterruptionMode;
-  playing: boolean;
-  isBuffering: boolean;
-  isLoaded: boolean;
-  didJustFinish: boolean;
-}): boolean {
-  return (
-    input.pendingPlay &&
-    input.interruptionMode === 'doNotMixPersistent' &&
-    input.isLoaded &&
-    !input.playing &&
-    !input.isBuffering &&
-    !input.didJustFinish
-  );
-}
+import type { RepeatMode, ResolvedStream, Track } from "@/types/music";
 export function isPreResolvedStreamFresh(
   resolved: ResolvedStream | undefined,
   nowMs = Date.now(),
-  safetyBufferMs = 5 * 60 * 1000
+  safetyBufferMs = 5 * 60 * 1000,
 ): resolved is ResolvedStream {
   if (!resolved) return false;
   return resolved.isOffline || resolved.expiresAt - safetyBufferMs > nowMs;
@@ -29,7 +11,7 @@ export function buildUpcomingItems(
   queue: Track[],
   index: number,
   repeatMode: RepeatMode,
-  count = 2
+  count = 2,
 ): Track[] {
   if (queue.length === 0 || count <= 0) return [];
   const items: Track[] = [];
@@ -37,7 +19,7 @@ export function buildUpcomingItems(
     const rawIdx = index + step;
     if (rawIdx < queue.length) {
       items.push(queue[rawIdx]);
-    } else if (repeatMode === 'all' && queue.length > 1) {
+    } else if (repeatMode === "all" && queue.length > 1) {
       const wrapped = rawIdx % queue.length;
       if (wrapped !== index) {
         items.push(queue[wrapped]);
@@ -51,9 +33,9 @@ export function computeEdgeAutoScrollDelta(
   listHeight: number,
   scrollY: number,
   maxScroll: number,
-  dtSec: number
+  dtSec: number,
 ): number {
-  'worklet';
+  "worklet";
   if (listHeight <= 0 || maxScroll <= 0 || dtSec <= 0) return 0;
   const maxSpeed = 520;
   const clampedDt = Math.min(0.05, dtSec);
@@ -65,7 +47,10 @@ export function computeEdgeAutoScrollDelta(
   }
   const bottomThreshold = listHeight - edgeZone;
   if (fingerY > bottomThreshold && scrollY < maxScroll) {
-    const intensity = Math.min(1, Math.max(0, (fingerY - bottomThreshold) / edgeZone));
+    const intensity = Math.min(
+      1,
+      Math.max(0, (fingerY - bottomThreshold) / edgeZone),
+    );
     return Math.min(maxScroll - scrollY, maxSpeed * intensity * clampedDt);
   }
   return 0;
@@ -74,18 +59,21 @@ export function computeTargetQueueIndex(
   scrollY: number,
   dragViewportY: number,
   rowHeight: number,
-  queueLength: number
+  queueLength: number,
 ): number {
-  'worklet';
+  "worklet";
   if (queueLength <= 1 || rowHeight <= 0) return 0;
   const centerY = scrollY + dragViewportY + rowHeight * 0.5;
-  return Math.min(queueLength - 1, Math.max(0, Math.floor(centerY / rowHeight)));
+  return Math.min(
+    queueLength - 1,
+    Math.max(0, Math.floor(centerY / rowHeight)),
+  );
 }
 export function applyQueueReorder(
   queue: Track[],
   queueIndex: number,
   fromIndex: number,
-  toIndex: number
+  toIndex: number,
 ): { queue: Track[]; queueIndex: number } {
   if (
     fromIndex === toIndex ||

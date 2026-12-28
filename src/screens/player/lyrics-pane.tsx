@@ -64,6 +64,11 @@ const LyricRow = memo(function LyricRow({
     </Pressable>
   );
 });
+const LYRICS_FOOTER = (
+  <Text className="pt-8 text-center text-caption font-medium text-muted">
+    Synced via LRCLIB · Tap any line to jump
+  </Text>
+);
 export function LyricsPane({
   lyrics,
   loading,
@@ -146,19 +151,18 @@ export function LyricsPane({
         <FlatList
           ref={listRef}
           data={lyrics.lines}
+          extraData={activeIndex}
           keyExtractor={(item, idx) => `${item.timeMs}-${idx}`}
           showsVerticalScrollIndicator={false}
           contentContainerClassName="py-12 gap-3"
-          initialNumToRender={20}
+          initialNumToRender={16}
+          maxToRenderPerBatch={10}
+          windowSize={7}
           onScrollBeginDrag={() => {
             clearRetryTimer();
             setAutoSync(false);
           }}
-          ListFooterComponent={
-            <Text className="pt-8 text-center text-caption font-medium text-muted">
-              Synced via LRCLIB · Tap any line to jump
-            </Text>
-          }
+          ListFooterComponent={LYRICS_FOOTER}
           onScrollToIndexFailed={(info) => {
             listRef.current?.scrollToOffset({
               offset: info.averageItemLength * info.index,

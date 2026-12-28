@@ -114,6 +114,11 @@ function unwrapParsedArray(value: unknown): unknown[] | null {
   }
   return null;
 }
+let inflightBaseHomeFeed: Promise<
+  Awaited<
+    ReturnType<Awaited<ReturnType<typeof getInnertube>>["music"]["getHomeFeed"]>
+  >
+> | null = null;
 export async function fetchHomeFeed(
   filter?: string | null,
   forceRefresh = false,
@@ -123,15 +128,28 @@ export async function fetchHomeFeed(
 }> {
   const yt = await getInnertube();
   const now = Date.now();
-  let baseFeed =
+  const needsFresh =
     !cachedBaseHomeFeed ||
     forceRefresh ||
-    now - cachedBaseHomeFeedAt > BASE_HOME_FEED_TTL_MS
-      ? await yt.music.getHomeFeed()
-      : cachedBaseHomeFeed;
-  if (baseFeed !== cachedBaseHomeFeed) {
-    cachedBaseHomeFeed = baseFeed;
-    cachedBaseHomeFeedAt = now;
+    now - cachedBaseHomeFeedAt > BASE_HOME_FEED_TTL_MS;
+  let baseFeed = cachedBaseHomeFeed;
+  if (needsFresh || !baseFeed) {
+    if (!inflightBaseHomeFeed || forceRefresh) {
+      const pending = yt.music
+        .getHomeFeed()
+        .then((feed) => {
+          if (inflightBaseHomeFeed === pending) {
+            cachedBaseHomeFeed = feed;
+            cachedBaseHomeFeedAt = Date.now();
+          }
+          return feed;
+        })
+        .finally(() => {
+          if (inflightBaseHomeFeed === pending) inflightBaseHomeFeed = null;
+        });
+      inflightBaseHomeFeed = pending;
+    }
+    baseFeed = await inflightBaseHomeFeed;
   }
   let filters = baseFeed.filters ?? [];
   let activeFeed = baseFeed;
@@ -394,7 +412,11 @@ export async function fetchMoodPlaylistOrBrowse(
   let targetBrowseId = browseId;
   let targetParams = params;
   const trimmedTitle = title?.trim();
-  if (browseId === "FEmusic_moods_and_genres_category" && !params && trimmedTitle) {
+  if (
+    browseId === "FEmusic_moods_and_genres_category" &&
+    !params &&
+    trimmedTitle
+  ) {
     const resolved = await resolveMoodCategoryTarget(
       yt,
       new RegExp(`^${escapeRegExp(trimmedTitle)}$`, "i"),

@@ -5,6 +5,7 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 class OkHttpDownloader private constructor() : Downloader() {
   private val client: OkHttpClient = OkHttpClient.Builder()
@@ -33,7 +34,13 @@ class OkHttpDownloader private constructor() : Downloader() {
       if (response.code == 429) {
         throw ReCaptchaException("reCaptcha Challenge requested", url)
       }
-      val responseBodyToReturn = response.body?.string()
+      val body = response.body
+      val responseBodyToReturn = if (body != null) {
+        val source = body.source()
+        if (source.request(MAX_RESPONSE_BYTES + 1L))
+          throw IOException("Response body exceeded ${MAX_RESPONSE_BYTES} bytes")
+        source.readUtf8()
+      } else null
       val latestUrl = response.request.url.toString()
       return Response(
         response.code,
@@ -45,6 +52,7 @@ class OkHttpDownloader private constructor() : Downloader() {
     }
   }
   companion object {
+    private const val MAX_RESPONSE_BYTES = 4 * 1024 * 1024
     private const val USER_AGENT =
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0"
     @Volatile
@@ -55,8 +63,8 @@ class OkHttpDownloader private constructor() : Downloader() {
       }
     fun resetInstance() {
       synchronized(this) {
+        instance?.client?.dispatcher?.cancelAll()
         instance?.client?.connectionPool?.evictAll()
-        instance = null
       }
     }
   }

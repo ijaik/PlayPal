@@ -5,7 +5,6 @@ import {
   computeEdgeAutoScrollDelta,
   computeTargetQueueIndex,
   isPreResolvedStreamFresh,
-  shouldRetryPlayInMixMode,
 } from "./queue-utils";
 describe("PlayPal Queue Helpers", () => {
   test("reorders queue items while keeping queueIndex aligned with active track", () => {
@@ -91,38 +90,6 @@ describe("PlayPal Queue Helpers", () => {
         300_000,
       ),
     ).toBe(true);
-  });
-  test("retries in mixWithOthers only when an active play attempt stays paused on a loaded track", () => {
-    expect(
-      shouldRetryPlayInMixMode({
-        pendingPlay: true,
-        interruptionMode: "doNotMixPersistent",
-        playing: false,
-        isBuffering: false,
-        isLoaded: true,
-        didJustFinish: false,
-      }),
-    ).toBe(true);
-    expect(
-      shouldRetryPlayInMixMode({
-        pendingPlay: false,
-        interruptionMode: "doNotMixPersistent",
-        playing: false,
-        isBuffering: false,
-        isLoaded: true,
-        didJustFinish: false,
-      }),
-    ).toBe(false);
-    expect(
-      shouldRetryPlayInMixMode({
-        pendingPlay: true,
-        interruptionMode: "mixWithOthers",
-        playing: false,
-        isBuffering: false,
-        isLoaded: true,
-        didJustFinish: false,
-      }),
-    ).toBe(false);
   });
   test("computes clamped edge auto-scroll delta and target index during queue drag", () => {
     expect(computeEdgeAutoScrollDelta(0, 400, 120, 600, 0.016)).toBeCloseTo(

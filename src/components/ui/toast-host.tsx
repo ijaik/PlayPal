@@ -42,7 +42,7 @@ export function ToastHost() {
   const hasTrack = usePlayerStore((s) => Boolean(s.currentTrack));
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const { isExpanded } = useLayoutMetrics();
+  const { isExpanded, isLargeFont } = useLayoutMetrics();
   const reduced = useReducedMotion();
   useEffect(() => {
     if (!toast) return;
@@ -52,8 +52,14 @@ export function ToastHost() {
   if (!toast) return null;
   const isPlayer = pathname === "/player";
   const isTab = TAB_PATHS.has(pathname) && !isExpanded;
+  const extraFontHeight = isLargeFont ? 24 : 0;
   const bottomOffset =
-    insets.bottom + (isTab ? (hasTrack ? 152 : 82) : hasTrack ? 96 : 20);
+    insets.bottom +
+    (isTab
+      ? (hasTrack ? 152 : 82) + extraFontHeight
+      : hasTrack
+        ? 96 + extraFontHeight
+        : 20);
   const entering = reduced ? undefined : isPlayer ? TOP_ENTER : BOT_ENTER;
   const exiting = reduced ? undefined : isPlayer ? TOP_EXIT : BOT_EXIT;
   return (

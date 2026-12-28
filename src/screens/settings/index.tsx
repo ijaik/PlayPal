@@ -294,7 +294,7 @@ export default function SettingsScreen() {
     queryKey: libraryKeys.cachedUsage,
     queryFn: getAudioCacheUsage,
     networkMode: "always",
-    staleTime: 0,
+    staleTime: Infinity,
   });
   const cacheBytes = cacheUsage.bytes;
   const cacheFiles = cacheUsage.files;

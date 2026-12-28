@@ -39,12 +39,12 @@ import {
   X,
 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable } from "react-native";
 import {
   ComposeModalSheet,
   composeFieldColors,
 } from "@/components/ui/compose-host";
-import { ExpoImage } from "@/components/ui/primitives";
+import { ArtworkThumb } from "@/components/media/artwork-thumb";
 import { SheetActionRow } from "@/components/ui/sheet-action-row";
 import { formatTrackCount } from "@/lib/format";
 import { shareTrack } from "@/lib/navigation";
@@ -246,16 +246,12 @@ function TrackActionSheetBody({
           modifiers={[fillMaxWidth(), padding(16, 0, 16, 14)]}
         >
           <RNHostView matchContents>
-            <View className="h-12 w-12 overflow-hidden rounded-xl bg-surface-elevated">
-              <ExpoImage
-                source={{
-                  uri: activeTrack.artworkThumbUrl || activeTrack.artworkUrl,
-                }}
-                recyclingKey={activeTrack.videoId}
-                className="h-full w-full"
-                contentFit="cover"
-              />
-            </View>
+            <ArtworkThumb
+              uri={activeTrack.artworkThumbUrl || activeTrack.artworkUrl}
+              recyclingKey={activeTrack.videoId}
+              fallbackColor={tokens.secondary}
+              className="h-12 w-12 rounded-xl"
+            />
           </RNHostView>
           <Column modifiers={[weight(1)]}>
             <Text

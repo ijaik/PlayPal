@@ -31,13 +31,15 @@ export function initQueryManagers(
   managersInitialized = true;
   onlineManager.setEventListener((setOnline) => {
     let active = true;
+    let receivedEvent = false;
     void isDeviceOffline().then((offline) => {
-      if (!active) return;
+      if (!active || receivedEvent) return;
       setOnline(!offline);
       onNetworkChange?.(offline);
     });
     const unsub = subscribeNetworkState((offline) => {
       if (!active) return;
+      receivedEvent = true;
       setOnline(!offline);
       onNetworkChange?.(offline);
     });

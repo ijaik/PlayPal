@@ -2,12 +2,14 @@ import { MoreVertical } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ExpoImage } from "@/components/ui/primitives";
+import { enhanceArtworkUrl } from "@/services/ytmusic/mappers";
 import { cn } from "@/lib/cn";
 import { useThemeTokens } from "@/theme/tokens";
 export function LibraryItemRow({
   title,
   subtitle,
   artworkUrl,
+  recyclingKey,
   badge,
   circular = false,
   placeholderIcon,
@@ -20,6 +22,7 @@ export function LibraryItemRow({
   title: string;
   subtitle: string;
   artworkUrl?: string | null;
+  recyclingKey?: string;
   badge?: string;
   circular?: boolean;
   placeholderIcon: ReactNode;
@@ -46,7 +49,8 @@ export function LibraryItemRow({
       >
         {artworkUrl ? (
           <ExpoImage
-            source={{ uri: artworkUrl }}
+            source={{ uri: enhanceArtworkUrl(artworkUrl, 180) }}
+            recyclingKey={recyclingKey ?? artworkUrl}
             className="h-full w-full"
             contentFit="cover"
           />

@@ -230,7 +230,22 @@ async function resolveFromExploreFallback(
   }
   return [];
 }
-export async function discoverSurpriseQueue(params: {
+let inflightSurprise: Promise<Track[]> | null = null;
+export function discoverSurpriseQueue(params: {
+  queryClient: QueryClient;
+  homeFilters: readonly string[];
+  homeSections: readonly HomeSection[];
+  queue: readonly Track[];
+  currentTrackId?: string | null;
+}): Promise<Track[]> {
+  if (inflightSurprise) return inflightSurprise;
+  const pending = runDiscoverSurpriseQueue(params).finally(() => {
+    if (inflightSurprise === pending) inflightSurprise = null;
+  });
+  inflightSurprise = pending;
+  return pending;
+}
+async function runDiscoverSurpriseQueue(params: {
   queryClient: QueryClient;
   homeFilters: readonly string[];
   homeSections: readonly HomeSection[];
@@ -278,6 +293,6 @@ export async function discoverSurpriseQueue(params: {
     );
   if (picked.length === 0)
     throw new Error("Could not find a new song right now. Please try again.");
-  rememberSurprisedId(picked[0].videoId);
+  for (const track of picked) rememberSurprisedId(track.videoId);
   return picked;
 }

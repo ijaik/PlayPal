@@ -1,6 +1,6 @@
 import type { FollowedArtist, Track } from "@/types/music";
 import { filterUnheardTracks, shuffledCopy } from "./surprise-utils";
-export type TasteSeed = {
+type TasteSeed = {
   videoId: string;
   weight: number;
   artistId?: string;

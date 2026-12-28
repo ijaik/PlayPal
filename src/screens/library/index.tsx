@@ -1,3 +1,4 @@
+import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import {
@@ -11,7 +12,7 @@ import {
   UserRound,
 } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { LibraryItemRow } from "@/components/ui/library-item-row";
 import { PlaylistActionSheet } from "@/components/ui/playlist-action-sheet";
 import {
@@ -47,6 +48,14 @@ const LIBRARY_TABS = [
   { key: "albums" as const, label: "Albums" },
   { key: "artists" as const, label: "Artists" },
 ];
+function RowGap() {
+  return <View className="h-2" />;
+}
+type LibraryListRow =
+  | { kind: "local"; key: string; pl: LocalPlaylist }
+  | { kind: "savedPlaylist"; key: string; item: SavedCollection }
+  | { kind: "savedAlbum"; key: string; item: SavedCollection }
+  | { kind: "artist"; key: string; artist: FollowedArtist };
 export default function LibraryScreen() {
   const [tab, setTab] = useState<LibraryTab>("playlists");
   const [newPlaylistModal, setNewPlaylistModal] = useState(false);
@@ -58,7 +67,6 @@ export default function LibraryScreen() {
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
   const savedCollections = useLibraryStore((s) => s.savedCollections);
   const followedArtists = useLibraryStore((s) => s.followedArtists);
-  const recentHistory = useLibraryStore((s) => s.recentHistory);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
   const toggleSaveCollection = useLibraryStore((s) => s.toggleSaveCollection);
   const toggleFollowArtist = useLibraryStore((s) => s.toggleFollowArtist);
@@ -190,7 +198,7 @@ export default function LibraryScreen() {
       key: "history" as const,
       label: "History",
       subtitle: "Played",
-      count: historyCount || recentHistory.length,
+      count: historyCount,
       icon: <History size={20} color={tokens.primary} />,
     },
   ];
@@ -203,6 +211,34 @@ export default function LibraryScreen() {
       : tab === "albums"
         ? savedAlbums.length
         : followedArtists.length;
+  const listItems = useMemo<LibraryListRow[]>(() => {
+    if (tab === "playlists") {
+      return [
+        ...localPlaylists.map((pl) => ({
+          kind: "local" as const,
+          key: `local-${pl.id}`,
+          pl,
+        })),
+        ...savedPlaylists.map((pl) => ({
+          kind: "savedPlaylist" as const,
+          key: `yt-${pl.id}`,
+          item: pl,
+        })),
+      ];
+    }
+    if (tab === "albums") {
+      return savedAlbums.map((album) => ({
+        kind: "savedAlbum" as const,
+        key: `album-${album.id}`,
+        item: album,
+      }));
+    }
+    return followedArtists.map((artist) => ({
+      kind: "artist" as const,
+      key: `artist-${artist.artistId}`,
+      artist,
+    }));
+  }, [followedArtists, localPlaylists, savedAlbums, savedPlaylists, tab]);
   return (
     <SafeArea edges={["top"]} className="flex-1 bg-background">
       <View className="w-full max-w-5xl flex-1 self-center">
@@ -221,175 +257,186 @@ export default function LibraryScreen() {
             </Text>
           </PressableScale>
         </View>
-        <ScrollView contentContainerClassName="gap-6 px-4 pb-10 pt-2">
-          <View className="gap-2.5">
-            {folderRows.map((row, rowIndex) => (
-              <View key={rowIndex} className="flex-row gap-2.5">
-                {row.map((folder) => (
-                  <FolderCard
-                    key={folder.key}
-                    label={folder.label}
-                    subtitle={folder.subtitle}
-                    count={folder.count}
-                    icon={folder.icon}
-                    onPress={() => openFolder(folder.key)}
-                  />
+        <FlashList
+          data={listItems}
+          getItemType={(row) => row.kind}
+          keyExtractor={(row) => row.key}
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingBottom: 40,
+            paddingTop: 8,
+          }}
+          ItemSeparatorComponent={RowGap}
+          ListHeaderComponent={
+            <View className="gap-6 pb-3">
+              <View className="gap-2.5">
+                {folderRows.map((row, rowIndex) => (
+                  <View key={rowIndex} className="flex-row gap-2.5">
+                    {row.map((folder) => (
+                      <FolderCard
+                        key={folder.key}
+                        label={folder.label}
+                        subtitle={folder.subtitle}
+                        count={folder.count}
+                        icon={folder.icon}
+                        onPress={() => openFolder(folder.key)}
+                      />
+                    ))}
+                  </View>
                 ))}
               </View>
-            ))}
-          </View>
-          <View className="gap-3">
-            <View className="flex-row items-center justify-between gap-3">
-              <SegmentedControl
-                items={LIBRARY_TABS}
-                value={tab}
-                onChange={setTab}
-              />
-              <Text className="font-mono text-xs text-muted">
-                {activeCount}
-              </Text>
+              <View className="flex-row items-center justify-between gap-3">
+                <SegmentedControl
+                  items={LIBRARY_TABS}
+                  value={tab}
+                  onChange={setTab}
+                />
+                <Text className="font-mono text-xs text-muted">
+                  {activeCount}
+                </Text>
+              </View>
             </View>
-            {tab === "playlists" ? (
-              <View className="gap-2">
-                {localPlaylists.map((pl) => (
-                  <LibraryItemRow
-                    key={`local-${pl.id}`}
-                    title={pl.name}
-                    subtitle={formatTrackCount(pl.trackCount)}
-                    artworkUrl={pl.artworkUrl}
-                    placeholderIcon={
-                      <ListMusic size={22} color={tokens.primary} />
-                    }
-                    accessibilityLabel={`Open playlist ${pl.name}, ${formatTrackCount(pl.trackCount)}`}
-                    moreAccessibilityLabel={`Options for playlist ${pl.name}`}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/local-playlist/[id]",
-                        params: { id: String(pl.id) },
-                      })
-                    }
-                    onLongPress={() => setMenuPlaylist(pl)}
-                    onMorePress={() => setMenuPlaylist(pl)}
-                  />
-                ))}
-                {savedPlaylists.map((pl) => (
-                  <LibraryItemRow
-                    key={`yt-${pl.id}`}
-                    title={pl.title}
-                    subtitle={pl.subtitle || "YouTube Music"}
-                    badge="YouTube"
-                    artworkUrl={pl.artworkUrl}
-                    placeholderIcon={
-                      <ListMusic size={22} color={tokens.primary} />
-                    }
-                    accessibilityLabel={`Open saved playlist ${pl.title}`}
-                    moreAccessibilityLabel={`Remove ${pl.title} from Library`}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/playlist/[id]",
-                        params: { id: pl.id },
-                      })
-                    }
-                    onLongPress={() => confirmRemoveSaved(pl)}
-                    onMorePress={() => confirmRemoveSaved(pl)}
-                  />
-                ))}
-                {hydrated &&
-                localPlaylists.length === 0 &&
-                savedPlaylists.length === 0 ? (
-                  <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
-                    <ListMusic size={30} color={tokens.secondary} />
-                    <Text className="mt-2.5 text-sm font-bold text-foreground">
-                      No playlists yet
+          }
+          renderItem={({ item: row }) => {
+            if (row.kind === "local") {
+              const pl = row.pl;
+              return (
+                <LibraryItemRow
+                  title={pl.name}
+                  subtitle={formatTrackCount(pl.trackCount)}
+                  artworkUrl={pl.artworkUrl}
+                  recyclingKey={`local-${pl.id}`}
+                  placeholderIcon={
+                    <ListMusic size={22} color={tokens.primary} />
+                  }
+                  accessibilityLabel={`Open playlist ${pl.name}, ${formatTrackCount(pl.trackCount)}`}
+                  moreAccessibilityLabel={`Options for playlist ${pl.name}`}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/local-playlist/[id]",
+                      params: { id: String(pl.id) },
+                    })
+                  }
+                  onLongPress={() => setMenuPlaylist(pl)}
+                  onMorePress={() => setMenuPlaylist(pl)}
+                />
+              );
+            }
+            if (row.kind === "savedPlaylist") {
+              const pl = row.item;
+              return (
+                <LibraryItemRow
+                  title={pl.title}
+                  subtitle={pl.subtitle || "YouTube Music"}
+                  badge="YouTube"
+                  artworkUrl={pl.artworkUrl}
+                  recyclingKey={`yt-${pl.id}`}
+                  placeholderIcon={
+                    <ListMusic size={22} color={tokens.primary} />
+                  }
+                  accessibilityLabel={`Open saved playlist ${pl.title}`}
+                  moreAccessibilityLabel={`Remove ${pl.title} from Library`}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/playlist/[id]",
+                      params: { id: pl.id },
+                    })
+                  }
+                  onLongPress={() => confirmRemoveSaved(pl)}
+                  onMorePress={() => confirmRemoveSaved(pl)}
+                />
+              );
+            }
+            if (row.kind === "savedAlbum") {
+              const album = row.item;
+              return (
+                <LibraryItemRow
+                  title={album.title}
+                  subtitle={album.subtitle || "Album"}
+                  artworkUrl={album.artworkUrl}
+                  recyclingKey={`album-${album.id}`}
+                  placeholderIcon={<Disc3 size={22} color={tokens.primary} />}
+                  accessibilityLabel={`Open saved album ${album.title}`}
+                  moreAccessibilityLabel={`Remove ${album.title} from Library`}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/album/[id]",
+                      params: { id: album.id },
+                    })
+                  }
+                  onLongPress={() => confirmRemoveSaved(album)}
+                  onMorePress={() => confirmRemoveSaved(album)}
+                />
+              );
+            }
+            const artist = row.artist;
+            return (
+              <LibraryItemRow
+                title={artist.name}
+                subtitle={artist.subtitle || "Artist"}
+                artworkUrl={artist.artworkUrl}
+                recyclingKey={`artist-${artist.artistId}`}
+                circular
+                placeholderIcon={<UserRound size={22} color={tokens.primary} />}
+                accessibilityLabel={`Open artist ${artist.name}`}
+                moreAccessibilityLabel={`Unfollow ${artist.name}`}
+                onPress={() =>
+                  router.push({
+                    pathname: "/artist/[id]",
+                    params: { id: artist.artistId },
+                  })
+                }
+                onLongPress={() => confirmUnfollowArtist(artist)}
+                onMorePress={() => confirmUnfollowArtist(artist)}
+              />
+            );
+          }}
+          ListEmptyComponent={
+            hydrated ? (
+              tab === "playlists" ? (
+                <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
+                  <ListMusic size={30} color={tokens.secondary} />
+                  <Text className="mt-2.5 text-sm font-bold text-foreground">
+                    No playlists yet
+                  </Text>
+                  <Text className="mt-1 text-center text-xs font-medium text-muted">
+                    Create a local playlist or save one from YouTube Music.
+                  </Text>
+                  <PressableScale
+                    onPress={() => setNewPlaylistModal(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Create playlist"
+                    containerClassName="mt-4 min-h-11 justify-center rounded-full bg-primary px-5 py-2.5"
+                  >
+                    <Text className="text-xs font-bold text-primary-foreground">
+                      Create Playlist
                     </Text>
-                    <Text className="mt-1 text-center text-xs font-medium text-muted">
-                      Create a local playlist or save one from YouTube Music.
-                    </Text>
-                    <PressableScale
-                      onPress={() => setNewPlaylistModal(true)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Create playlist"
-                      containerClassName="mt-4 min-h-11 justify-center rounded-full bg-primary px-5 py-2.5"
-                    >
-                      <Text className="text-xs font-bold text-primary-foreground">
-                        Create Playlist
-                      </Text>
-                    </PressableScale>
-                  </View>
-                ) : null}
-              </View>
-            ) : tab === "albums" ? (
-              <View className="gap-2">
-                {savedAlbums.map((album) => (
-                  <LibraryItemRow
-                    key={`album-${album.id}`}
-                    title={album.title}
-                    subtitle={album.subtitle || "Album"}
-                    artworkUrl={album.artworkUrl}
-                    placeholderIcon={<Disc3 size={22} color={tokens.primary} />}
-                    accessibilityLabel={`Open saved album ${album.title}`}
-                    moreAccessibilityLabel={`Remove ${album.title} from Library`}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/album/[id]",
-                        params: { id: album.id },
-                      })
-                    }
-                    onLongPress={() => confirmRemoveSaved(album)}
-                    onMorePress={() => confirmRemoveSaved(album)}
-                  />
-                ))}
-                {hydrated && savedAlbums.length === 0 ? (
-                  <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
-                    <Disc3 size={30} color={tokens.secondary} />
-                    <Text className="mt-2.5 text-sm font-bold text-foreground">
-                      No saved albums yet
-                    </Text>
-                    <Text className="mt-1 text-center text-xs font-medium text-muted">
-                      Tap Save on any album page to keep it here.
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-            ) : (
-              <View className="gap-2">
-                {followedArtists.map((artist) => (
-                  <LibraryItemRow
-                    key={`artist-${artist.artistId}`}
-                    title={artist.name}
-                    subtitle={artist.subtitle || "Artist"}
-                    artworkUrl={artist.artworkUrl}
-                    circular
-                    placeholderIcon={
-                      <UserRound size={22} color={tokens.primary} />
-                    }
-                    accessibilityLabel={`Open artist ${artist.name}`}
-                    moreAccessibilityLabel={`Unfollow ${artist.name}`}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/artist/[id]",
-                        params: { id: artist.artistId },
-                      })
-                    }
-                    onLongPress={() => confirmUnfollowArtist(artist)}
-                    onMorePress={() => confirmUnfollowArtist(artist)}
-                  />
-                ))}
-                {hydrated && followedArtists.length === 0 ? (
-                  <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
-                    <UserRound size={30} color={tokens.secondary} />
-                    <Text className="mt-2.5 text-sm font-bold text-foreground">
-                      No followed artists yet
-                    </Text>
-                    <Text className="mt-1 text-center text-xs font-medium text-muted">
-                      Tap Follow on any artist page to keep them close.
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-            )}
-          </View>
-        </ScrollView>
+                  </PressableScale>
+                </View>
+              ) : tab === "albums" ? (
+                <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
+                  <Disc3 size={30} color={tokens.secondary} />
+                  <Text className="mt-2.5 text-sm font-bold text-foreground">
+                    No saved albums yet
+                  </Text>
+                  <Text className="mt-1 text-center text-xs font-medium text-muted">
+                    Tap Save on any album page to keep it here.
+                  </Text>
+                </View>
+              ) : (
+                <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
+                  <UserRound size={30} color={tokens.secondary} />
+                  <Text className="mt-2.5 text-sm font-bold text-foreground">
+                    No followed artists yet
+                  </Text>
+                  <Text className="mt-1 text-center text-xs font-medium text-muted">
+                    Tap Follow on any artist page to keep them close.
+                  </Text>
+                </View>
+              )
+            ) : null
+          }
+        />
       </View>
       <PlaylistActionSheet
         playlist={menuPlaylist}

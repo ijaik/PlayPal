@@ -3,7 +3,7 @@ import { libraryKeys, queryClient } from "@/lib/query-client";
 import {
   cacheDir,
   cacheRelPath,
-  getCachedStream,
+  getCachedEntry,
   saveCachedFile,
 } from "@/services/storage/audio-cache";
 import {
@@ -59,11 +59,12 @@ export async function cacheTrackAudio(
       if (isOfflineActive(track.videoId)) return;
       if (await getLocalDownloadUri(track.videoId)) return;
       if (jobEpoch !== cacheEpoch) return;
-      if (await getCachedStream(track.videoId)) return;
+      if (await getCachedEntry(track.videoId)) return;
       if (jobEpoch !== cacheEpoch) return;
       const controller = new AbortController();
       cacheAborts.add(controller);
       const part = new File(cacheDir(), `${sanitizeId(track.videoId)}.part`);
+      let activeTarget: File | null = null;
       try {
         const resolved = await resolveAudioStream(track.videoId, quality, {
           skipOffline: true,
@@ -73,17 +74,15 @@ export async function cacheTrackAudio(
         if (jobEpoch !== cacheEpoch) return;
         if (resolved.mimeType.startsWith("video/")) return;
         safeDeleteFile(part);
-        await writeChunkedStreamToFile(
+        const sizeBytes = await writeChunkedStreamToFile(
           resolved,
           part,
-          undefined,
           controller.signal,
         );
         if (jobEpoch !== cacheEpoch) {
           safeDeleteFile(part);
           return;
         }
-        const sizeBytes = part.size ?? 0;
         if (sizeBytes <= MIN_VALID_AUDIO_BYTES) {
           safeDeleteFile(part);
           return;
@@ -99,6 +98,7 @@ export async function cacheTrackAudio(
         const relPath = cacheRelPath(track.videoId, resolved.mimeType);
         const target = new File(Paths.document, relPath);
         await part.move(target, { overwrite: true });
+        activeTarget = target;
         if (jobEpoch !== cacheEpoch) {
           safeDeleteFile(target);
           return;
@@ -122,6 +122,7 @@ export async function cacheTrackAudio(
         void queryClient.invalidateQueries({ queryKey: libraryKeys.cached });
       } catch {
         safeDeleteFile(part);
+        if (activeTarget) safeDeleteFile(activeTarget);
       } finally {
         cacheAborts.delete(controller);
       }

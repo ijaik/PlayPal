@@ -5,16 +5,15 @@ import {
   type UseQueryOptions,
 } from "@tanstack/react-query";
 import { Stack } from "expo-router";
-import { Bookmark, BookmarkCheck } from "lucide-react-native";
+import { Bookmark, BookmarkCheck, Play, Shuffle } from "lucide-react-native";
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
+import { ArtworkThumb } from "@/components/media/artwork-thumb";
 import { TrackActionSheet } from "@/components/media/track-action-sheet";
 import { TrackRow } from "@/components/media/track-row";
-import { CollectionActionsBar } from "@/components/ui/collection-actions-bar";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import {
   AsyncContentState,
-  ExpoImage,
   InlineRetryBanner,
 } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
@@ -125,10 +124,12 @@ export function CollectionDetailScreen<
                   />
                 </View>
               ) : null}
-              <ExpoImage
-                source={{ uri: data.artworkUrl }}
+              <ArtworkThumb
+                uri={data.artworkUrl}
+                recyclingKey={normalizedId || data.title}
+                fallbackColor={tokens.secondary}
+                fallbackSize={56}
                 className="h-56 w-56 rounded-3xl border border-border bg-surface-elevated"
-                contentFit="cover"
               />
               <Text
                 numberOfLines={2}
@@ -142,14 +143,42 @@ export function CollectionDetailScreen<
                   .join(" · ")}
               </Text>
               <View className="mt-5 flex-row flex-wrap items-center justify-center gap-3">
-                <CollectionActionsBar
-                  playLabel={playLabel}
+                <PressableScale
                   disabled={data.tracks.length === 0}
-                  playAccessibilityLabel={`${playLabel} ${data.title}`}
-                  shuffleAccessibilityLabel={`Shuffle ${data.title}`}
-                  onPlay={() => void playCollection(data.tracks, false)}
-                  onShuffle={() => void playCollection(data.tracks, true)}
-                />
+                  onPress={() => void playCollection(data.tracks, false)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${playLabel} ${data.title}`}
+                  accessibilityState={{ disabled: data.tracks.length === 0 }}
+                  containerClassName={cn(
+                    "min-h-12 flex-row items-center gap-2 rounded-full bg-primary px-6 py-3",
+                    data.tracks.length === 0 && "opacity-40",
+                  )}
+                >
+                  <Play
+                    size={16}
+                    color={tokens.primaryForeground}
+                    fill={tokens.primaryForeground}
+                  />
+                  <Text className="text-xs font-bold text-primary-foreground">
+                    {playLabel}
+                  </Text>
+                </PressableScale>
+                <PressableScale
+                  disabled={data.tracks.length === 0}
+                  onPress={() => void playCollection(data.tracks, true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Shuffle ${data.title}`}
+                  accessibilityState={{ disabled: data.tracks.length === 0 }}
+                  containerClassName={cn(
+                    "min-h-12 flex-row items-center gap-2 rounded-full border border-border bg-surface px-5 py-3",
+                    data.tracks.length === 0 && "opacity-40",
+                  )}
+                >
+                  <Shuffle size={16} color={tokens.foreground} />
+                  <Text className="text-xs font-bold text-foreground">
+                    Shuffle
+                  </Text>
+                </PressableScale>
                 {collectionKind && normalizedId ? (
                   <PressableScale
                     onPress={handleToggleSave}

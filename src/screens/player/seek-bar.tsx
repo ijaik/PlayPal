@@ -101,10 +101,11 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
     transform: [{ scaleY: 1 + dragScaleSV.get() * 0.5 }],
   }));
   const fillStyle = useAnimatedStyle(() => {
+    const width = widthSV.get();
     const ratio = isDraggingSV.get()
       ? dragRatioSV.get()
       : progressRatioSV.get();
-    return { width: Math.max(0, ratio * widthSV.get()) };
+    return { transform: [{ translateX: (ratio - 1) * width }] };
   });
   const thumbStyle = useAnimatedStyle(() => {
     const width = widthSV.get();
@@ -153,7 +154,7 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
             className="h-1.5 w-full overflow-hidden rounded-full bg-border"
           >
             <Animated.View
-              className="absolute bottom-0 left-0 top-0 rounded-full bg-primary"
+              className="absolute bottom-0 left-0 right-0 top-0 rounded-full bg-primary"
               style={fillStyle}
             />
           </Animated.View>

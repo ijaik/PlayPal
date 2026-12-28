@@ -23,12 +23,13 @@ export class PlayPalInnertubeCache implements Types.ICache {
   }
   async get(key: string): Promise<ArrayBuffer | undefined> {
     try {
-      this.ensureDir();
       const file = this.safeFile(key);
-      if (!file.exists) {
-        return undefined;
-      }
       const bytes = await file.bytes();
+      if (
+        bytes.byteOffset === 0 &&
+        bytes.byteLength === bytes.buffer.byteLength
+      )
+        return bytes.buffer;
       return bytes.buffer.slice(
         bytes.byteOffset,
         bytes.byteOffset + bytes.byteLength,
