@@ -9,9 +9,9 @@ import { memo } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { ArtworkThumb } from "@/components/media/artwork-thumb";
 import { cn } from "@/lib/cn";
+import { toggleLikeWithToast } from "@/lib/track-actions";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
-import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 type TrackRowProps = {
@@ -118,17 +118,7 @@ export const TrackRow = memo(function TrackRow({
               : `Like ${track.title}`
           }
           accessibilityState={{ selected: isLiked }}
-          onPress={() => {
-            void useLibraryStore
-              .getState()
-              .toggleLike(track)
-              .catch(() =>
-                useUiStore.getState().showToast({
-                  message: "Unable to update like.",
-                  tone: "error",
-                }),
-              );
-          }}
+          onPress={() => toggleLikeWithToast(track)}
           className="h-11 w-11 items-center justify-center rounded-full active:bg-surface-elevated"
         >
           <Heart

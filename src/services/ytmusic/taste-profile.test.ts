@@ -80,13 +80,11 @@ describe("Taste-aware surprise helpers", () => {
       makeTrack("c1", "UC_C", "Gamma"),
       makeTrack("known", "UC_D", "Delta"),
     ];
-    const picked = diversifySurpriseQueue(
-      candidates,
-      new Set(["known"]),
-      16,
-      2,
-      () => 0,
-    );
+    const picked = diversifySurpriseQueue(candidates, new Set(["known"]), {
+      limit: 16,
+      maxPerArtist: 2,
+      rng: () => 0,
+    });
     expect(picked.some((t) => t.videoId === "known")).toBe(false);
     expect(picked.filter((t) => t.artists[0]?.id === "UC_A")).toHaveLength(2);
     expect(picked.filter((t) => t.artists[0]?.id === "UC_B")).toHaveLength(2);
@@ -94,14 +92,20 @@ describe("Taste-aware surprise helpers", () => {
     expect(picked).toHaveLength(5);
   });
   it("respects limit and handles empty candidates", () => {
-    expect(diversifySurpriseQueue([], new Set(), 16, 2)).toEqual([]);
+    expect(
+      diversifySurpriseQueue([], new Set(), { limit: 16, maxPerArtist: 2 }),
+    ).toEqual([]);
     const candidates = [
       makeTrack("a1", "UC_A", "Alpha"),
       makeTrack("b1", "UC_B", "Beta"),
       makeTrack("c1", "UC_C", "Gamma"),
     ];
     expect(
-      diversifySurpriseQueue(candidates, new Set(), 2, 2, () => 0),
+      diversifySurpriseQueue(candidates, new Set(), {
+        limit: 2,
+        maxPerArtist: 2,
+        rng: () => 0,
+      }),
     ).toHaveLength(2);
   });
 });

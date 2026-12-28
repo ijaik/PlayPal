@@ -1,5 +1,8 @@
 import type { FollowedArtist, Track } from "@/types/music";
 import { filterUnheardTracks, shuffledCopy } from "./surprise-utils";
+const FOLLOWED_ARTIST_BONUS = 2;
+const LIKED_SEED_WEIGHT = 3;
+const HISTORY_SEED_WEIGHT = 1;
 type TasteSeed = {
   videoId: string;
   weight: number;
@@ -41,13 +44,13 @@ export function buildTasteProfile(params: {
     }
     seeds.set(track.videoId, {
       videoId: track.videoId,
-      weight: baseWeight + (isFollowed ? 2 : 0),
+      weight: baseWeight + (isFollowed ? FOLLOWED_ARTIST_BONUS : 0),
       artistId: primary?.id,
       artistName: primary?.name || track.artistNames,
     });
   };
-  for (const track of params.likedTracks) addSeed(track, 3);
-  for (const track of params.recentHistory) addSeed(track, 1);
+  for (const track of params.likedTracks) addSeed(track, LIKED_SEED_WEIGHT);
+  for (const track of params.recentHistory) addSeed(track, HISTORY_SEED_WEIGHT);
   const seedTracks = [...seeds.values()].sort((a, b) => b.weight - a.weight);
   return {
     hasTaste: artistIds.length > 0 || seedTracks.length > 0,
@@ -58,10 +61,13 @@ export function buildTasteProfile(params: {
 export function diversifySurpriseQueue(
   candidates: readonly Track[],
   excludedIds: ReadonlySet<string>,
-  limit = 16,
-  maxPerArtist = 2,
-  rng: () => number = Math.random,
+  options: {
+    limit?: number;
+    maxPerArtist?: number;
+    rng?: () => number;
+  } = {},
 ): Track[] {
+  const { limit = 16, maxPerArtist = 2, rng = Math.random } = options;
   const unheard = shuffledCopy(
     filterUnheardTracks(candidates, excludedIds),
     rng,

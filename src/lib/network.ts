@@ -38,63 +38,64 @@ export function subscribeNetworkState(
   });
   return () => sub.remove();
 }
+const ERROR_CHAIN_MAX_DEPTH = 4;
+const ERROR_CODES = [
+  "ERR_NETWORK_OFFLINE",
+  "ERR_RECAPTCHA_429",
+  "ERR_CONTENT_UNAVAILABLE",
+  "ERR_EXTRACTION_FAILED",
+] as const;
 function matchErrorCode(text: string): string | null {
-  for (const code of [
-    "ERR_NETWORK_OFFLINE",
-    "ERR_RECAPTCHA_429",
-    "ERR_CONTENT_UNAVAILABLE",
-    "ERR_EXTRACTION_FAILED",
-  ])
-    if (text.includes(code)) return code;
+  for (const code of ERROR_CODES) if (text.includes(code)) return code;
+  return null;
+}
+function findInErrorChain<T>(
+  err: unknown,
+  match: (node: unknown) => T | null,
+): T | null {
+  let current: unknown = err;
+  for (let depth = 0; depth < ERROR_CHAIN_MAX_DEPTH && current; depth++) {
+    const found = match(current);
+    if (found !== null) return found;
+    current =
+      typeof current === "object"
+        ? (current as { cause?: unknown }).cause
+        : null;
+  }
   return null;
 }
 export function getErrorCode(err: unknown): string | null {
-  let current: unknown = err;
-  for (let depth = 0; depth < 4 && current; depth++) {
+  return findInErrorChain(err, (current) => {
     if (current instanceof OfflineNetworkError) return "ERR_NETWORK_OFFLINE";
     if (typeof current === "string") return matchErrorCode(current);
-    if (typeof current === "object") {
-      const record = current as {
-        code?: unknown;
-        message?: unknown;
-        cause?: unknown;
-      };
+    if (typeof current === "object" && current) {
+      const record = current as { code?: unknown; message?: unknown };
       if (typeof record.code === "string" && record.code.startsWith("ERR_"))
         return record.code;
-      if (typeof record.message === "string") {
-        const matched = matchErrorCode(record.message);
-        if (matched) return matched;
-      }
-      current = record.cause;
-      continue;
+      if (typeof record.message === "string")
+        return matchErrorCode(record.message);
     }
-    break;
-  }
-  return null;
+    return null;
+  });
 }
 export function isNetworkError(err: unknown): boolean {
-  let current: unknown = err;
-  for (let depth = 0; depth < 4 && current; depth++) {
-    if (current instanceof OfflineNetworkError) return true;
-    if (typeof current === "string") return NETWORK_ERROR_RE.test(current);
-    if (typeof current === "object") {
-      const record = current as {
-        code?: unknown;
-        message?: unknown;
-        cause?: unknown;
-      };
-      if (record.code === "ERR_NETWORK_OFFLINE") return true;
-      if (
-        typeof record.message === "string" &&
-        NETWORK_ERROR_RE.test(record.message)
-      )
-        return true;
-      current = record.cause;
-      continue;
-    }
-    break;
-  }
-  return false;
+  return Boolean(
+    findInErrorChain(err, (current) => {
+      if (current instanceof OfflineNetworkError) return true;
+      if (typeof current === "string")
+        return NETWORK_ERROR_RE.test(current) ? true : null;
+      if (typeof current === "object" && current) {
+        const record = current as { code?: unknown; message?: unknown };
+        if (record.code === "ERR_NETWORK_OFFLINE") return true;
+        if (
+          typeof record.message === "string" &&
+          NETWORK_ERROR_RE.test(record.message)
+        )
+          return true;
+      }
+      return null;
+    }),
+  );
 }
 export function toUserPlaybackError(err: unknown, offline = false): string {
   if (offline || isNetworkError(err)) return OFFLINE_STREAM_MESSAGE;
@@ -114,8 +115,7 @@ export function toUserPlaybackError(err: unknown, offline = false): string {
   if (code === "ERR_CONTENT_UNAVAILABLE")
     return "This song is unavailable or restricted on YouTube Music.";
   if (code === "ERR_EXTRACTION_FAILED") {
-    const status =
-      /\((403|429)\)/.exec(raw)?.[1] ?? /\b(403|429)\b/.exec(raw)?.[1];
+    const status = /\b(403|429)\b/.exec(raw)?.[1];
     return `Stream failed to load${status ? ` (${status})` : ""}. Please try again in a moment.`;
   }
   const cleaned = raw.trim();

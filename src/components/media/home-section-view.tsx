@@ -2,6 +2,7 @@ import { View } from "react-native";
 import { MediaRail } from "@/components/media/media-section-carousel";
 import { TrackRow } from "@/components/media/track-row";
 import { SectionHeader } from "@/components/ui/primitives";
+import { extractTracks } from "@/lib/track-actions";
 import { usePlayerStore } from "@/stores/use-player-store";
 import type { HomeSection, Track } from "@/types/music";
 export function HomeSectionView({
@@ -15,9 +16,7 @@ export function HomeSectionView({
 }) {
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
-  const sectionTracks = section.items
-    .map((item) => item.track)
-    .filter((t): t is Track => Boolean(t));
+  const sectionTracks = extractTracks(section.items);
   if (section.layout === "tracks" && sectionTracks.length > 0) {
     return (
       <View>

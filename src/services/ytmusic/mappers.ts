@@ -10,6 +10,7 @@ import type {
   SearchResults,
   Track,
 } from "@/types/music";
+const UNKNOWN_ARTIST = "Unknown Artist";
 interface ThumbnailLike {
   url?: string;
   width?: number;
@@ -155,7 +156,7 @@ function extractArtists(item: ListItemLike): ArtistRef[] {
       return [{ name: firstChunk }];
     }
   }
-  return [{ name: "Unknown Artist" }];
+  return [{ name: UNKNOWN_ARTIST }];
 }
 export function mapToTrack(raw: unknown): Track | null {
   const item = raw as ListItemLike | null | undefined;
@@ -247,16 +248,16 @@ export function mapToMediaCard(raw: unknown): MediaCardItem | null {
 }
 export function isNavButtonSection(
   contents: unknown[],
-  requireText = false,
+  requireLabel = false,
 ): boolean {
-  const navButtons = contents.filter(
-    (c) =>
-      Boolean(c) &&
-      typeof c === "object" &&
-      (c as { type?: string; button_text?: string }).type ===
-        "MusicNavigationButton" &&
-      (!requireText || Boolean((c as { button_text?: string }).button_text)),
-  );
+  const navButtons = contents.filter((c) => {
+    if (!c || typeof c !== "object") return false;
+    const btn = c as { type?: string; button_text?: string };
+    return (
+      btn.type === "MusicNavigationButton" &&
+      (!requireLabel || Boolean(btn.button_text))
+    );
+  });
   return navButtons.length > 0 && navButtons.length >= contents.length / 2;
 }
 export function stripPlaylistPrefix(playlistId: string): string {
@@ -270,13 +271,18 @@ function resolveSectionLayout(
   const trackRatio =
     items.filter((it) => it.kind === "song" || it.kind === "video").length /
     items.length;
-  return /quick picks/i.test(title) || trackRatio > 0.75 ? "tracks" : "carousel";
+  return /quick picks/i.test(title) || trackRatio > 0.75
+    ? "tracks"
+    : "carousel";
 }
 function joinHeaderSubtitles(header?: {
   subtitle?: TextLike;
   second_subtitle?: TextLike;
 }): string {
-  return [header?.subtitle?.toString()?.trim(), header?.second_subtitle?.toString()?.trim()]
+  return [
+    header?.subtitle?.toString()?.trim(),
+    header?.second_subtitle?.toString()?.trim(),
+  ]
     .filter(Boolean)
     .join(" • ");
 }
@@ -418,6 +424,16 @@ export function mapSearch(rawSearch: {
     if (prepend) list.unshift(card);
     else list.push(card);
   };
+  const routeCard = (card: MediaCardItem | null, prepend = false) => {
+    if (!card) return;
+    if (card.track) pushTrack(card.track);
+    else if (card.kind === "album")
+      pushCard(card, albums, seenAlbumIds, prepend);
+    else if (card.kind === "artist")
+      pushCard(card, artists, seenArtistIds, prepend);
+    else if (card.kind === "playlist")
+      pushCard(card, playlists, seenPlaylistIds, prepend);
+  };
   for (const item of rawSearch.songs?.contents ?? []) {
     pushTrack(mapToTrack(item));
   }
@@ -435,29 +451,17 @@ export function mapSearch(rawSearch: {
   }
   for (const shelf of rawSearch.contents ?? []) {
     if (shelf.type === "MusicCardShelf") {
-      const topCard = mapToMediaCard({
-        title: shelf.title,
-        subtitle: shelf.subtitle,
-        thumbnail: shelf.thumbnail,
-        endpoint: shelf.on_tap,
-      });
-      if (topCard?.track) pushTrack(topCard.track);
-      else if (topCard?.kind === "artist")
-        pushCard(topCard, artists, seenArtistIds, true);
-      else if (topCard?.kind === "album")
-        pushCard(topCard, albums, seenAlbumIds, true);
-      else if (topCard?.kind === "playlist")
-        pushCard(topCard, playlists, seenPlaylistIds, true);
+      routeCard(
+        mapToMediaCard({
+          title: shelf.title,
+          subtitle: shelf.subtitle,
+          thumbnail: shelf.thumbnail,
+          endpoint: shelf.on_tap,
+        }),
+        true,
+      );
     }
-    for (const item of shelf.contents ?? []) {
-      const card = mapToMediaCard(item);
-      if (!card) continue;
-      if (card.track) pushTrack(card.track);
-      else if (card.kind === "album") pushCard(card, albums, seenAlbumIds);
-      else if (card.kind === "artist") pushCard(card, artists, seenArtistIds);
-      else if (card.kind === "playlist")
-        pushCard(card, playlists, seenPlaylistIds);
-    }
+    for (const item of shelf.contents ?? []) routeCard(mapToMediaCard(item));
   }
   return {
     tracks,
@@ -492,7 +496,7 @@ export function mapAlbumDetails(
   for (const item of raw.contents ?? []) {
     const t = mapToTrack(item);
     if (!t) continue;
-    const useFallback = t.artists[0]?.name === "Unknown Artist" && fallbackArtist;
+    const useFallback = t.artists[0]?.name === UNKNOWN_ARTIST && fallbackArtist;
     tracks.push({
       ...t,
       artworkUrl: t.artworkUrl || artworkUrl,

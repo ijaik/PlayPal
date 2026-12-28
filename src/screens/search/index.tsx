@@ -37,7 +37,7 @@ import {
   ScreenTitle,
   SkeletonBlock,
 } from "@/components/ui/primitives";
-import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
+import { SIDE_RAIL_WIDTH, useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { chunkItems } from "@/lib/format";
 import { openMediaCard, openMoodBrowse } from "@/lib/navigation";
@@ -79,6 +79,74 @@ type ResultRow =
   | { type: "header"; key: string; title: string; count: number }
   | { type: "track"; key: string; track: Track; index: number }
   | { type: "cardRow"; key: string; cards: MediaCardItem[] };
+function SearchQueryRow({
+  label,
+  icon: Icon,
+  iconSize,
+  color,
+  showDivider,
+  searchLabel,
+  fillLabel,
+  removeLabel,
+  onSearch,
+  onFill,
+  onRemove,
+}: {
+  label: string;
+  icon: typeof SearchIcon;
+  iconSize: number;
+  color: string;
+  showDivider: boolean;
+  searchLabel: string;
+  fillLabel: string;
+  removeLabel?: string;
+  onSearch: () => void;
+  onFill: () => void;
+  onRemove?: () => void;
+}) {
+  return (
+    <View
+      className={cn(
+        "flex-row items-center",
+        showDivider && "border-t border-border/60",
+      )}
+    >
+      <Pressable
+        onPress={onSearch}
+        accessibilityRole="button"
+        accessibilityLabel={searchLabel}
+        className="min-h-12 flex-1 flex-row items-center gap-3 py-2.5 pl-4 pr-2 active:bg-surface-elevated"
+      >
+        <Icon size={iconSize} color={color} />
+        <Text
+          numberOfLines={1}
+          className="flex-1 text-sm font-medium text-foreground"
+        >
+          {label}
+        </Text>
+      </Pressable>
+      <Pressable
+        onPress={onFill}
+        accessibilityRole="button"
+        accessibilityLabel={fillLabel}
+        hitSlop={4}
+        className="h-12 w-12 items-center justify-center active:bg-surface-elevated"
+      >
+        <ArrowUpLeft size={iconSize} color={color} />
+      </Pressable>
+      {onRemove && removeLabel ? (
+        <Pressable
+          onPress={onRemove}
+          accessibilityRole="button"
+          accessibilityLabel={removeLabel}
+          className="h-12 w-12 items-center justify-center active:bg-surface-elevated"
+        >
+          <X size={14} color={color} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string }>();
   const router = useRouter();
@@ -107,7 +175,9 @@ export default function SearchScreen() {
     return moods.length > 0 ? moods : STARTER_VIBES;
   }, [exploreQuery.data]);
   const gridCols = isWide ? 4 : isExpanded ? 3 : 2;
-  const availableWidth = isExpanded ? width - 88 - insets.left : width;
+  const availableWidth = isExpanded
+    ? width - SIDE_RAIL_WIDTH - insets.left
+    : width;
   const contentWidth = Math.min(availableWidth, 1024);
   const gridCardWidth = Math.max(
     120,
@@ -437,38 +507,19 @@ export default function SearchScreen() {
             contentContainerClassName="px-4 py-2"
           >
             <View className="overflow-hidden rounded-3xl border border-border bg-surface">
-              {suggestions.map((s, idx) => (
-                <View
-                  key={s}
-                  className={cn(
-                    "flex-row items-center",
-                    idx > 0 && "border-t border-border/60",
-                  )}
-                >
-                  <Pressable
-                    onPress={() => runSearch(s, filter)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Search for ${s}`}
-                    className="min-h-12 flex-1 flex-row items-center gap-3 py-3 pl-4 pr-2 active:bg-surface-elevated"
-                  >
-                    <SearchIcon size={16} color={tokens.secondary} />
-                    <Text
-                      numberOfLines={1}
-                      className="flex-1 text-sm font-medium text-foreground"
-                    >
-                      {s}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => fillQuery(s)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Use suggestion ${s}`}
-                    hitSlop={4}
-                    className="h-12 w-12 items-center justify-center active:bg-surface-elevated"
-                  >
-                    <ArrowUpLeft size={16} color={tokens.secondary} />
-                  </Pressable>
-                </View>
+              {suggestions.map((suggestion, idx) => (
+                <SearchQueryRow
+                  key={suggestion}
+                  label={suggestion}
+                  icon={SearchIcon}
+                  iconSize={16}
+                  color={tokens.secondary}
+                  showDivider={idx > 0}
+                  searchLabel={`Search for ${suggestion}`}
+                  fillLabel={`Use suggestion ${suggestion}`}
+                  onSearch={() => runSearch(suggestion, filter)}
+                  onFill={() => fillQuery(suggestion)}
+                />
               ))}
             </View>
           </ScrollView>
@@ -498,44 +549,20 @@ export default function SearchScreen() {
                 </View>
                 <View className="overflow-hidden rounded-3xl border border-border bg-surface">
                   {recentSearches.map((item, idx) => (
-                    <View
+                    <SearchQueryRow
                       key={item}
-                      className={cn(
-                        "flex-row items-center",
-                        idx > 0 && "border-t border-border/60",
-                      )}
-                    >
-                      <Pressable
-                        onPress={() => runSearch(item, filter)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Search again for ${item}`}
-                        className="min-h-12 flex-1 flex-row items-center gap-3 py-2.5 pl-4 pr-2 active:bg-surface-elevated"
-                      >
-                        <Clock size={15} color={tokens.secondary} />
-                        <Text
-                          numberOfLines={1}
-                          className="flex-1 text-sm font-medium text-foreground"
-                        >
-                          {item}
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => fillQuery(item)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Fill search with ${item}`}
-                        className="h-12 w-12 items-center justify-center active:bg-surface-elevated"
-                      >
-                        <ArrowUpLeft size={15} color={tokens.secondary} />
-                      </Pressable>
-                      <Pressable
-                        onPress={() => removeSearchQuery(item)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove ${item} from recent searches`}
-                        className="h-12 w-12 items-center justify-center active:bg-surface-elevated"
-                      >
-                        <X size={14} color={tokens.secondary} />
-                      </Pressable>
-                    </View>
+                      label={item}
+                      icon={Clock}
+                      iconSize={15}
+                      color={tokens.secondary}
+                      showDivider={idx > 0}
+                      searchLabel={`Search again for ${item}`}
+                      fillLabel={`Fill search with ${item}`}
+                      removeLabel={`Remove ${item} from recent searches`}
+                      onSearch={() => runSearch(item, filter)}
+                      onFill={() => fillQuery(item)}
+                      onRemove={() => removeSearchQuery(item)}
+                    />
                   ))}
                 </View>
               </View>

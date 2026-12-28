@@ -2,7 +2,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { Dices, Download, Play, Settings, Sparkles } from "lucide-react-native";
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -27,7 +27,7 @@ import {
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { formatTrackCount } from "@/lib/format";
-import { fetchHomeFeed } from "@/services/ytmusic/api";
+import { refreshHomeFeed } from "@/services/ytmusic/api";
 import { homeFeedQueryOptions, ytmusicKeys } from "@/services/ytmusic/queries";
 import { discoverSurpriseQueue } from "@/services/ytmusic/surprise";
 import { useLibraryStore } from "@/stores/use-library-store";
@@ -128,7 +128,9 @@ const PlaylistsRail = memo(function PlaylistsRail({
 export default function HomeScreen() {
   const queryClient = useQueryClient();
   const [selectedFilter, setSelectedFilter] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshingFilter, setRefreshingFilter] = useState<
+    string | null | undefined
+  >(undefined);
   const [surpriseLoading, setSurpriseLoading] = useState(false);
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const recentHistory = useLibraryStore((s) => s.recentHistory);
@@ -157,10 +159,22 @@ export default function HomeScreen() {
   const sections = useMemo(() => data?.sections ?? [], [data?.sections]);
   const filters = useMemo(() => data?.filters ?? [], [data?.filters]);
   const surpriseInFlightRef = useRef(false);
-  const refreshInFlightRef = useRef(false);
+  const surpriseEpochRef = useRef(0);
+  const refreshTokenRef = useRef(0);
+  const refreshFilterRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const handleSurprise = useCallback(async () => {
     if (surpriseInFlightRef.current) return;
     surpriseInFlightRef.current = true;
+    const myEpoch = ++surpriseEpochRef.current;
+    const startedTrackId = usePlayerStore.getState().currentTrack?.videoId;
+    const startedPlaying = usePlayerStore.getState().isPlaying;
     setSurpriseLoading(true);
     try {
       const { queue, currentTrack } = usePlayerStore.getState();
@@ -171,32 +185,50 @@ export default function HomeScreen() {
         queue,
         currentTrackId: currentTrack?.videoId,
       });
+      const latest = usePlayerStore.getState();
+      const userChangedTrack =
+        latest.currentTrack?.videoId !== startedTrackId ||
+        (!startedPlaying && latest.isPlaying);
+      if (
+        !mountedRef.current ||
+        myEpoch !== surpriseEpochRef.current ||
+        userChangedTrack
+      )
+        return;
       await playTrack(surpriseQueue[0], surpriseQueue, 0);
     } catch (err) {
+      if (!mountedRef.current || myEpoch !== surpriseEpochRef.current) return;
       const message =
         err instanceof Error
           ? err.message
           : "Unable to discover a new song right now.";
       showToast({ message, tone: "warning" });
     } finally {
-      surpriseInFlightRef.current = false;
-      setSurpriseLoading(false);
+      if (myEpoch === surpriseEpochRef.current) {
+        surpriseInFlightRef.current = false;
+        if (mountedRef.current) setSurpriseLoading(false);
+      }
     }
   }, [filters, playTrack, queryClient, sections, showToast]);
   const reloadFeed = useCallback(async () => {
-    if (refreshInFlightRef.current) return;
-    refreshInFlightRef.current = true;
-    setRefreshing(true);
+    const activeFilter = selectedFilter ?? null;
+    if (refreshFilterRef.current === activeFilter) return;
+    const token = ++refreshTokenRef.current;
+    refreshFilterRef.current = activeFilter;
+    setRefreshingFilter(activeFilter);
     try {
-      const fresh = await fetchHomeFeed(selectedFilter, true);
+      const fresh = await refreshHomeFeed(selectedFilter);
       queryClient.setQueryData(ytmusicKeys.home(selectedFilter), fresh);
     } catch (err) {
+      if (token !== refreshTokenRef.current) return;
       const message =
         err instanceof Error ? err.message : "Unable to refresh feed.";
       showToast({ message, tone: "error" });
     } finally {
-      refreshInFlightRef.current = false;
-      setRefreshing(false);
+      if (token === refreshTokenRef.current) {
+        refreshFilterRef.current = null;
+        if (mountedRef.current) setRefreshingFilter(undefined);
+      }
     }
   }, [queryClient, selectedFilter, showToast]);
   return (
@@ -207,7 +239,7 @@ export default function HomeScreen() {
         contentContainerStyle={{ paddingBottom: 28 }}
         refreshControl={
           <RefreshControl
-            refreshing={refreshing}
+            refreshing={refreshingFilter === (selectedFilter ?? null)}
             onRefresh={() => void reloadFeed()}
             colorsClassName="accent-primary"
             progressBackgroundColorClassName="accent-surface-elevated"

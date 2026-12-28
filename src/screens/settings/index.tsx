@@ -50,6 +50,7 @@ import { formatTrackCount } from "@/lib/format";
 import { libraryKeys } from "@/lib/query-client";
 import {
   CACHE_LIMIT_OPTIONS,
+  DEFAULT_CACHE_LIMIT_BYTES,
   formatBytes,
   getAudioCacheUsage,
 } from "@/services/storage/audio-cache";
@@ -178,6 +179,18 @@ function RadioSettingGroup<T extends string>({
     </Column>
   );
 }
+function ComposeIconSlot({ children }: { children: ReactNode }) {
+  return (
+    <RNHostView matchContents>
+      <View
+        importantForAccessibility="no-hide-descendants"
+        className="h-6 w-6 items-center justify-center"
+      >
+        {children}
+      </View>
+    </RNHostView>
+  );
+}
 function SwitchSettingRow({
   icon: Icon,
   title,
@@ -205,14 +218,9 @@ function SwitchSettingRow({
       ]}
     >
       <ListItem.LeadingContent>
-        <RNHostView matchContents>
-          <View
-            importantForAccessibility="no-hide-descendants"
-            className="h-6 w-6 items-center justify-center"
-          >
-            <Icon size={18} color={tokens.primary} />
-          </View>
-        </RNHostView>
+        <ComposeIconSlot>
+          <Icon size={18} color={tokens.primary} />
+        </ComposeIconSlot>
       </ListItem.LeadingContent>
       <ListItem.HeadlineContent>
         <Text style={{ fontWeight: "700" }}>{title}</Text>
@@ -248,14 +256,9 @@ function LinkSettingRow({
       ]}
     >
       <ListItem.LeadingContent>
-        <RNHostView matchContents>
-          <View
-            importantForAccessibility="no-hide-descendants"
-            className="h-6 w-6 items-center justify-center"
-          >
-            <Icon size={18} color={tokens.primary} />
-          </View>
-        </RNHostView>
+        <ComposeIconSlot>
+          <Icon size={18} color={tokens.primary} />
+        </ComposeIconSlot>
       </ListItem.LeadingContent>
       <ListItem.HeadlineContent>
         <Text style={{ fontWeight: "700" }}>{title}</Text>
@@ -264,14 +267,9 @@ function LinkSettingRow({
         <Text color={tokens.muted}>{description}</Text>
       </ListItem.SupportingContent>
       <ListItem.TrailingContent>
-        <RNHostView matchContents>
-          <View
-            importantForAccessibility="no-hide-descendants"
-            className="h-6 w-6 items-center justify-center"
-          >
-            <ExternalLink size={16} color={tokens.muted} />
-          </View>
-        </RNHostView>
+        <ComposeIconSlot>
+          <ExternalLink size={16} color={tokens.muted} />
+        </ComposeIconSlot>
       </ListItem.TrailingContent>
     </ListItem>
   );
@@ -303,7 +301,8 @@ export default function SettingsScreen() {
   const tokens = useThemeTokens();
   const limitOption =
     CACHE_LIMIT_OPTIONS.find((o) => o.bytes === cacheLimitBytes) ??
-    CACHE_LIMIT_OPTIONS[2];
+    CACHE_LIMIT_OPTIONS.find((o) => o.bytes === DEFAULT_CACHE_LIMIT_BYTES) ??
+    CACHE_LIMIT_OPTIONS[0];
   const cacheRatio =
     cacheLimitBytes > 0
       ? Math.min(1, Math.max(0, cacheBytes / cacheLimitBytes))
@@ -374,14 +373,9 @@ export default function SettingsScreen() {
             ]}
           >
             <ListItem.LeadingContent>
-              <RNHostView matchContents>
-                <View
-                  importantForAccessibility="no-hide-descendants"
-                  className="h-6 w-6 items-center justify-center"
-                >
-                  <HardDrive size={17} color={tokens.primary} />
-                </View>
-              </RNHostView>
+              <ComposeIconSlot>
+                <HardDrive size={17} color={tokens.primary} />
+              </ComposeIconSlot>
             </ListItem.LeadingContent>
             <ListItem.HeadlineContent>
               <Text style={{ fontWeight: "700" }}>Cache limit</Text>
@@ -390,14 +384,9 @@ export default function SettingsScreen() {
               <Text color={tokens.muted}>{limitOption.label}</Text>
             </ListItem.SupportingContent>
             <ListItem.TrailingContent>
-              <RNHostView matchContents>
-                <View
-                  importantForAccessibility="no-hide-descendants"
-                  className="h-6 w-6 items-center justify-center"
-                >
-                  <ChevronRight size={16} color={tokens.muted} />
-                </View>
-              </RNHostView>
+              <ComposeIconSlot>
+                <ChevronRight size={16} color={tokens.muted} />
+              </ComposeIconSlot>
             </ListItem.TrailingContent>
           </ListItem>
           <HorizontalDivider color={tokens.border} />
@@ -422,17 +411,12 @@ export default function SettingsScreen() {
             }
           >
             <ListItem.LeadingContent>
-              <RNHostView matchContents>
-                <View
-                  importantForAccessibility="no-hide-descendants"
-                  className="h-6 w-6 items-center justify-center"
-                >
-                  <Trash2
-                    size={17}
-                    color={clearDisabled ? tokens.muted : tokens.danger}
-                  />
-                </View>
-              </RNHostView>
+              <ComposeIconSlot>
+                <Trash2
+                  size={17}
+                  color={clearDisabled ? tokens.muted : tokens.danger}
+                />
+              </ComposeIconSlot>
             </ListItem.LeadingContent>
             <ListItem.HeadlineContent>
               <Text
@@ -454,17 +438,12 @@ export default function SettingsScreen() {
             }
           >
             <ListItem.LeadingContent>
-              <RNHostView matchContents>
-                <View
-                  importantForAccessibility="no-hide-descendants"
-                  className="h-6 w-6 items-center justify-center"
-                >
-                  <RefreshCw
-                    size={17}
-                    color={checkingUpdates ? tokens.muted : tokens.primary}
-                  />
-                </View>
-              </RNHostView>
+              <ComposeIconSlot>
+                <RefreshCw
+                  size={17}
+                  color={checkingUpdates ? tokens.muted : tokens.primary}
+                />
+              </ComposeIconSlot>
             </ListItem.LeadingContent>
             <ListItem.HeadlineContent>
               <Text

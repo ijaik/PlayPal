@@ -18,6 +18,10 @@ import {
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { chunkItems } from "@/lib/format";
 import { openMoodBrowse } from "@/lib/navigation";
+import {
+  CHARTS_BROWSE_ID,
+  NEW_RELEASES_BROWSE_ID,
+} from "@/services/ytmusic/api";
 import { exploreQueryOptions } from "@/services/ytmusic/queries";
 import { useThemeTokens } from "@/theme/tokens";
 import type { MoodGenreItem, Track } from "@/types/music";
@@ -33,11 +37,11 @@ export default function ExploreScreen() {
   const topButtons = useMemo(() => data?.topButtons ?? [], [data?.topButtons]);
   const shortcuts = useMemo(() => {
     const chartsBtn = topButtons.find(
-      (b) => b.browseId === "FEmusic_charts" || /charts/i.test(b.title),
+      (b) => b.browseId === CHARTS_BROWSE_ID || /charts/i.test(b.title),
     );
     const newReleasesBtn = topButtons.find(
       (b) =>
-        b.browseId === "FEmusic_new_releases" ||
+        b.browseId === NEW_RELEASES_BROWSE_ID ||
         /new\s*releases/i.test(b.title),
     );
     return [
@@ -45,7 +49,7 @@ export default function ExploreScreen() {
         key: "charts",
         label: "Charts",
         subtitle: "Global & local",
-        browseId: chartsBtn?.browseId ?? "FEmusic_charts",
+        browseId: chartsBtn?.browseId ?? CHARTS_BROWSE_ID,
         params: chartsBtn?.params,
         Icon: TrendingUp,
       },
@@ -53,7 +57,7 @@ export default function ExploreScreen() {
         key: "new",
         label: "New Releases",
         subtitle: "Fresh drops",
-        browseId: newReleasesBtn?.browseId ?? "FEmusic_new_releases",
+        browseId: newReleasesBtn?.browseId ?? NEW_RELEASES_BROWSE_ID,
         params: newReleasesBtn?.params,
         Icon: Flame,
       },

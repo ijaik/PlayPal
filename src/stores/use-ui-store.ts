@@ -30,6 +30,8 @@ type UiState = {
   ) => void;
   dismissToast: (id?: number) => void;
 };
+const ACTION_TOAST_DURATION_MS = 4200;
+const DEFAULT_TOAST_DURATION_MS = 2800;
 let nextToastId = 1;
 export const useUiStore = create<UiState>((set) => ({
   dialog: null,
@@ -41,7 +43,9 @@ export const useUiStore = create<UiState>((set) => ({
     tone = "neutral",
     actionLabel,
     onAction,
-    durationMs = actionLabel ? 4200 : 2800,
+    durationMs = actionLabel
+      ? ACTION_TOAST_DURATION_MS
+      : DEFAULT_TOAST_DURATION_MS,
   }) =>
     set({
       toast: {

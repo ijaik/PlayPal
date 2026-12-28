@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MiniPlayer } from "@/components/player/mini-player";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import { SafeArea } from "@/components/ui/primitives";
-import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
+import { SIDE_RAIL_WIDTH, useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { useThemeTokens } from "@/theme/tokens";
@@ -132,7 +132,7 @@ function PlayPalTabBar({ state, navigateToTab }: PlayPalTabBarProps) {
       <View
         className="border-r border-border bg-surface"
         style={{
-          width: 88 + insets.left,
+          width: SIDE_RAIL_WIDTH + insets.left,
           paddingTop: Math.max(insets.top, 12),
           paddingBottom: hasTrack ? 0 : Math.max(insets.bottom, 12),
           paddingLeft: Math.max(insets.left, 8),
@@ -234,7 +234,7 @@ export default function TabsLayout() {
           <View
             className="items-center justify-end self-stretch border-r border-border bg-surface pt-2"
             style={{
-              width: 88 + insets.left,
+              width: SIDE_RAIL_WIDTH + insets.left,
               paddingBottom: Math.max(insets.bottom, 12),
               paddingLeft: Math.max(insets.left, 8),
               paddingRight: 8,

@@ -1,4 +1,5 @@
 import Storage from "expo-sqlite/kv-store";
+import { warnDev } from "@/lib/dev-warn";
 import type {
   StreamQualityPreference,
   ThemePreference,
@@ -9,7 +10,6 @@ const MAX_QUEUE_SNAPSHOT_TRACKS = 50;
 const QUEUE_PERSIST_DEBOUNCE_MS = 500;
 export const DEFAULT_CACHE_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
 let queuePersistTimer: ReturnType<typeof setTimeout> | null = null;
-let lastSavedQueueRef: Track[] | null = null;
 let pendingQueueRef: Track[] | null = null;
 let pendingQueueIndex = 0;
 function readRaw(key: string): string | null {
@@ -26,15 +26,21 @@ function writeRaw(key: string, value: string): void {
   memoryFallback.set(key, value);
   try {
     Storage.setItemSync(key, value);
-  } catch {}
+  } catch (err) {
+    warnDev(`settings.writeRaw(${key})`, err);
+  }
 }
 function writeRawAsync(key: string, value: string): void {
   memoryFallback.set(key, value);
   try {
     if (typeof Storage.setItemAsync === "function")
-      void Storage.setItemAsync(key, value).catch(() => {});
+      void Storage.setItemAsync(key, value).catch((err) =>
+        warnDev(`settings.writeRawAsync(${key})`, err),
+      );
     else Storage.setItemSync(key, value);
-  } catch {}
+  } catch (err) {
+    warnDev(`settings.writeRawAsync(${key})`, err);
+  }
 }
 function isValidTrackSnapshot(item: unknown): item is Track {
   if (!item || typeof item !== "object") return false;
@@ -47,14 +53,8 @@ function isValidTrackSnapshot(item: unknown): item is Track {
     typeof t.artistNames === "string"
   );
 }
-function buildQueueWindow(
-  queue: Track[],
-  index: number,
-): {
-  serialized: string;
-  relativeIndex: number;
-} {
-  if (queue.length === 0) return { serialized: "[]", relativeIndex: 0 };
+function serializeQueueWindow(queue: Track[], index: number): string {
+  if (queue.length === 0) return JSON.stringify({ queue: [], index: 0 });
   const safeIndex = Math.max(0, Math.min(index, queue.length - 1));
   const halfWindow = Math.floor(MAX_QUEUE_SNAPSHOT_TRACKS / 2);
   let start = Math.max(0, safeIndex - halfWindow);
@@ -62,10 +62,23 @@ function buildQueueWindow(
     start,
     Math.max(0, queue.length - MAX_QUEUE_SNAPSHOT_TRACKS),
   );
-  const windowed = queue.slice(start, start + MAX_QUEUE_SNAPSHOT_TRACKS);
+  return JSON.stringify({
+    queue: queue.slice(start, start + MAX_QUEUE_SNAPSHOT_TRACKS),
+    index: safeIndex - start,
+  });
+}
+function parseQueueSnapshot(
+  rawQueue: unknown,
+  rawIndex: unknown,
+): { queue: Track[]; index: number } {
+  if (!Array.isArray(rawQueue)) return { queue: [], index: 0 };
+  const valid = rawQueue.filter(isValidTrackSnapshot);
+  if (valid.length === 0) return { queue: [], index: 0 };
+  const parsedIndex = Number(rawIndex);
+  const safeIdx = Number.isFinite(parsedIndex) ? parsedIndex : 0;
   return {
-    serialized: JSON.stringify(windowed),
-    relativeIndex: safeIndex - start,
+    queue: valid,
+    index: Math.max(0, Math.min(safeIdx, valid.length - 1)),
   };
 }
 function removeRaw(key: string): void {
@@ -81,6 +94,7 @@ const KEYS = {
   CACHE_SONGS: "pref.cacheSongs",
   CACHE_LIMIT_BYTES: "pref.cacheLimitBytes",
   RECENT_SEARCHES: "search.recent",
+  LAST_QUEUE_SNAPSHOT: "player.lastQueueSnapshot",
   LAST_QUEUE: "player.lastQueue",
   LAST_INDEX: "player.lastIndex",
   LAST_UPDATE_CHECK_AT: "update.lastCheckAt",
@@ -164,20 +178,23 @@ export const settingsStorage = {
   },
   getLastQueueSnapshot(): { queue: Track[]; index: number } {
     try {
+      const snapshotRaw = readRaw(KEYS.LAST_QUEUE_SNAPSHOT);
+      if (snapshotRaw) {
+        const parsed = JSON.parse(snapshotRaw) as {
+          queue?: unknown;
+          index?: unknown;
+        };
+        return parseQueueSnapshot(parsed?.queue, parsed?.index);
+      }
       const raw = readRaw(KEYS.LAST_QUEUE);
-      const indexRaw = readRaw(KEYS.LAST_INDEX);
-      const index = indexRaw !== null ? Number(indexRaw) : 0;
       if (!raw) return { queue: [], index: 0 };
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return { queue: [], index: 0 };
-      const valid = parsed.filter(isValidTrackSnapshot);
-      if (valid.length === 0) return { queue: [], index: 0 };
-      const safeIdx = Number.isFinite(index) ? index : 0;
-      return {
-        queue: valid,
-        index: Math.max(0, Math.min(safeIdx, valid.length - 1)),
-      };
-    } catch {
+      const indexRaw = readRaw(KEYS.LAST_INDEX);
+      return parseQueueSnapshot(
+        JSON.parse(raw),
+        indexRaw !== null ? indexRaw : 0,
+      );
+    } catch (err) {
+      warnDev("settings.getLastQueueSnapshot", err);
       return { queue: [], index: 0 };
     }
   },
@@ -187,11 +204,11 @@ export const settingsStorage = {
         clearTimeout(queuePersistTimer);
         queuePersistTimer = null;
       }
-      const { serialized, relativeIndex } = buildQueueWindow(queue, index);
-      writeRaw(KEYS.LAST_QUEUE, serialized);
-      writeRaw(KEYS.LAST_INDEX, String(relativeIndex));
-      lastSavedQueueRef = queue;
-    } catch {}
+      pendingQueueRef = null;
+      writeRaw(KEYS.LAST_QUEUE_SNAPSHOT, serializeQueueWindow(queue, index));
+    } catch (err) {
+      warnDev("settings.saveLastQueueSnapshot", err);
+    }
   },
   scheduleLastQueueSnapshot(queue: Track[], index: number): void {
     pendingQueueRef = queue;
@@ -204,26 +221,13 @@ export const settingsStorage = {
       pendingQueueRef = null;
       if (!targetQueue) return;
       try {
-        if (
-          targetQueue === lastSavedQueueRef &&
-          targetQueue.length > 0 &&
-          targetQueue.length <= MAX_QUEUE_SNAPSHOT_TRACKS
-        ) {
-          const safeIndex = Math.max(
-            0,
-            Math.min(targetIndex, targetQueue.length - 1),
-          );
-          writeRawAsync(KEYS.LAST_INDEX, String(safeIndex));
-          return;
-        }
-        const { serialized, relativeIndex } = buildQueueWindow(
-          targetQueue,
-          targetIndex,
+        writeRawAsync(
+          KEYS.LAST_QUEUE_SNAPSHOT,
+          serializeQueueWindow(targetQueue, targetIndex),
         );
-        writeRawAsync(KEYS.LAST_QUEUE, serialized);
-        writeRawAsync(KEYS.LAST_INDEX, String(relativeIndex));
-        lastSavedQueueRef = targetQueue;
-      } catch {}
+      } catch (err) {
+        warnDev("settings.scheduleLastQueueSnapshot", err);
+      }
     }, QUEUE_PERSIST_DEBOUNCE_MS);
   },
   getLastUpdateCheckAt(): number {

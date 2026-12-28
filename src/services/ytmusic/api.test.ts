@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as client from "./client";
-import { fetchHomeFeed, fetchMoodPlaylistOrBrowse } from "./api";
+import { refreshHomeFeed, fetchMoodPlaylistOrBrowse } from "./api";
 afterEach(() => {
   spies.splice(0).forEach((s) => s.mockRestore());
 });
@@ -17,7 +17,7 @@ describe("ytmusic api edge cases", () => {
         music: { getHomeFeed: async () => fakeFeed },
       } as unknown as Awaited<ReturnType<typeof client.getInnertube>>),
     );
-    const result = await fetchHomeFeed("Energize", true);
+    const result = await refreshHomeFeed("Energize");
     expect(result).toEqual({ sections: [], filters: [] });
   });
   test("fetchMoodPlaylistOrBrowse matches provided title instead of Chill and skips redirect when empty", async () => {
@@ -42,11 +42,15 @@ describe("ytmusic api edge cases", () => {
                     contents: [
                       {
                         button_text: "Chill",
-                        endpoint: { payload: { browseId: "VLchill", params: "p1" } },
+                        endpoint: {
+                          payload: { browseId: "VLchill", params: "p1" },
+                        },
                       },
                       {
                         button_text: "Party",
-                        endpoint: { payload: { browseId: "VLparty", params: "p2" } },
+                        endpoint: {
+                          payload: { browseId: "VLparty", params: "p2" },
+                        },
                       },
                     ],
                   },

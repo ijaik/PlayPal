@@ -88,6 +88,7 @@ const httpCalls: { url: string; options?: Record<string, unknown> }[] = [];
 const ytmCalls: { videoId: string; signal?: AbortSignal }[] = [];
 const extractCalls: string[] = [];
 let resetExtractorCalls = 0;
+let resetExtractorImpl: () => Promise<void> = async () => {};
 const expoFetchCalls: { url: string; options?: Record<string, unknown> }[] = [];
 let httpFetchImpl: (
   url: string,
@@ -185,12 +186,14 @@ mock.module("@/lib/query-client", () => ({
   },
   queryClient: { invalidateQueries: async () => {} },
 }));
+const {
+  createAbortError: realCreateAbortError,
+  createTimeoutError: realCreateTimeoutError,
+  fetchWithTimeout: realFetchWithTimeout,
+} = await import("@/lib/http");
 mock.module("@/lib/http", () => ({
-  createAbortError: (message = "Aborted") => {
-    const err = new Error(message);
-    err.name = "AbortError";
-    return err;
-  },
+  createAbortError: realCreateAbortError,
+  createTimeoutError: realCreateTimeoutError,
   fetchWithTimeout: (url: string, options?: Record<string, unknown>) => {
     httpCalls.push({ url, options });
     return httpFetchImpl(url, options);
@@ -215,6 +218,7 @@ mock.module("@modules/newpipe-extractor", () => ({
   },
   resetExtractor: async () => {
     resetExtractorCalls += 1;
+    await resetExtractorImpl();
   },
 }));
 mock.module("@/stores/use-library-store", () => ({
@@ -355,6 +359,7 @@ function resetSharedState() {
   ytmCalls.length = 0;
   extractCalls.length = 0;
   resetExtractorCalls = 0;
+  resetExtractorImpl = async () => {};
   expoFetchCalls.length = 0;
   fetchRadioCalls.length = 0;
   audioModeCalls.length = 0;
@@ -937,9 +942,12 @@ describe("AudioPlaybackController state machine", () => {
     const callbacks = makeCallbacks();
     playbackController.setCallbacks(callbacks);
     const track = makeTrack("ended-1");
-    expect(await playbackController.playTrack(track, "high", [], false)).toBe(
-      true,
-    );
+    expect(
+      await playbackController.playTrack(track, "high", {
+        upcomingTracks: [],
+        isLiked: false,
+      }),
+    ).toBe(true);
     const c = playbackController as unknown as Record<string, any>;
     player.status = {
       ...player.status,
@@ -964,7 +972,10 @@ describe("AudioPlaybackController state machine", () => {
   test("keeps doNotMixPersistent audio focus without switching to mixWithOthers", async () => {
     const track = makeTrack("focus-1");
     await seedOfflineDownload(track);
-    await playbackController.playTrack(track, "high", [], false);
+    await playbackController.playTrack(track, "high", {
+      upcomingTracks: [],
+      isLiked: false,
+    });
     player.status = { ...player.status, playing: false };
     player.blockNextPlay = true;
     playbackController.play();
@@ -1000,7 +1011,10 @@ describe("AudioPlaybackController state machine", () => {
       },
       bytes: async () => validM4a,
     });
-    await playbackController.playTrack(track, "high", [], false);
+    await playbackController.playTrack(track, "high", {
+      upcomingTracks: [],
+      isLiked: false,
+    });
     const c = playbackController as unknown as Record<string, any>;
     expect(c.cacheAttempts).toBe(0);
     expect(player.replaceUri()).toBe(cacheUri);
@@ -1046,7 +1060,10 @@ describe("AudioPlaybackController state machine", () => {
         makeFormat(videoId, 251, "https://stream/fresh-1-b"),
       ];
     };
-    await playbackController.playTrack(track, "high", [], false);
+    await playbackController.playTrack(track, "high", {
+      upcomingTracks: [],
+      isLiked: false,
+    });
     expect(player.replaceUri()).toBe("https://stream/fresh-1-a");
     await seedAudioCache(track);
     player.emitStatus({ error: "network failed", playing: false });
@@ -1582,14 +1599,14 @@ describe("Audit regression guards", () => {
     expect(memFs.memExists("file:///cache/stream-cache/temp.part")).toBe(true);
     expect(memFs.memExists("file:///cache/stream-cache/old.m4a")).toBe(true);
   });
-  test("cancelCacheJobs(false) preserves foreground aborts while cancelCacheJobs(true) cancels them", () => {
+  test("cancelCacheJobs preserves foreground aborts while cancelAllStreamJobs cancels them", () => {
     const fg = new AbortController();
     const startEpoch = cacheJobs.getForegroundEpoch();
     cacheJobs.trackForegroundAbort(fg);
-    cacheJobs.cancelCacheJobs(false);
+    cacheJobs.cancelCacheJobs();
     expect(fg.signal.aborted).toBe(false);
     expect(cacheJobs.getForegroundEpoch()).toBe(startEpoch);
-    cacheJobs.cancelCacheJobs(true);
+    cacheJobs.cancelAllStreamJobs();
     expect(fg.signal.aborted).toBe(true);
     expect(cacheJobs.getForegroundEpoch()).toBe(startEpoch + 1);
     cacheJobs.untrackForegroundAbort(fg);
@@ -1693,16 +1710,22 @@ describe("Audit regression guards", () => {
   test("failed playTrack clears stale player source and skips buffer fallback on no playable formats", async () => {
     const okTrack = makeTrack("prev-ok");
     await seedOfflineDownload(okTrack);
-    expect(await playbackController.playTrack(okTrack, "high", [], false)).toBe(
-      true,
-    );
+    expect(
+      await playbackController.playTrack(okTrack, "high", {
+        upcomingTracks: [],
+        isLiked: false,
+      }),
+    ).toBe(true);
     const badTrack = makeTrack("no-formats");
     extractImpl = async () => {
       throw new Error("no playable NewPipe formats");
     };
     const c = playbackController as unknown as Record<string, any>;
     expect(
-      playbackController.playTrack(badTrack, "high", [], false),
+      playbackController.playTrack(badTrack, "high", {
+        upcomingTracks: [],
+        isLiked: false,
+      }),
     ).rejects.toThrow("no playable NewPipe formats");
     expect(player.replaceCalls.at(-1)).toBeNull();
     expect(c.lockScreenBound).toBe(false);
@@ -2078,5 +2101,209 @@ describe("Performance audit regressions", () => {
     });
     await usePlayerStore.getState().playTrack(t2);
     expect(usePlayerStore.getState().originalQueue).toEqual(orig);
+  });
+  test("ignores stale extraction finishing after forceRefresh", async () => {
+    const realNow = Date.now;
+    Date.now = () => realNow() + 60_000;
+    try {
+      streamResolver.clearResolvedStreamCache();
+      let resolveOld!: (v: ReturnType<typeof makeFormat>[]) => void;
+      let call = 0;
+      extractImpl = async (videoId) => {
+        call++;
+        if (call === 1)
+          return new Promise((res) => {
+            resolveOld = res;
+          });
+        return [
+          {
+            ...makeFormat(videoId),
+            url: "https://example.com/fresh.m4a&expire=4102444800",
+          },
+        ];
+      };
+      const oldPromise = streamResolver.resolveAudioStream("race-1", "high", {
+        skipOffline: true,
+        skipCache: true,
+      });
+      await wait(5);
+      const fresh = await streamResolver.resolveAudioStream("race-1", "high", {
+        skipOffline: true,
+        skipCache: true,
+        forceRefresh: true,
+      });
+      resolveOld([
+        {
+          ...makeFormat("race-1"),
+          url: "https://example.com/stale.m4a&expire=4102444800",
+        },
+      ]);
+      await oldPromise;
+      const cached = await streamResolver.resolveAudioStream("race-1", "high", {
+        skipOffline: true,
+        skipCache: true,
+      });
+      expect(fresh.url).toContain("fresh.m4a");
+      expect(cached.url).toContain("fresh.m4a");
+    } finally {
+      Date.now = realNow;
+    }
+  });
+  test("resetStreamingSession returns false when resetExtractor throws", async () => {
+    const realNow = Date.now;
+    Date.now = () => realNow() + 600_000;
+    try {
+      resetExtractorImpl = async () => {
+        throw new Error("native reset failed");
+      };
+      expect(await streamResolver.resetStreamingSession()).toBe(false);
+    } finally {
+      Date.now = realNow;
+    }
+  });
+  test("caches recovered stream after auto-reset including on forceRefresh", async () => {
+    const realNow = Date.now;
+    const prevExtract = extractImpl;
+    const prevReset = resetExtractorImpl;
+    Date.now = () => realNow() + 1_200_000;
+    try {
+      streamResolver.clearResolvedStreamCache();
+      let calls = 0;
+      resetExtractorImpl = async () => {};
+      extractImpl = async (videoId) => {
+        calls++;
+        if (calls === 1) throw new Error("transient extractor failure");
+        return [
+          {
+            ...makeFormat(videoId),
+            url: "https://example.com/recovered.m4a&expire=4102444800",
+          },
+        ];
+      };
+      const first = await streamResolver.resolveAudioStream(
+        "recover-cache-1",
+        "high",
+        { skipOffline: true, skipCache: true, forceRefresh: true },
+      );
+      const second = await streamResolver.resolveAudioStream(
+        "recover-cache-1",
+        "high",
+        { skipOffline: true, skipCache: true },
+      );
+      expect(calls).toBe(2);
+      expect(first.url).toContain("recovered.m4a");
+      expect(second.url).toContain("recovered.m4a");
+    } finally {
+      extractImpl = prevExtract;
+      resetExtractorImpl = prevReset;
+      Date.now = realNow;
+    }
+  });
+  test("removeAllOfflineDownloads blocks concurrent download starts until wipe finishes", async () => {
+    const realNow = Date.now;
+    Date.now = () => realNow() + 60_000;
+    try {
+      const validM4a = new Uint8Array(2048);
+      validM4a.set([
+        0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20,
+      ]);
+      extractImpl = async (videoId) => [makeFormat(videoId)];
+      const baseFetch = async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-length": String(validM4a.byteLength) }),
+        bytes: async () => validM4a,
+      });
+      let releaseFirst!: () => void;
+      let first = true;
+      expoFetchImpl = async () => {
+        if (first) {
+          first = false;
+          await new Promise<void>((res) => {
+            releaseFirst = res;
+          });
+        }
+        return baseFetch();
+      };
+      const dl1 = downloads.downloadTrackOffline(makeTrack("clr-1"), "high");
+      await wait(10);
+      const clearPromise = downloads.removeAllOfflineDownloads();
+      const dl2 = downloads.downloadTrackOffline(makeTrack("clr-2"), "high");
+      releaseFirst();
+      await dl1.catch(() => {});
+      await Promise.all([clearPromise, dl2]);
+      expect(await db.getLocalDownloadUri("clr-2")).not.toBeNull();
+    } finally {
+      Date.now = realNow;
+    }
+  });
+  test("fetchWithTimeout rejects with TimeoutError and forwards upstream abort reason", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = ((_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(init.signal?.reason),
+          { once: true },
+        );
+      })) as typeof fetch;
+    try {
+      await expect(
+        realFetchWithTimeout("https://example.com/slow", {
+          timeoutMs: 15,
+        }),
+      ).rejects.toMatchObject({ name: "TimeoutError" });
+      const reason = realCreateTimeoutError("custom-reason");
+      const controller = new AbortController();
+      const pending = realFetchWithTimeout("https://example.com/abort", {
+        timeoutMs: 5000,
+        signal: controller.signal,
+      });
+      controller.abort(reason);
+      await expect(pending).rejects.toBe(reason);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+  test("checkAndPromptForUpdate handles 204 as none and cancels non-OK bodies", async () => {
+    let canceled = 0;
+    httpFetchImpl = async () => ({
+      response: {
+        ok: false,
+        status: 500,
+        body: {
+          cancel: async () => {
+            canceled += 1;
+          },
+        },
+        json: async () => ({}),
+      } as unknown as Response,
+      dispose: () => {},
+    });
+    const errOutcome = await checkAndPromptForUpdate({ force: true });
+    expect(errOutcome.status).toBe("error");
+    expect(canceled).toBe(1);
+    httpFetchImpl = async () => ({
+      response: {
+        ok: true,
+        status: 204,
+        body: { cancel: async () => {} },
+        json: async () => {
+          throw new Error("should not parse 204");
+        },
+      } as unknown as Response,
+      dispose: () => {},
+    });
+    const emptyOutcome = await checkAndPromptForUpdate({ force: true });
+    expect(emptyOutcome.status).toBe("none");
+  });
+  test("checkAndPromptForUpdate uses consistent wording for draft releases", async () => {
+    httpFetchImpl = async () =>
+      jsonResponse({ tag_name: "v9.9.9", draft: true }, 200);
+    const outcome = await checkAndPromptForUpdate({ force: true });
+    expect(outcome.status).toBe("up-to-date");
+    expect(useUiStore.getState().toast?.message).toContain(
+      "is the latest release.",
+    );
   });
 });

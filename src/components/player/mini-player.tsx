@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { AlertCircle, Pause, Play, SkipForward } from "lucide-react-native";
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import {
   GestureDetector,
@@ -10,34 +10,22 @@ import {
 } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
-  withSpring,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { ArtworkThumb } from "@/components/media/artwork-thumb";
 import { PressableScale } from "@/components/ui/pressable-scale";
+import { useHorizontalSkipGesture } from "@/hooks/use-horizontal-skip-gesture";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
+import { useProgressRatioSharedValue } from "@/hooks/use-progress-ratio";
 import { cn } from "@/lib/cn";
-import { project, rubberband, SPRING_SNAP } from "@/lib/motion";
+import { project } from "@/lib/motion";
 import { usePlayerStore } from "@/stores/use-player-store";
-import { useProgressStore } from "@/stores/use-progress-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 function MiniPlayerProgress() {
   const widthSV = useSharedValue(0);
-  const progressSV = useSharedValue(0);
-  useEffect(() => {
-    const sync = (s: { currentTime: number; duration: number }) => {
-      progressSV.set(
-        s.duration > 0
-          ? Math.min(1, Math.max(0, s.currentTime / s.duration))
-          : 0,
-      );
-    };
-    sync(useProgressStore.getState());
-    return useProgressStore.subscribe(sync);
-  }, [progressSV]);
+  const progressSV = useProgressRatioSharedValue();
   const barStyle = useAnimatedStyle(() => {
     const w = widthSV.get();
     const r = progressSV.get();
@@ -94,7 +82,6 @@ export function MiniPlayer() {
   const { isExpanded } = useLayoutMetrics();
   const { foreground, secondary, primaryForeground, onMedia, danger } =
     useThemeTokens();
-  const reduced = useReducedMotion();
   const dragX = useSharedValue(0);
   const openPlayer = useCallback(() => {
     router.navigate("/player");
@@ -105,23 +92,14 @@ export function MiniPlayer() {
   const handleSkipPrev = useCallback(() => {
     void skipPrevious();
   }, [skipPrevious]);
-  const swipePan = usePanGesture({
-    maxPointers: 1,
-    activeOffsetX: [-18, 18],
-    failOffsetY: [-14, 14],
-    onUpdate: (e) => {
-      if (!reduced) dragX.set(rubberband(e.translationX, 140, 0.5));
-    },
-    onDeactivate: (e) => {
-      const projected = e.translationX + project(e.velocityX, 0.99);
-      dragX.set(
-        reduced ? 0 : withSpring(0, { ...SPRING_SNAP, velocity: e.velocityX }),
-      );
-      if (e.canceled) return;
-      if (projected < -72 || e.translationX < -64) scheduleOnRN(handleSkipNext);
-      else if (projected > 72 || e.translationX > 64)
-        scheduleOnRN(handleSkipPrev);
-    },
+  const swipePan = useHorizontalSkipGesture({
+    dragX,
+    maxDrag: 140,
+    projectedThreshold: 72,
+    distanceThreshold: 64,
+    failOffsetY: 14,
+    onSkipNext: handleSkipNext,
+    onSkipPrev: handleSkipPrev,
   });
   const pullUpPan = usePanGesture({
     maxPointers: 1,

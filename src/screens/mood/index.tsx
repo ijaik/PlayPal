@@ -12,6 +12,7 @@ import {
   SkeletonBlock,
 } from "@/components/ui/primitives";
 import { ScreenShell } from "@/components/ui/screen-shell";
+import { CHARTS_BROWSE_ID } from "@/services/ytmusic/api";
 import { moodBrowseQueryOptions } from "@/services/ytmusic/queries";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
@@ -36,7 +37,7 @@ export default function MoodScreen() {
   const headerTitle = title || data?.title || "Explore";
   const screenOptions = useMemo(() => ({ title: headerTitle }), [headerTitle]);
   const sections = data?.sections ?? [];
-  const isCharts = resolvedBrowseId === "FEmusic_charts";
+  const isCharts = resolvedBrowseId === CHARTS_BROWSE_ID;
   return (
     <ScreenShell>
       <Stack.Screen options={screenOptions} />

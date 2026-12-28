@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { createAbortError, fetchWithTimeout } from "@/lib/http";
 import { isDeviceOffline } from "@/lib/network";
+import { GITHUB_REPO_URL } from "@/services/updates/release-utils";
 import { fetchYtmLyrics } from "@/services/ytmusic/api";
 import type { LyricsResult, Track } from "@/types/music";
 import {
@@ -8,15 +9,12 @@ import {
   cleanTrackTitleForLyrics,
   parseLrc,
 } from "./lrc-parser";
-const LYRICS_USER_AGENT = `PlayPal/${Constants.expoConfig?.version ?? "1.0.0"} (https://github.com/ijaik/PlayPal)`;
+const LYRICS_USER_AGENT = `PlayPal/${Constants.expoConfig?.version ?? "1.0.0"} (${GITHUB_REPO_URL})`;
 const MAX_LYRICS_CACHE_ENTRIES = 60;
 const DURATION_TOLERANCE_SEC = 10;
 type LrcLibApiItem = {
   id: number;
-  trackName?: string;
-  artistName?: string;
   duration?: number;
-  instrumental?: boolean;
   plainLyrics?: string | null;
   syncedLyrics?: string | null;
 };
@@ -50,6 +48,7 @@ async function fetchLrcJson<T>(
       if (response.status === 404) return null;
       throw new Error(`LRCLIB failed with status ${response.status}`);
     }
+    if (response.status === 204) return null;
     const json = (await response.json()) as T;
     if (signal?.aborted) throw createAbortError();
     return json;
@@ -137,7 +136,11 @@ async function resolveLyricsForTrack(
       }
     } catch (err) {
       if (signal?.aborted) throw err;
-      if (err instanceof Error && err.name === "AbortError") timedOut = true;
+      if (
+        err instanceof Error &&
+        (err.name === "TimeoutError" || err.name === "AbortError")
+      )
+        timedOut = true;
       else searchFailed = true;
     }
   }

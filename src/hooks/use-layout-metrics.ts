@@ -1,4 +1,5 @@
 import { useWindowDimensions } from "react-native";
+export const SIDE_RAIL_WIDTH = 88;
 export function useLayoutMetrics() {
   const { width, height, fontScale } = useWindowDimensions();
   const isExpanded = width >= 600;

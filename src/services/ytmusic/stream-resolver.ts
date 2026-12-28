@@ -3,6 +3,7 @@ import {
   resetExtractor,
   type NativeExtractedStream,
 } from "@modules/newpipe-extractor";
+import { warnDev } from "@/lib/dev-warn";
 import {
   getErrorCode,
   isDeviceOffline,
@@ -39,6 +40,7 @@ type CachedCandidateList = {
 };
 const STREAM_CACHE = new Map<string, CachedCandidateList>();
 const INFLIGHT_RESOLUTIONS = new Map<string, Promise<CachedCandidateList>>();
+const streamKeyEpochs = new Map<string, number>();
 const EXPIRY_SAFETY_BUFFER_MS = 5 * 60 * 1000;
 const HLS_MIME_TYPE = "application/x-mpegURL";
 const MAX_STREAM_CACHE_ENTRIES = 30;
@@ -59,8 +61,11 @@ export async function resetStreamingSession(): Promise<boolean> {
   onSessionReset?.();
   try {
     await resetExtractor();
-  } catch {}
-  return true;
+    return true;
+  } catch (err) {
+    warnDev("resetExtractor", err);
+    return false;
+  }
 }
 function toClientTag(item: NativeExtractedStream): string {
   if (item.deliveryMethod === "HLS") return "NEWPIPE-HLS";
@@ -92,13 +97,27 @@ function selectCandidate(
     contentLength: match.content_length,
   };
 }
+function bumpKeyEpoch(cacheKey: string): number {
+  const next = (streamKeyEpochs.get(cacheKey) ?? 0) + 1;
+  streamKeyEpochs.set(cacheKey, next);
+  return next;
+}
 export function clearCachedStream(videoId: string): void {
-  for (const key of STREAM_CACHE.keys())
-    if (key.startsWith(`${videoId}:`)) STREAM_CACHE.delete(key);
+  const keys = new Set([
+    ...STREAM_CACHE.keys(),
+    ...INFLIGHT_RESOLUTIONS.keys(),
+  ]);
+  for (const key of keys) {
+    if (key.startsWith(`${videoId}:`)) {
+      bumpKeyEpoch(key);
+      STREAM_CACHE.delete(key);
+    }
+  }
 }
 export function clearResolvedStreamCache(): void {
   streamCacheEpoch++;
   STREAM_CACHE.clear();
+  streamKeyEpochs.clear();
 }
 export async function resolveAudioStream(
   videoId: string,
@@ -144,10 +163,20 @@ export async function resolveAudioStream(
     ? undefined
     : INFLIGHT_RESOLUTIONS.get(cacheKey);
   if (!promise) {
-    const resolveEpoch = streamCacheEpoch;
-    promise = extractCandidates(videoId, quality)
-      .then((entry) => {
-        if (resolveEpoch === streamCacheEpoch) {
+    const resolveKeyEpoch = options?.forceRefresh
+      ? bumpKeyEpoch(cacheKey)
+      : (streamKeyEpochs.get(cacheKey) ?? 0);
+    promise = extractCandidatesWithReset(
+      videoId,
+      quality,
+      cacheKey,
+      resolveKeyEpoch,
+    )
+      .then(({ entry, epoch, keyEpoch }) => {
+        if (
+          epoch === streamCacheEpoch &&
+          keyEpoch === (streamKeyEpochs.get(cacheKey) ?? 0)
+        ) {
           STREAM_CACHE.set(cacheKey, entry);
           if (STREAM_CACHE.size > MAX_STREAM_CACHE_ENTRIES) {
             const oldestKey = STREAM_CACHE.keys().next().value;
@@ -169,10 +198,40 @@ export async function resolveAudioStream(
     `Unable to resolve audio stream for ${videoId} (no playable NewPipe formats)`,
   );
 }
+async function extractCandidatesWithReset(
+  videoId: string,
+  quality: StreamQualityPreference,
+  cacheKey: string,
+  initialKeyEpoch: number,
+): Promise<{ entry: CachedCandidateList; epoch: number; keyEpoch: number }> {
+  const initialEpoch = streamCacheEpoch;
+  try {
+    return {
+      entry: await extractCandidates(videoId, quality),
+      epoch: initialEpoch,
+      keyEpoch: initialKeyEpoch,
+    };
+  } catch (err) {
+    const code = getErrorCode(err);
+    if (
+      err instanceof OfflineNetworkError ||
+      code === "ERR_RECAPTCHA_429" ||
+      code === "ERR_CONTENT_UNAVAILABLE"
+    )
+      throw err;
+    if (!(await resetStreamingSession())) throw err;
+    const retryEpoch = streamCacheEpoch;
+    const retryKeyEpoch = streamKeyEpochs.get(cacheKey) ?? 0;
+    return {
+      entry: await extractCandidates(videoId, quality),
+      epoch: retryEpoch,
+      keyEpoch: retryKeyEpoch,
+    };
+  }
+}
 async function extractCandidates(
   videoId: string,
   quality: StreamQualityPreference,
-  allowResetRetry = true,
 ): Promise<CachedCandidateList> {
   if (Date.now() < rateLimitUntilMs) {
     const err = new Error("ERR_RECAPTCHA_429") as Error & { code?: string };
@@ -185,15 +244,8 @@ async function extractCandidates(
   } catch (err) {
     if (isNetworkError(err) || (await isDeviceOffline()))
       throw new OfflineNetworkError();
-    const code = getErrorCode(err);
-    if (code === "ERR_RECAPTCHA_429") {
+    if (getErrorCode(err) === "ERR_RECAPTCHA_429")
       rateLimitUntilMs = Date.now() + RATE_LIMIT_COOLDOWN_MS;
-      throw err;
-    }
-    if (allowResetRetry && code !== "ERR_CONTENT_UNAVAILABLE") {
-      const didReset = await resetStreamingSession();
-      if (didReset) return extractCandidates(videoId, quality, false);
-    }
     throw err;
   }
   const allCandidates: NativeCandidateFormat[] = rawStreams.map((item) => ({
@@ -217,7 +269,11 @@ async function extractCandidates(
   );
   const hlsStreams = allCandidates.filter((c) => c.deliveryMethod === "HLS");
   const candidates = [
-    ...pickCandidateFormats(adaptiveAudio, progressiveVideo, quality),
+    ...pickCandidateFormats({
+      adaptiveFormats: adaptiveAudio,
+      progressiveFormats: progressiveVideo,
+      quality,
+    }),
     ...hlsStreams,
   ];
   if (candidates.length === 0) {

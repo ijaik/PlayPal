@@ -14,7 +14,8 @@ import { stripPlaylistPrefix } from "@/services/ytmusic/mappers";
 import type { SearchFilter } from "@/types/music";
 export const ytmusicKeys = {
   all: ["ytmusic"] as const,
-  home: (filter: string | null) => ["ytmusic", "home", filter ?? "all"] as const,
+  home: (filter: string | null) =>
+    ["ytmusic", "home", filter ?? "all"] as const,
   explore: () => ["ytmusic", "explore"] as const,
   mood: (browseId: string, params?: string, title?: string) =>
     ["ytmusic", "mood", browseId, params ?? "", title ?? ""] as const,
@@ -31,7 +32,7 @@ export const ytmusicKeys = {
 export function homeFeedQueryOptions(filter: string | null) {
   return queryOptions({
     queryKey: ytmusicKeys.home(filter),
-    queryFn: () => fetchHomeFeed(filter, false),
+    queryFn: () => fetchHomeFeed(filter),
   });
 }
 export function exploreQueryOptions() {

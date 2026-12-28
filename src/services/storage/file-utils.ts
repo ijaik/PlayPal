@@ -1,9 +1,16 @@
 import { Directory, File } from "expo-file-system";
 export const MIN_VALID_AUDIO_BYTES = 1024;
-export function sanitizeId(id: string, allowDot = false): string {
-  return allowDot
-    ? id.replace(/[^a-zA-Z0-9._-]/g, "_")
-    : id.replace(/[^a-zA-Z0-9_-]/g, "_");
+export const NO_EXPIRY_MS = Number.MAX_SAFE_INTEGER;
+export const AUDIO_MIME_TYPES = [
+  "audio/mp4",
+  "video/mp4",
+  "audio/webm",
+] as const;
+export function sanitizeId(id: string): string {
+  return id.replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+export function sanitizeCacheKey(key: string): string {
+  return key.replace(/[^a-zA-Z0-9._-]/g, "_");
 }
 function extensionForMime(mimeType: string): string {
   if (mimeType.includes("webm") || mimeType.includes("opus")) return "webm";

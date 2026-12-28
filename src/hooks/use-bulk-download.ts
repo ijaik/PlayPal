@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { warnDev } from "@/lib/dev-warn";
 import { formatTrackCount } from "@/lib/format";
 import {
   useLibraryStore,
@@ -58,6 +59,13 @@ export function useBulkDownload(
           const ids = useLibraryStore.getState().downloadedIds;
           confirmDownload(all.filter((track) => !ids.has(track.videoId)));
         })
+        .catch((err) => {
+          warnDev("useBulkDownload.loadAll", err);
+          showToast({
+            message: "Unable to load all songs right now.",
+            tone: "error",
+          });
+        })
         .finally(() => setResolvingAll(false));
       return;
     }
@@ -69,6 +77,7 @@ export function useBulkDownload(
     loadAll,
     missingDownloads,
     resolvingAll,
+    showToast,
     unloadedCount,
   ]);
   return {

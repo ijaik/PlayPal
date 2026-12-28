@@ -1,4 +1,6 @@
+import { warnDev } from "@/lib/dev-warn";
 import { createAbortError } from "@/lib/http";
+import { getErrorCode, isNetworkError } from "@/lib/network";
 import type {
   AlbumDetails,
   ArtistDetails,
@@ -21,6 +23,8 @@ import {
   mapToTrack,
   stripPlaylistPrefix,
 } from "./mappers";
+export const CHARTS_BROWSE_ID = "FEmusic_charts";
+export const NEW_RELEASES_BROWSE_ID = "FEmusic_new_releases";
 const SEARCH_TYPE_MAP: Record<
   SearchFilter,
   "all" | "song" | "video" | "album" | "artist" | "playlist"
@@ -38,10 +42,6 @@ type YTMusicHomeFeed = Awaited<
 >;
 let cachedBaseHomeFeed: YTMusicHomeFeed | null = null;
 let cachedBaseHomeFeedAt = 0;
-export function clearHomeFeedCache(): void {
-  cachedBaseHomeFeed = null;
-  cachedBaseHomeFeedAt = 0;
-}
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -114,14 +114,10 @@ function unwrapParsedArray(value: unknown): unknown[] | null {
   }
   return null;
 }
-let inflightBaseHomeFeed: Promise<
-  Awaited<
-    ReturnType<Awaited<ReturnType<typeof getInnertube>>["music"]["getHomeFeed"]>
-  >
-> | null = null;
-export async function fetchHomeFeed(
-  filter?: string | null,
-  forceRefresh = false,
+let inflightBaseHomeFeed: Promise<YTMusicHomeFeed> | null = null;
+async function loadHomeFeed(
+  filter: string | null | undefined,
+  forceRefresh: boolean,
 ): Promise<{
   sections: HomeSection[];
   filters: string[];
@@ -156,7 +152,9 @@ export async function fetchHomeFeed(
   if (filter && filters.includes(filter)) {
     try {
       activeFeed = await baseFeed.applyFilter(filter);
-    } catch {
+    } catch (err) {
+      if (isNetworkError(err) || getErrorCode(err) === "ERR_RECAPTCHA_429")
+        throw err;
       cachedBaseHomeFeed = null;
       cachedBaseHomeFeedAt = 0;
       baseFeed = await yt.music.getHomeFeed();
@@ -173,19 +171,30 @@ export async function fetchHomeFeed(
     filters,
   };
 }
+export function fetchHomeFeed(filter?: string | null) {
+  return loadHomeFeed(filter, false);
+}
+export function refreshHomeFeed(filter?: string | null) {
+  return loadHomeFeed(filter, true);
+}
 export async function fetchExplore(): Promise<ExploreData> {
   const yt = await getInnertube();
   const explore = await yt.music.getExplore();
   return mapExplore(explore as unknown as Parameters<typeof mapExplore>[0]);
 }
-function extractRawBrowseSections(parsed: { contents?: unknown }): unknown[] {
-  const direct = unwrapParsedArray(parsed.contents);
-  if (direct && direct.length > 0) return direct;
+function unwrapBrowseListNode(parsed: {
+  contents?: unknown;
+}): Record<string, unknown> | null {
   const root = unwrapParsedNode(parsed.contents);
   const tabs = Array.isArray(root?.tabs) ? (root.tabs as unknown[]) : [];
   const tab = tabs.length > 0 ? unwrapParsedNode(tabs[0]) : null;
   const tabContent = tab ? unwrapParsedNode(tab.content) : null;
-  const listNode = tabContent ?? root;
+  return tabContent ?? root;
+}
+function extractRawBrowseSections(parsed: { contents?: unknown }): unknown[] {
+  const direct = unwrapParsedArray(parsed.contents);
+  if (direct && direct.length > 0) return direct;
+  const listNode = unwrapBrowseListNode(parsed);
   return (
     unwrapParsedArray(listNode?.contents) ??
     unwrapParsedArray(listNode?.items) ??
@@ -193,11 +202,7 @@ function extractRawBrowseSections(parsed: { contents?: unknown }): unknown[] {
   );
 }
 function extractSelectedChartRegion(parsed: { contents?: unknown }): string {
-  const root = unwrapParsedNode(parsed.contents);
-  const tabs = Array.isArray(root?.tabs) ? (root.tabs as unknown[]) : [];
-  const tab = tabs.length > 0 ? unwrapParsedNode(tabs[0]) : null;
-  const tabContent = tab ? unwrapParsedNode(tab.content) : null;
-  const listNode = tabContent ?? root;
+  const listNode = unwrapBrowseListNode(parsed);
   const headerNode = unwrapParsedNode(listNode?.header);
   const subheaders = [
     ...(unwrapParsedArray(headerNode?.sub_menu_items) ?? []),
@@ -235,12 +240,21 @@ function extractSelectedChartRegion(parsed: { contents?: unknown }): string {
   };
   return walk(subheaders) || walk(headerNode);
 }
-async function parseBrowseResponse(
-  data: unknown,
-  idPrefix: string,
-  fallbackTitle: string,
-  straplineOverride?: string,
-): Promise<{ title: string; sections: HomeSection[]; selectedRegion: string }> {
+async function parseBrowseResponse({
+  data,
+  idPrefix,
+  fallbackTitle,
+  straplineOverride,
+}: {
+  data: unknown;
+  idPrefix: string;
+  fallbackTitle: string;
+  straplineOverride?: string;
+}): Promise<{
+  title: string;
+  sections: HomeSection[];
+  selectedRegion: string;
+}> {
   const Parser = await getParser();
   const parsed = Parser.parseResponse(
     data as Parameters<typeof Parser.parseResponse>[0],
@@ -347,27 +361,31 @@ async function fetchChartsBrowse(
 ): Promise<{ title: string; sections: HomeSection[] }> {
   const [globalRes, localRes] = await Promise.allSettled([
     yt.actions.execute("/browse", {
-      browseId: "FEmusic_charts",
+      browseId: CHARTS_BROWSE_ID,
       formData: { selectedValues: ["ZZ"] },
       client: "YTMUSIC",
     }),
     yt.actions.execute("/browse", {
-      browseId: "FEmusic_charts",
+      browseId: CHARTS_BROWSE_ID,
       client: "YTMUSIC",
     }),
   ]);
   const globalParsed =
     globalRes.status === "fulfilled"
-      ? await parseBrowseResponse(
-          globalRes.value.data,
-          "charts-global",
-          "Charts",
-          "Global Charts",
-        )
+      ? await parseBrowseResponse({
+          data: globalRes.value.data,
+          idPrefix: "charts-global",
+          fallbackTitle: "Charts",
+          straplineOverride: "Global Charts",
+        })
       : null;
   const localRawParsed =
     localRes.status === "fulfilled"
-      ? await parseBrowseResponse(localRes.value.data, "charts-local", "Charts")
+      ? await parseBrowseResponse({
+          data: localRes.value.data,
+          idPrefix: "charts-local",
+          fallbackTitle: "Charts",
+        })
       : null;
   const localLabel =
     localRawParsed?.selectedRegion &&
@@ -408,7 +426,7 @@ export async function fetchMoodPlaylistOrBrowse(
   sections: HomeSection[];
 }> {
   const yt = await getInnertube();
-  if (browseId === "FEmusic_charts") return fetchChartsBrowse(yt);
+  if (browseId === CHARTS_BROWSE_ID) return fetchChartsBrowse(yt);
   let targetBrowseId = browseId;
   let targetParams = params;
   const trimmedTitle = title?.trim();
@@ -431,7 +449,11 @@ export async function fetchMoodPlaylistOrBrowse(
     params: targetParams,
     client: "YTMUSIC",
   });
-  const parsed = await parseBrowseResponse(response.data, "browse", "Browse");
+  const parsed = await parseBrowseResponse({
+    data: response.data,
+    idPrefix: "browse",
+    fallbackTitle: "Browse",
+  });
   return { title: parsed.title, sections: parsed.sections };
 }
 export async function fetchSearchSuggestions(
@@ -527,12 +549,15 @@ export async function fetchYtmLyrics(
   if (signal?.aborted) throw createAbortError();
   try {
     const yt = await getInnertube();
+    if (signal?.aborted) throw createAbortError();
     const shelf = await yt.music.getLyrics(videoId);
     if (signal?.aborted) throw createAbortError();
     const text = shelf?.description?.toString()?.trim();
     return text || null;
   } catch (err) {
-    if (err instanceof Error && err.name === "AbortError") throw err;
+    if (signal?.aborted || (err instanceof Error && err.name === "AbortError"))
+      throw err;
+    warnDev("fetchYtmLyrics", err);
     return null;
   }
 }

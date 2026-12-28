@@ -2,7 +2,7 @@
   "expo": {
     "name": "PlayPal",
     "slug": "PlayPal",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "platforms": ["android"],
     "orientation": "default",
     "icon": "./assets/icons/icon-light.png",

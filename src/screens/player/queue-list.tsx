@@ -53,6 +53,14 @@ import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
 const ROW_HEIGHT = 64;
 const LIST_BOTTOM_PADDING = 8;
+const LONG_PRESS_ACTIVATE_MS = 220;
+const DROP_ANIM_MS = 150;
+const SWIPE_REMOVE_ANIM_MS = 180;
+const SWIPE_SPRING_MS = 280;
+const ROW_SHIFT_ANIM_MS = 140;
+function getRowCardHeight(rowHeight: number): number {
+  return Math.max(48, rowHeight - 4);
+}
 type ScrollViewRef = ComponentRef<typeof GHScrollView>;
 type QueueScrollContextValue = {
   animatedScrollRef: AnimatedRef<ScrollViewRef>;
@@ -158,7 +166,7 @@ function QueueRowCard({
             }
           : undefined
       }
-      style={{ height: Math.max(48, rowHeight - 4) }}
+      style={{ height: getRowCardHeight(rowHeight) }}
       className={cn(
         "flex-row items-center gap-2.5 rounded-xl px-2.5",
         isGhost
@@ -328,21 +336,10 @@ export function QueueList({
   }, [stopAutoScroll, draggingIndexSV, targetIndexSV, dragViewportYSV]);
   const commitDragUI = useCallback(
     (from: number, to: number) => {
-      stopAutoScroll();
-      draggingIndexSV.set(-1);
-      targetIndexSV.set(-1);
-      dragViewportYSV.set(0);
-      setDragState(null);
-      setScrollLockedQueue(null);
+      cancelDragUI();
       onReorder(from, to);
     },
-    [
-      stopAutoScroll,
-      draggingIndexSV,
-      targetIndexSV,
-      dragViewportYSV,
-      onReorder,
-    ],
+    [cancelDragUI, onReorder],
   );
   const beginSwipeUI = useCallback((index: number) => {
     const currentQueue = queueRef.current;
@@ -357,13 +354,10 @@ export function QueueList({
   }, [swipedIndexSV, swipeCandidateSV]);
   const commitRemoveUI = useCallback(
     (index: number) => {
-      swipedIndexSV.set(-1);
-      swipeCandidateSV.set(-1);
-      setSwipedRow(null);
-      setScrollLockedQueue(null);
+      endSwipeUI();
       onRemove(index);
     },
-    [swipedIndexSV, swipeCandidateSV, onRemove],
+    [endSwipeUI, onRemove],
   );
   useLayoutEffect(() => {
     queueRef.current = queue;
@@ -392,7 +386,7 @@ export function QueueList({
   const dragPan = usePanGesture({
     enabled: queue.length > 1,
     maxPointers: 1,
-    activateAfterLongPress: 220,
+    activateAfterLongPress: LONG_PRESS_ACTIVATE_MS,
     failOffsetX: [-12, 12],
     failOffsetY: [-12, 12],
     onActivate: (e) => {
@@ -453,7 +447,7 @@ export function QueueList({
       dragViewportYSV.set(
         withTiming(
           destViewportY,
-          { duration: reducedMotion ? 0 : 150, easing: EASE_OUT },
+          { duration: reducedMotion ? 0 : DROP_ANIM_MS, easing: EASE_OUT },
           (finished) => {
             if (
               finished &&
@@ -520,7 +514,10 @@ export function QueueList({
         swipeXSV.set(
           withTiming(
             -width,
-            { duration: reducedMotion ? 0 : 180, easing: EASE_OUT },
+            {
+              duration: reducedMotion ? 0 : SWIPE_REMOVE_ANIM_MS,
+              easing: EASE_OUT,
+            },
             (finished) => {
               if (finished && swipedIndexSV.get() === idx) {
                 scheduleOnRN(commitRemoveUI, idx);
@@ -535,7 +532,7 @@ export function QueueList({
           withSpring(
             0,
             {
-              duration: 280,
+              duration: SWIPE_SPRING_MS,
               dampingRatio: 1,
               velocity: e.velocityX,
               reduceMotion: ReduceMotion.System,
@@ -722,21 +719,17 @@ const QueueRow = memo(function QueueRow({
     return 0;
   });
   useAnimatedReaction(
-    () => (draggingIndexSV.get() >= 0 ? targetShiftSV.get() : Number.NaN),
+    () => (draggingIndexSV.get() >= 0 ? targetShiftSV.get() : null),
     (next, prev) => {
-      if (
-        next === prev ||
-        (Number.isNaN(next) && (prev === null || Number.isNaN(prev)))
-      )
-        return;
-      if (Number.isNaN(next)) {
+      if (next === prev) return;
+      if (next === null) {
         shiftAnimSV.set(targetShiftSV.get());
         return;
       }
       shiftAnimSV.set(
         reducedMotion
           ? next
-          : withTiming(next, { duration: 140, easing: EASE_OUT }),
+          : withTiming(next, { duration: ROW_SHIFT_ANIM_MS, easing: EASE_OUT }),
       );
     },
   );
@@ -756,7 +749,7 @@ const QueueRow = memo(function QueueRow({
         ? interpolate(-swipeXSV.get(), [12, 72], [0, 1], Extrapolation.CLAMP)
         : 0,
   }));
-  const cardHeight = Math.max(48, rowHeight - 4);
+  const cardHeight = getRowCardHeight(rowHeight);
   return (
     <Animated.View
       style={[shiftStyle, { height: rowHeight }]}

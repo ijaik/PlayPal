@@ -40,25 +40,12 @@ import type { Track } from "@/types/music";
 type Collection = "liked" | "downloads" | "cached" | "history";
 type FolderPage = { tracks: Track[]; total: number; nextOffset: number };
 const PAGE_SIZE = 50;
-const META: Record<Collection, { title: string; empty: string }> = {
-  liked: {
-    title: "Liked Songs",
-    empty: "Tap the heart on any song to save it here.",
-  },
-  downloads: {
-    title: "Downloads",
-    empty: "Download songs from a song menu to play offline.",
-  },
-  cached: {
-    title: "Cached",
-    empty:
-      "Songs you stream while Audio Cache is on show up here for offline playback.",
-  },
-  history: { title: "History", empty: "Songs you play will show up here." },
-};
-const FETCHERS: Record<
+const COLLECTION_CONFIG: Record<
   Collection,
   {
+    title: string;
+    empty: string;
+    queryKey: readonly [string, Collection];
     page: (
       limit?: number,
       offset?: number,
@@ -67,10 +54,35 @@ const FETCHERS: Record<
     count: () => Promise<number>;
   }
 > = {
-  liked: { page: getLikedTracksPage, count: getLikedCount },
-  downloads: { page: getDownloadedTracksPage, count: getDownloadedCount },
-  cached: { page: getCachedTracksPage, count: getCachedTracksCount },
-  history: { page: getHistoryPage, count: getHistoryCount },
+  liked: {
+    title: "Liked Songs",
+    empty: "Tap the heart on any song to save it here.",
+    queryKey: libraryKeys.liked,
+    page: getLikedTracksPage,
+    count: getLikedCount,
+  },
+  downloads: {
+    title: "Downloads",
+    empty: "Download songs from a song menu to play offline.",
+    queryKey: libraryKeys.downloads,
+    page: getDownloadedTracksPage,
+    count: getDownloadedCount,
+  },
+  cached: {
+    title: "Cached",
+    empty:
+      "Songs you stream while Audio Cache is on show up here for offline playback.",
+    queryKey: libraryKeys.cached,
+    page: getCachedTracksPage,
+    count: getCachedTracksCount,
+  },
+  history: {
+    title: "History",
+    empty: "Songs you play will show up here.",
+    queryKey: libraryKeys.history,
+    page: getHistoryPage,
+    count: getHistoryCount,
+  },
 };
 const FolderTrackRow = memo(function FolderTrackRow({
   track,
@@ -96,18 +108,12 @@ export default function LibraryFolderScreen() {
   const params = useLocalSearchParams<{ collection?: string }>();
   const rawCollection = params.collection;
   const isValidCollection =
-    !rawCollection ||
-    rawCollection === "liked" ||
-    rawCollection === "downloads" ||
-    rawCollection === "cached" ||
-    rawCollection === "history";
+    !rawCollection || Object.hasOwn(COLLECTION_CONFIG, rawCollection);
   const collection: Collection =
-    rawCollection === "downloads" ||
-    rawCollection === "cached" ||
-    rawCollection === "history"
-      ? rawCollection
+    rawCollection && Object.hasOwn(COLLECTION_CONFIG, rawCollection)
+      ? (rawCollection as Collection)
       : "liked";
-  const meta = META[collection];
+  const meta = COLLECTION_CONFIG[collection];
   const [sortMode, setSortMode] = useState<TrackSortMode>("recent");
   const [sheetTrack, setSheetTrack] = useState<Track | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
@@ -119,17 +125,9 @@ export default function LibraryFolderScreen() {
   const playTrack = usePlayerStore((s) => s.playTrack);
   const playCollection = usePlayerStore((s) => s.playCollection);
   const screenOptions = useMemo(() => ({ title: meta.title }), [meta.title]);
-  const baseKey =
-    collection === "liked"
-      ? libraryKeys.liked
-      : collection === "downloads"
-        ? libraryKeys.downloads
-        : collection === "cached"
-          ? libraryKeys.cached
-          : libraryKeys.history;
   const pagedQueryKey = useMemo(
-    () => [...baseKey, sortMode] as const,
-    [baseKey, sortMode],
+    () => [...meta.queryKey, sortMode] as const,
+    [meta.queryKey, sortMode],
   );
   const pagedQuery = useInfiniteQuery({
     queryKey: pagedQueryKey,
@@ -142,10 +140,9 @@ export default function LibraryFolderScreen() {
       prevQuery,
     ) => (prevQuery?.queryKey[1] === collection ? prev : undefined),
     queryFn: async ({ pageParam }) => {
-      const fetcher = FETCHERS[collection];
       const [tracks, total] = await Promise.all([
-        fetcher.page(PAGE_SIZE, pageParam, sortMode),
-        pageParam === 0 ? fetcher.count() : Promise.resolve(-1),
+        meta.page(PAGE_SIZE, pageParam, sortMode),
+        pageParam === 0 ? meta.count() : Promise.resolve(-1),
       ]);
       return { tracks, total, nextOffset: pageParam + tracks.length };
     },
@@ -189,9 +186,8 @@ export default function LibraryFolderScreen() {
     if (pagedQuery.isPlaceholderData || !pagedQuery.hasNextPage)
       return tracksRef.current;
     try {
-      const fetcher = FETCHERS[collection];
-      const total = await fetcher.count();
-      const rows = await fetcher.page(Math.max(total, PAGE_SIZE), 0, sortMode);
+      const total = await meta.count();
+      const rows = await meta.page(Math.max(total, PAGE_SIZE), 0, sortMode);
       queryClient.setQueryData(pagedQueryKey, {
         pages: [{ tracks: rows, total: rows.length, nextOffset: rows.length }],
         pageParams: [0],
@@ -205,7 +201,7 @@ export default function LibraryFolderScreen() {
       return null;
     }
   }, [
-    collection,
+    meta,
     pagedQuery.hasNextPage,
     pagedQuery.isPlaceholderData,
     pagedQueryKey,
@@ -232,15 +228,20 @@ export default function LibraryFolderScreen() {
     },
     [playTrack],
   );
+  const playRequestRef = useRef(0);
+  useEffect(() => {
+    playRequestRef.current++;
+  }, [collection, sortMode]);
   const playFolder = useCallback(
-    (shuffle: boolean) => {
+    async (shuffle: boolean) => {
       if (!hasUnloaded) {
         void playCollection(tracksRef.current, shuffle);
         return;
       }
-      void loadAllPaged().then((all) => {
-        if (all && all.length > 0) void playCollection(all, shuffle);
-      });
+      const token = ++playRequestRef.current;
+      const all = await loadAllPaged();
+      if (token === playRequestRef.current && all && all.length > 0)
+        void playCollection(all, shuffle);
     },
     [hasUnloaded, loadAllPaged, playCollection],
   );

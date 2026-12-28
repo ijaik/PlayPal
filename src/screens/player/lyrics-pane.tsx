@@ -133,7 +133,7 @@ export function LyricsPane({
     if (active && autoSync && activeIndex >= 0 && lyrics?.synced)
       scrollToActive(activeIndex);
   }, [active, activeIndex, autoSync, lyrics?.synced, scrollToActive]);
-  useEffect(() => clearRetryTimer, [clearRetryTimer]);
+  useEffect(() => clearRetryTimer, [clearRetryTimer, lyrics?.videoId]);
   if (loading) {
     return (
       <View className="flex-1 items-center justify-center gap-2">
@@ -186,7 +186,7 @@ export function LyricsPane({
           )}
         />
         <FadeEdgeMask edge="bottom" color={background} height={36} />
-        {!autoSync ? (
+        {autoSync ? null : (
           <View className="absolute bottom-3 left-0 right-0 items-center">
             <PressableScale
               onPress={() => {
@@ -202,7 +202,7 @@ export function LyricsPane({
               </Text>
             </PressableScale>
           </View>
-        ) : null}
+        )}
       </View>
     );
   }

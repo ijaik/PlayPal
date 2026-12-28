@@ -1,14 +1,14 @@
 const GITHUB_OWNER = "ijaik";
 const GITHUB_REPO = "PlayPal";
 export const GITHUB_PROFILE_URL = `https://github.com/${GITHUB_OWNER}`;
-const GITHUB_REPO_URL = `${GITHUB_PROFILE_URL}/${GITHUB_REPO}`;
+export const GITHUB_REPO_URL = `${GITHUB_PROFILE_URL}/${GITHUB_REPO}`;
 export const GITHUB_LICENSE_URL = `${GITHUB_REPO_URL}/blob/main/LICENSE`;
 export const GITHUB_RELEASES_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 export const PLAYPAL_DOWNLOAD_URL = `https://${GITHUB_OWNER}.github.io/${GITHUB_REPO}/#download`;
 export const UPDATE_CHECK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+const MAX_RELEASE_NOTE_CHARS = 180;
 export type GitHubReleasePayload = {
   tag_name?: string;
-  name?: string;
   body?: string | null;
   draft?: boolean;
   prerelease?: boolean;
@@ -78,6 +78,8 @@ export function buildUpdateMessage(
     .trim();
   if (!cleaned) return header;
   const snippet =
-    cleaned.length > 180 ? `${cleaned.slice(0, 177).trimEnd()}...` : cleaned;
+    cleaned.length > MAX_RELEASE_NOTE_CHARS
+      ? `${cleaned.slice(0, MAX_RELEASE_NOTE_CHARS - 3).trimEnd()}...`
+      : cleaned;
   return `${header}\n\n${snippet}`;
 }

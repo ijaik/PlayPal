@@ -38,25 +38,25 @@ describe("Stream Resolver Helpers", () => {
         url: "itag18",
       },
     ];
-    const chunkedCandidates = pickCandidateFormats(
-      adaptive,
-      progressive,
-      "high",
-    );
+    const chunkedCandidates = pickCandidateFormats({
+      adaptiveFormats: adaptive,
+      progressiveFormats: progressive,
+      quality: "high",
+    });
     expect(chunkedCandidates.map((c) => c.url)).toEqual([
       "m4a",
       "opus",
       "itag18",
     ]);
-    const audioOnlyCandidates = pickCandidateFormats(
-      adaptive,
-      progressive,
-      "high",
-      new Set(["video/mp4"]),
-    );
+    const audioOnlyCandidates = pickCandidateFormats({
+      adaptiveFormats: adaptive,
+      progressiveFormats: progressive,
+      quality: "high",
+      excludeMimePrefixes: new Set(["video/mp4"]),
+    });
     expect(audioOnlyCandidates.map((c) => c.url)).toEqual(["m4a", "opus"]);
-    const trackPriorityCandidates = pickCandidateFormats(
-      [
+    const trackPriorityCandidates = pickCandidateFormats({
+      adaptiveFormats: [
         {
           has_audio: true,
           has_video: false,
@@ -82,9 +82,9 @@ describe("Stream Resolver Helpers", () => {
           isOriginalTrack: true,
         },
       ],
-      [],
-      "high",
-    );
+      progressiveFormats: [],
+      quality: "high",
+    });
     expect(trackPriorityCandidates.map((c) => c.url)).toEqual([
       "origM4a",
       "origOpus",
@@ -150,18 +150,20 @@ describe("Stream Resolver Helpers", () => {
         url: "hi",
       },
     ];
-    expect(pickCandidateFormats(formats, [], "medium").map((f) => f.url)).toEqual([
-      "mid",
-      "hi",
-      "saver",
-      "tiny",
-    ]);
-    expect(pickCandidateFormats(formats, [], "saver").map((f) => f.url)).toEqual([
-      "saver",
-      "mid",
-      "hi",
-      "tiny",
-    ]);
+    expect(
+      pickCandidateFormats({
+        adaptiveFormats: formats,
+        progressiveFormats: [],
+        quality: "medium",
+      }).map((f) => f.url),
+    ).toEqual(["mid", "hi", "saver", "tiny"]);
+    expect(
+      pickCandidateFormats({
+        adaptiveFormats: formats,
+        progressiveFormats: [],
+        quality: "saver",
+      }).map((f) => f.url),
+    ).toEqual(["saver", "mid", "hi", "tiny"]);
     const before = Date.now();
     expect(extractUrlExpiryMs("not a valid url")).toBeGreaterThan(before);
     expect(

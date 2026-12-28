@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { isDeviceOffline } from "@/lib/network";
+import { warnDev } from "@/lib/dev-warn";
+import { isDeviceOffline, getErrorCode, isNetworkError } from "@/lib/network";
 import { getKnownTrackIds, getTasteSeeds } from "@/services/storage/database";
 import { fetchUpNextRadio, searchMusic } from "@/services/ytmusic/api";
 import {
@@ -46,12 +47,15 @@ function pickDiverse(
   candidates: readonly Track[],
   excludedIds: ReadonlySet<string>,
 ): Track[] {
-  return diversifySurpriseQueue(
-    candidates,
-    excludedIds,
-    SURPRISE_QUEUE_LIMIT,
-    MAX_PER_ARTIST,
-  );
+  return diversifySurpriseQueue(candidates, excludedIds, {
+    limit: SURPRISE_QUEUE_LIMIT,
+    maxPerArtist: MAX_PER_ARTIST,
+  });
+}
+function handleCandidateError(context: string, err: unknown): void {
+  if (isNetworkError(err) || getErrorCode(err) === "ERR_RECAPTCHA_429")
+    throw err;
+  warnDev(context, err);
 }
 function collectPoolTracks(
   pool: Track[],
@@ -76,7 +80,9 @@ async function resolveFromTasteSeeds(
       const radio = await fetchUpNextRadio(seed.videoId);
       collectPoolTracks(pool, unheardIds, radio, excludedIds);
       if (unheardIds.size >= 24) break;
-    } catch {}
+    } catch (err) {
+      handleCandidateError("surprise.tasteSeed", err);
+    }
   }
   return pickDiverse(pool, excludedIds);
 }
@@ -97,12 +103,17 @@ async function resolveFromFollowedArtists(
       collectPoolTracks(pool, unheardIds, artist.topTracks, excludedIds);
       if (artist.topTracks[0]) {
         const radio = await fetchUpNextRadio(artist.topTracks[0].videoId).catch(
-          () => [],
+          (err) => {
+            handleCandidateError("surprise.artistRadio", err);
+            return [];
+          },
         );
         collectPoolTracks(pool, unheardIds, radio, excludedIds);
       }
       if (unheardIds.size >= 24) break;
-    } catch {}
+    } catch (err) {
+      handleCandidateError("surprise.followedArtist", err);
+    }
   }
   return pickDiverse(pool, excludedIds);
 }
@@ -119,29 +130,37 @@ async function resolveFromPlaylistIds(
       });
       const picked = pickDiverse(playlist.tracks, excludedIds);
       if (picked.length > 0) return picked;
-    } catch {}
+    } catch (err) {
+      handleCandidateError("surprise.playlist", err);
+    }
   }
   return [];
 }
-async function resolveFromSections(
+async function resolveTracksThenPlaylists(
   queryClient: QueryClient,
   sections: readonly HomeSection[],
   excludedIds: ReadonlySet<string>,
-  preferPlaylists = false,
 ): Promise<Track[]> {
-  const direct = () => pickDiverse(extractSectionTracks(sections), excludedIds);
-  const viaPlaylists = () =>
-    resolveFromPlaylistIds(
-      queryClient,
-      extractPlaylistIds(sections),
-      excludedIds,
-    );
-  if (preferPlaylists) {
-    const fromPlaylists = await viaPlaylists();
-    return fromPlaylists.length > 0 ? fromPlaylists : direct();
-  }
-  const directTracks = direct();
-  return directTracks.length > 0 ? directTracks : viaPlaylists();
+  const direct = pickDiverse(extractSectionTracks(sections), excludedIds);
+  if (direct.length > 0) return direct;
+  return resolveFromPlaylistIds(
+    queryClient,
+    extractPlaylistIds(sections),
+    excludedIds,
+  );
+}
+async function resolvePlaylistsThenTracks(
+  queryClient: QueryClient,
+  sections: readonly HomeSection[],
+  excludedIds: ReadonlySet<string>,
+): Promise<Track[]> {
+  const fromPlaylists = await resolveFromPlaylistIds(
+    queryClient,
+    extractPlaylistIds(sections),
+    excludedIds,
+  );
+  if (fromPlaylists.length > 0) return fromPlaylists;
+  return pickDiverse(extractSectionTracks(sections), excludedIds);
 }
 async function resolveFromHome(
   queryClient: QueryClient,
@@ -160,14 +179,22 @@ async function resolveFromHome(
         ...homeFeedQueryOptions(filter),
         staleTime: "static",
       });
-      const picked = await resolveFromSections(
-        queryClient,
-        filtered.sections,
-        excludedIds,
-        Math.random() < 0.5,
-      );
+      const picked =
+        Math.random() < 0.5
+          ? await resolvePlaylistsThenTracks(
+              queryClient,
+              filtered.sections,
+              excludedIds,
+            )
+          : await resolveTracksThenPlaylists(
+              queryClient,
+              filtered.sections,
+              excludedIds,
+            );
       if (picked.length > 0) return picked;
-    } catch {}
+    } catch (err) {
+      handleCandidateError("surprise.homeFilter", err);
+    }
   }
   return [];
 }
@@ -179,7 +206,7 @@ async function tryExploreStrategy(
 ): Promise<Track[]> {
   if (strategy === "mood" && explore?.moods.length) {
     const moodsWithIds = shuffledCopy(
-      explore.moods.filter((m) => Boolean(m.browseId)),
+      explore.moods.filter((mood) => Boolean(mood.browseId)),
     );
     for (const mood of moodsWithIds.slice(0, 2)) {
       try {
@@ -193,15 +220,16 @@ async function tryExploreStrategy(
           excludedIds,
         );
         if (picked.length > 0) return picked;
-      } catch {}
+      } catch (err) {
+        handleCandidateError("surprise.mood", err);
+      }
     }
   }
   if (strategy === "explore" && explore?.sections.length)
-    return resolveFromSections(
+    return resolvePlaylistsThenTracks(
       queryClient,
       explore.sections,
       excludedIds,
-      true,
     );
   return [];
 }
@@ -211,7 +239,10 @@ async function resolveFromExploreFallback(
 ): Promise<Track[]> {
   const explore = await queryClient
     .query({ ...exploreQueryOptions(), staleTime: "static" })
-    .catch(() => null);
+    .catch((err) => {
+      handleCandidateError("surprise.explore", err);
+      return null;
+    });
   for (const strategy of shuffledCopy(["mood", "explore"] as const)) {
     const picked = await tryExploreStrategy(
       strategy,
@@ -226,18 +257,23 @@ async function resolveFromExploreFallback(
       const searched = await searchMusic(query, "songs");
       const picked = pickDiverse(searched.tracks, excludedIds);
       if (picked.length > 0) return picked;
-    } catch {}
+    } catch (err) {
+      handleCandidateError("surprise.fallbackSearch", err);
+    }
   }
   return [];
 }
-let inflightSurprise: Promise<Track[]> | null = null;
-export function discoverSurpriseQueue(params: {
+type DiscoverSurpriseParams = {
   queryClient: QueryClient;
   homeFilters: readonly string[];
   homeSections: readonly HomeSection[];
   queue: readonly Track[];
   currentTrackId?: string | null;
-}): Promise<Track[]> {
+};
+let inflightSurprise: Promise<Track[]> | null = null;
+export function discoverSurpriseQueue(
+  params: DiscoverSurpriseParams,
+): Promise<Track[]> {
   if (inflightSurprise) return inflightSurprise;
   const pending = runDiscoverSurpriseQueue(params).finally(() => {
     if (inflightSurprise === pending) inflightSurprise = null;
@@ -245,13 +281,9 @@ export function discoverSurpriseQueue(params: {
   inflightSurprise = pending;
   return pending;
 }
-async function runDiscoverSurpriseQueue(params: {
-  queryClient: QueryClient;
-  homeFilters: readonly string[];
-  homeSections: readonly HomeSection[];
-  queue: readonly Track[];
-  currentTrackId?: string | null;
-}): Promise<Track[]> {
+async function runDiscoverSurpriseQueue(
+  params: DiscoverSurpriseParams,
+): Promise<Track[]> {
   if (await isDeviceOffline())
     throw new Error(
       "You are offline. Connect to the internet to discover new music.",

@@ -52,6 +52,8 @@ import { getCachedEntry } from "@/services/storage/audio-cache";
 import { getLocalDownloadUri } from "@/services/storage/database";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
+import { warnDev } from "@/lib/dev-warn";
+import { startDownloadWithToast } from "@/lib/track-actions";
 import { useUiStore } from "@/stores/use-ui-store";
 import { useThemeTokens } from "@/theme/tokens";
 import type { Track } from "@/types/music";
@@ -131,10 +133,9 @@ function TrackActionSheetBody({
   const [view, setView] = useState<"actions" | "playlists" | "artists">(
     "actions",
   );
-  const [lastVideoId, setLastVideoId] = useState<string>(activeTrack.videoId);
   const newPlaylistState = useNativeState("");
   const submittingRef = useRef(false);
-  const sessionRef = useRef(0);
+  const sessionRef = useRef<{ active: boolean }>({ active: false });
   const [submitting, setSubmitting] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [cachedVideoId, setCachedVideoId] = useState<string | null>(null);
@@ -142,21 +143,12 @@ function TrackActionSheetBody({
     videoId: string;
     uri: string;
   } | null>(null);
-  if (activeTrack.videoId !== lastVideoId) {
-    setLastVideoId(activeTrack.videoId);
-    setView("actions");
-    setSubmitting(false);
-    setInlineError(null);
-    setCachedVideoId(null);
-    setDownloadedUri(null);
-  }
   const isLiked = useLibraryStore((s) => s.likedIds.has(activeTrack.videoId));
   const localPlaylists = useLibraryStore((s) => s.localPlaylists);
   const isDownloaded = useLibraryStore((s) =>
     s.downloadedIds.has(activeTrack.videoId),
   );
   const toggleLike = useLibraryStore((s) => s.toggleLike);
-  const startDownload = useLibraryStore((s) => s.startDownload);
   const deleteDownload = useLibraryStore((s) => s.deleteDownload);
   const removeCachedTrack = useLibraryStore((s) => s.removeCachedTrack);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
@@ -167,51 +159,69 @@ function TrackActionSheetBody({
   const startRadioFromTrack = usePlayerStore((s) => s.startRadioFromTrack);
   const showToast = useUiStore((s) => s.showToast);
   const tokens = useThemeTokens();
+  const [prevVideoId, setPrevVideoId] = useState(activeTrack.videoId);
+  if (activeTrack.videoId !== prevVideoId) {
+    setPrevVideoId(activeTrack.videoId);
+    setView("actions");
+    setInlineError(null);
+    setSubmitting(false);
+  }
   useEffect(() => {
-    sessionRef.current++;
-    if (!visible) return;
-    let active = true;
-    void getCachedEntry(activeTrack.videoId)
-      .then((entry) => {
-        if (active) setCachedVideoId(entry ? activeTrack.videoId : null);
-      })
-      .catch(() => {
-        if (active) setCachedVideoId(null);
-      });
+    const session = { active: true };
+    sessionRef.current = session;
+    submittingRef.current = false;
+    if (!visible)
+      return () => {
+        session.active = false;
+      };
+    void getCachedEntry(activeTrack.videoId).then((entry) => {
+      if (session.active) setCachedVideoId(entry ? activeTrack.videoId : null);
+    });
     void getLocalDownloadUri(activeTrack.videoId)
       .then((uri) => {
-        if (active)
+        if (session.active)
           setDownloadedUri(uri ? { videoId: activeTrack.videoId, uri } : null);
       })
-      .catch(() => {
-        if (active) setDownloadedUri(null);
+      .catch((err) => {
+        warnDev("trackActionSheet.getLocalDownloadUri", err);
+        if (session.active) setDownloadedUri(null);
       });
     return () => {
-      active = false;
+      session.active = false;
     };
   }, [visible, activeTrack.videoId]);
   const isCached = cachedVideoId === activeTrack.videoId;
   const linkedArtists = activeTrack.artists.filter(
     (a): a is { id: string; name: string } => Boolean(a.id),
   );
+  const navigateTo = (pathname: "/artist/[id]" | "/album/[id]", id: string) =>
+    onNavigate(() => {
+      onBeforeNavigate?.();
+      router.push({ pathname, params: { id } });
+    });
   const runPlaylistMutation = async (
     work: () => Promise<string>,
     fallbackError: string,
   ) => {
     if (submittingRef.current) return;
-    const currentSession = sessionRef.current;
+    const session = sessionRef.current;
     submittingRef.current = true;
     setSubmitting(true);
     setInlineError(null);
     try {
       const successMessage = await work();
-      if (currentSession === sessionRef.current) onClose();
+      if (session.active) onClose();
       showToast({ message: successMessage, tone: "success" });
-    } catch {
-      if (currentSession === sessionRef.current) setInlineError(fallbackError);
+    } catch (err) {
+      if (session.active)
+        setInlineError(
+          err instanceof Error && err.message ? err.message : fallbackError,
+        );
     } finally {
-      submittingRef.current = false;
-      if (currentSession === sessionRef.current) setSubmitting(false);
+      if (session.active) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
   };
   const handleCreateAndAdd = () => {
@@ -285,111 +295,26 @@ function TrackActionSheetBody({
         </Row>
         <HorizontalDivider color={tokens.border} />
         {view === "playlists" ? (
-          <Column
-            verticalArrangement={{ spacedBy: 12 }}
-            modifiers={[
-              fillMaxWidth(),
-              paddingAll(16),
-              scrollDismissesKeyboard(),
-              verticalScroll(),
-            ]}
-          >
-            <Text
-              color={tokens.foreground}
-              style={{ typography: "titleSmall", fontWeight: "700" }}
-            >
-              Add to Local Playlist
-            </Text>
-            <Row
-              horizontalArrangement={{ spacedBy: 8 }}
-              verticalAlignment="center"
-              modifiers={[fillMaxWidth()]}
-            >
-              <OutlinedTextField
-                value={newPlaylistState}
-                singleLine
-                keyboardOptions={{ imeAction: "done" }}
-                keyboardActions={{ onDone: handleCreateAndAdd }}
-                colors={composeFieldColors(tokens)}
-                modifiers={[weight(1)]}
-              >
-                <OutlinedTextField.Placeholder>
-                  <Text color={tokens.muted}>New playlist name...</Text>
-                </OutlinedTextField.Placeholder>
-              </OutlinedTextField>
-              <Button
-                enabled={!submitting}
-                onClick={handleCreateAndAdd}
-                colors={{
-                  containerColor: tokens.primary,
-                  contentColor: tokens.primaryForeground,
-                }}
-              >
-                <Text style={{ fontWeight: "700" }}>
-                  {submitting ? "Saving..." : "Create"}
-                </Text>
-              </Button>
-            </Row>
-            {inlineError ? (
-              <Text color={tokens.error} style={{ typography: "bodySmall" }}>
-                {inlineError}
-              </Text>
-            ) : null}
-            {localPlaylists.map((pl) => (
-              <PlaylistRow
-                key={pl.id}
-                name={pl.name}
-                trackCount={pl.trackCount}
-                enabled={!submitting}
-                containerColor={tokens.surfaceElevated}
-                contentColor={tokens.foreground}
-                mutedColor={tokens.muted}
-                onPress={() => handleAddExisting(pl.id, pl.name)}
-              />
-            ))}
-            <TextButton
-              enabled={!submitting}
-              onClick={() => {
-                setInlineError(null);
-                setView("actions");
-              }}
-              colors={{ contentColor: tokens.secondary }}
-              modifiers={[fillMaxWidth()]}
-            >
-              <Text>Back to actions</Text>
-            </TextButton>
-          </Column>
+          <PlaylistPickerView
+            newPlaylistState={newPlaylistState}
+            submitting={submitting}
+            inlineError={inlineError}
+            localPlaylists={localPlaylists}
+            tokens={tokens}
+            onCreateAndAdd={handleCreateAndAdd}
+            onSelectPlaylist={handleAddExisting}
+            onBack={() => {
+              setInlineError(null);
+              setView("actions");
+            }}
+          />
         ) : view === "artists" ? (
-          <Column
-            verticalArrangement={{ spacedBy: 4 }}
-            modifiers={[fillMaxWidth(), padding(0, 8, 0, 8), verticalScroll()]}
-          >
-            {linkedArtists.map((artist) => (
-              <SheetActionRow
-                key={artist.id}
-                icon={<UserRound size={20} color={tokens.secondary} />}
-                label={artist.name}
-                textColor={tokens.foreground}
-                surfaceColor={tokens.surface}
-                onPress={() =>
-                  onNavigate(() => {
-                    onBeforeNavigate?.();
-                    router.push({
-                      pathname: "/artist/[id]",
-                      params: { id: artist.id },
-                    });
-                  })
-                }
-              />
-            ))}
-            <TextButton
-              onClick={() => setView("actions")}
-              colors={{ contentColor: tokens.secondary }}
-              modifiers={[fillMaxWidth()]}
-            >
-              <Text>Back to actions</Text>
-            </TextButton>
-          </Column>
+          <ArtistPickerView
+            artists={linkedArtists}
+            tokens={tokens}
+            onSelectArtist={(id) => navigateTo("/artist/[id]", id)}
+            onBack={() => setView("actions")}
+          />
         ) : (
           <Column modifiers={[fillMaxWidth(), verticalScroll()]}>
             <SheetActionRow
@@ -554,7 +479,13 @@ function TrackActionSheetBody({
               surfaceColor={tokens.surface}
               onPress={() => {
                 onClose();
-                void shareTrack(activeTrack).catch(() => {});
+                void shareTrack(activeTrack).catch((err) => {
+                  warnDev("trackActionSheet.share", err);
+                  showToast({
+                    message: "Unable to share song.",
+                    tone: "error",
+                  });
+                });
               }}
             />
             {onOpenSleepTimer ? (
@@ -614,21 +545,7 @@ function TrackActionSheetBody({
                 surfaceColor={tokens.surface}
                 onPress={() => {
                   onClose();
-                  showToast({
-                    message: "Downloading for offline...",
-                    tone: "info",
-                  });
-                  void startDownload(activeTrack).then((result) => {
-                    if (result.ok && !result.skipped) {
-                      showToast({
-                        message: "Downloaded for offline",
-                        tone: "success",
-                      });
-                      return;
-                    }
-                    if (result.error)
-                      showToast({ message: result.error, tone: "error" });
-                  });
+                  void startDownloadWithToast(activeTrack);
                 }}
               />
             )}
@@ -665,16 +582,7 @@ function TrackActionSheetBody({
                 label={`Go to Artist (${linkedArtists[0].name})`}
                 textColor={tokens.foreground}
                 surfaceColor={tokens.surface}
-                onPress={() => {
-                  const id = linkedArtists[0].id;
-                  onNavigate(() => {
-                    onBeforeNavigate?.();
-                    router.push({
-                      pathname: "/artist/[id]",
-                      params: { id },
-                    });
-                  });
-                }}
+                onPress={() => navigateTo("/artist/[id]", linkedArtists[0].id)}
               />
             ) : linkedArtists.length > 1 ? (
               <SheetActionRow
@@ -709,14 +617,7 @@ function TrackActionSheetBody({
                 surfaceColor={tokens.surface}
                 onPress={() => {
                   const id = activeTrack.album?.id;
-                  if (!id) return;
-                  onNavigate(() => {
-                    onBeforeNavigate?.();
-                    router.push({
-                      pathname: "/album/[id]",
-                      params: { id },
-                    });
-                  });
+                  if (id) navigateTo("/album/[id]", id);
                 }}
               />
             ) : null}
@@ -724,6 +625,135 @@ function TrackActionSheetBody({
         )}
       </Column>
     </ComposeModalSheet>
+  );
+}
+function PlaylistPickerView({
+  newPlaylistState,
+  submitting,
+  inlineError,
+  localPlaylists,
+  tokens,
+  onCreateAndAdd,
+  onSelectPlaylist,
+  onBack,
+}: {
+  newPlaylistState: ReturnType<typeof useNativeState<string>>;
+  submitting: boolean;
+  inlineError: string | null;
+  localPlaylists: { id: number; name: string; trackCount: number }[];
+  tokens: ReturnType<typeof useThemeTokens>;
+  onCreateAndAdd: () => void;
+  onSelectPlaylist: (id: number, name: string) => void;
+  onBack: () => void;
+}) {
+  return (
+    <Column
+      verticalArrangement={{ spacedBy: 12 }}
+      modifiers={[
+        fillMaxWidth(),
+        paddingAll(16),
+        scrollDismissesKeyboard(),
+        verticalScroll(),
+      ]}
+    >
+      <Text
+        color={tokens.foreground}
+        style={{ typography: "titleSmall", fontWeight: "700" }}
+      >
+        Add to Local Playlist
+      </Text>
+      <Row
+        horizontalArrangement={{ spacedBy: 8 }}
+        verticalAlignment="center"
+        modifiers={[fillMaxWidth()]}
+      >
+        <OutlinedTextField
+          value={newPlaylistState}
+          singleLine
+          keyboardOptions={{ imeAction: "done" }}
+          keyboardActions={{ onDone: onCreateAndAdd }}
+          colors={composeFieldColors(tokens)}
+          modifiers={[weight(1)]}
+        >
+          <OutlinedTextField.Placeholder>
+            <Text color={tokens.muted}>New playlist name...</Text>
+          </OutlinedTextField.Placeholder>
+        </OutlinedTextField>
+        <Button
+          enabled={!submitting}
+          onClick={onCreateAndAdd}
+          colors={{
+            containerColor: tokens.primary,
+            contentColor: tokens.primaryForeground,
+          }}
+        >
+          <Text style={{ fontWeight: "700" }}>
+            {submitting ? "Saving..." : "Create"}
+          </Text>
+        </Button>
+      </Row>
+      {inlineError ? (
+        <Text color={tokens.error} style={{ typography: "bodySmall" }}>
+          {inlineError}
+        </Text>
+      ) : null}
+      {localPlaylists.map((playlist) => (
+        <PlaylistRow
+          key={playlist.id}
+          name={playlist.name}
+          trackCount={playlist.trackCount}
+          enabled={!submitting}
+          containerColor={tokens.surfaceElevated}
+          contentColor={tokens.foreground}
+          mutedColor={tokens.muted}
+          onPress={() => onSelectPlaylist(playlist.id, playlist.name)}
+        />
+      ))}
+      <TextButton
+        enabled={!submitting}
+        onClick={onBack}
+        colors={{ contentColor: tokens.secondary }}
+        modifiers={[fillMaxWidth()]}
+      >
+        <Text>Back to actions</Text>
+      </TextButton>
+    </Column>
+  );
+}
+function ArtistPickerView({
+  artists,
+  tokens,
+  onSelectArtist,
+  onBack,
+}: {
+  artists: { id: string; name: string }[];
+  tokens: ReturnType<typeof useThemeTokens>;
+  onSelectArtist: (id: string) => void;
+  onBack: () => void;
+}) {
+  return (
+    <Column
+      verticalArrangement={{ spacedBy: 4 }}
+      modifiers={[fillMaxWidth(), padding(0, 8, 0, 8), verticalScroll()]}
+    >
+      {artists.map((artist) => (
+        <SheetActionRow
+          key={artist.id}
+          icon={<UserRound size={20} color={tokens.secondary} />}
+          label={artist.name}
+          textColor={tokens.foreground}
+          surfaceColor={tokens.surface}
+          onPress={() => onSelectArtist(artist.id)}
+        />
+      ))}
+      <TextButton
+        onClick={onBack}
+        colors={{ contentColor: tokens.secondary }}
+        modifiers={[fillMaxWidth()]}
+      >
+        <Text>Back to actions</Text>
+      </TextButton>
+    </Column>
   );
 }
 function PlaylistRow({

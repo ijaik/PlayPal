@@ -6,10 +6,12 @@ import {
   getCachedEntry,
 } from "@/services/storage/audio-cache";
 import {
+  AUDIO_MIME_TYPES,
   buildAudioFile,
   ensureSubdir,
   isValidAudioFile,
   MIN_VALID_AUDIO_BYTES,
+  NO_EXPIRY_MS,
   pruneDirectoryByMaxFiles,
   safeDeleteFile,
   sanitizeId,
@@ -26,13 +28,14 @@ import type {
 } from "@/types/music";
 import {
   cacheTrackAudio as runCacheTrackAudio,
+  cancelAllStreamJobs,
   cancelCacheJobs,
   getForegroundEpoch,
   hasActiveCacheJobs,
   trackForegroundAbort,
   untrackForegroundAbort,
 } from "./cache-jobs";
-import { writeChunkedStreamToFile } from "./chunked-writer";
+import { ChunkStreamError, writeChunkedStreamToFile } from "./chunked-writer";
 import {
   cleanupStaleDownloads,
   clearAllDownloadsRecords,
@@ -50,6 +53,7 @@ const BOOT_TIME = Date.now();
 const OFFLINE_DOWNLOAD_JOBS = new Map<string, Promise<string>>();
 const OFFLINE_DOWNLOAD_ABORTS = new Map<string, AbortController>();
 let offlineDownloadEpoch = 0;
+let clearingOfflinePromise: Promise<void> | null = null;
 let getActiveStreamUri: () => string | null = () => null;
 let onLocalAudioRemoved: ((videoId?: string) => void) | null = null;
 export function setActiveStreamUriProvider(
@@ -77,23 +81,54 @@ export function evictCachedStream(videoId: string): void {
   STREAM_CACHE_META.delete(videoId);
   try {
     const dir = ensureSubdir(Paths.cache, "stream-cache");
-    for (const mime of ["audio/mp4", "video/mp4", "audio/webm"])
+    for (const mime of AUDIO_MIME_TYPES)
       safeDeleteFile(buildAudioFile(dir, videoId, mime));
   } catch {}
 }
-async function resolveAndWriteWithRetry(
+async function commitCompletedDownload(
   videoId: string,
-  quality: StreamQualityPreference,
-  dir: Directory,
-  excludeClients?: string[],
+  localUri: string,
+  mimeType: string,
+  sizeBytes: number,
+): Promise<string> {
+  await saveDownloadRecord({
+    videoId,
+    localUri,
+    mimeType,
+    sizeBytes,
+    status: "completed",
+    progress: 1,
+    downloadedAt: Date.now(),
+  });
+  return localUri;
+}
+type ResolveAndWriteOptions = {
+  videoId: string;
+  quality: StreamQualityPreference;
+  dir: Directory;
+  excludeClients?: string[];
   onTargetChosen?: (
     targetFile: File,
     resolved: ResolvedStream,
-  ) => Promise<void>,
-  excludeMimePrefixes?: string[],
-  isCancelled?: () => boolean,
-  signal?: AbortSignal,
-): Promise<{ targetFile: File; resolved: ResolvedStream; sizeBytes: number }> {
+  ) => Promise<void>;
+  excludeMimePrefixes?: string[];
+  isCancelled?: () => boolean;
+  signal?: AbortSignal;
+};
+async function resolveAndWriteWithRetry({
+  videoId,
+  quality,
+  dir,
+  excludeClients,
+  onTargetChosen,
+  excludeMimePrefixes,
+  isCancelled,
+  signal,
+}: ResolveAndWriteOptions): Promise<{
+  targetFile: File;
+  resolved: ResolvedStream;
+  sizeBytes: number;
+}> {
   const failedClients = new Set<string>(excludeClients ?? []);
   const maxAttempts = 6;
   let lastErr: unknown;
@@ -120,9 +155,7 @@ async function resolveAndWriteWithRetry(
       lastTargetUri = targetFile.uri;
       await onTargetChosen(targetFile, resolved);
     }
-    let retriedSameStream = false;
-    let failedForStream = false;
-    while (!failedForStream) {
+    for (let streamTry = 0; streamTry < 2; streamTry++) {
       if (isCancelled?.() || signal?.aborted)
         throw createAbortError("Cancelled");
       safeDeleteFile(partFile);
@@ -143,18 +176,17 @@ async function resolveAndWriteWithRetry(
         lastErr = err;
         safeDeleteFile(partFile);
         if (err instanceof Error && err.name === "AbortError") throw err;
-        const httpStatus = (err as Error & { httpStatus?: number })?.httpStatus;
-        if (httpStatus === 401) throw err;
-        const invalidHeader =
-          err instanceof Error &&
-          err.message.includes("Invalid audio container header");
-        if (!retriedSameStream && httpStatus === undefined && !invalidHeader) {
-          retriedSameStream = true;
+        const streamErr = err instanceof ChunkStreamError ? err : null;
+        if (streamErr?.httpStatus === 401) throw err;
+        if (
+          streamTry === 0 &&
+          streamErr?.httpStatus === undefined &&
+          !streamErr?.invalidHeader
+        )
           continue;
-        }
         failedClients.add(resolved.clientUsed);
         clearCachedStream(videoId);
-        failedForStream = true;
+        break;
       }
     }
   }
@@ -165,17 +197,21 @@ async function resolveAndWriteWithRetry(
 export async function bufferStreamToCache(
   videoId: string,
   quality: StreamQualityPreference = "high",
-  excludeClients?: string[],
-  excludeMimePrefixes?: string[],
+  options?: {
+    excludeClients?: string[];
+    excludeMimePrefixes?: string[];
+  },
 ): Promise<ResolvedStream> {
+  const excludeClients = options?.excludeClients;
+  const excludeMimePrefixes = options?.excludeMimePrefixes;
   const existing = STREAM_CACHE_META.get(videoId);
   const existingMimePrefix = existing?.mimeType.split(";")[0]?.trim();
   const isExcludedClient = Boolean(
     existing && excludeClients?.includes(existing.clientUsed),
   );
-  const isExcludedMime =
-    Boolean(existingMimePrefix) &&
-    Boolean(excludeMimePrefixes?.includes(existingMimePrefix!));
+  const isExcludedMime = Boolean(
+    existingMimePrefix && excludeMimePrefixes?.includes(existingMimePrefix),
+  );
   if (existing && !isExcludedClient && !isExcludedMime) {
     if (isValidAudioFile(new File(existing.uri))) {
       return {
@@ -183,7 +219,7 @@ export async function bufferStreamToCache(
         url: existing.uri,
         mimeType: existing.mimeType,
         clientUsed: `${existing.clientUsed}-CACHE`,
-        expiresAt: Number.MAX_SAFE_INTEGER,
+        expiresAt: NO_EXPIRY_MS,
         isOffline: false,
       };
     }
@@ -200,16 +236,15 @@ export async function bufferStreamToCache(
     try {
       const dir = ensureSubdir(Paths.cache, "stream-cache");
       const { targetFile, resolved, sizeBytes } =
-        await resolveAndWriteWithRetry(
+        await resolveAndWriteWithRetry({
           videoId,
           quality,
           dir,
           excludeClients,
-          undefined,
           excludeMimePrefixes,
           isCancelled,
-          controller.signal,
-        );
+          signal: controller.signal,
+        });
       if (isCancelled()) {
         safeDeleteFile(targetFile);
         throw createAbortError("Cancelled");
@@ -241,7 +276,7 @@ export async function bufferStreamToCache(
         url: targetFile.uri,
         mimeType: resolved.mimeType,
         clientUsed: `${resolved.clientUsed}-CACHE`,
-        expiresAt: Number.MAX_SAFE_INTEGER,
+        expiresAt: NO_EXPIRY_MS,
         isOffline: false,
         contentLength: sizeBytes,
       };
@@ -261,10 +296,9 @@ export async function downloadTrackOffline(
   track: Track,
   quality: StreamQualityPreference = "high",
 ): Promise<string> {
+  if (clearingOfflinePromise) await clearingOfflinePromise;
   const inflight = OFFLINE_DOWNLOAD_JOBS.get(track.videoId);
   if (inflight) return inflight;
-  const existingUri = await getLocalDownloadUri(track.videoId);
-  if (existingUri) return existingUri;
   const downloadEpoch = offlineDownloadEpoch;
   const controller = new AbortController();
   const isCancelled = () =>
@@ -274,6 +308,8 @@ export async function downloadTrackOffline(
     const dir = ensureSubdir(Paths.document, "downloads");
     const partFile = tempPartFile(dir, track.videoId);
     try {
+      const existingUri = await getLocalDownloadUri(track.videoId);
+      if (existingUri) return existingUri;
       const cached = await getCachedEntry(track.videoId);
       if (cached && !isCancelled()) {
         await upsertTrack(track);
@@ -296,16 +332,12 @@ export async function downloadTrackOffline(
             safeDeleteFile(targetFile);
             throw createAbortError("Cancelled");
           }
-          await saveDownloadRecord({
-            videoId: track.videoId,
-            localUri: targetFile.uri,
-            mimeType: cached.mimeType,
+          return commitCompletedDownload(
+            track.videoId,
+            targetFile.uri,
+            cached.mimeType,
             sizeBytes,
-            status: "completed",
-            progress: 1,
-            downloadedAt: Date.now(),
-          });
-          return targetFile.uri;
+          );
         } catch (err) {
           safeDeleteFile(partFile);
           if (movedTarget) safeDeleteFile(movedTarget);
@@ -318,12 +350,11 @@ export async function downloadTrackOffline(
       let activeFile: File | null = null;
       try {
         const { targetFile, resolved, sizeBytes } =
-          await resolveAndWriteWithRetry(
-            track.videoId,
+          await resolveAndWriteWithRetry({
+            videoId: track.videoId,
             quality,
             dir,
-            undefined,
-            async (file, res) => {
+            onTargetChosen: async (file, res) => {
               if (isCancelled()) throw createAbortError("Cancelled");
               activeFile = file;
               await saveDownloadRecord({
@@ -336,10 +367,9 @@ export async function downloadTrackOffline(
                 downloadedAt: Date.now(),
               });
             },
-            undefined,
             isCancelled,
-            controller.signal,
-          );
+            signal: controller.signal,
+          });
         activeFile = targetFile;
         if (isCancelled()) {
           safeDeleteFile(targetFile);
@@ -347,16 +377,12 @@ export async function downloadTrackOffline(
         }
         if (sizeBytes <= MIN_VALID_AUDIO_BYTES)
           throw new Error("Downloaded audio file is empty");
-        await saveDownloadRecord({
-          videoId: track.videoId,
-          localUri: targetFile.uri,
-          mimeType: resolved.mimeType,
+        return commitCompletedDownload(
+          track.videoId,
+          targetFile.uri,
+          resolved.mimeType,
           sizeBytes,
-          status: "completed",
-          progress: 1,
-          downloadedAt: Date.now(),
-        });
-        return targetFile.uri;
+        );
       } catch (err) {
         safeDeleteFile(partFile);
         if (activeFile) safeDeleteFile(activeFile);
@@ -385,7 +411,7 @@ export function cacheTrackAudio(
   );
 }
 export async function clearAllCaches(): Promise<void> {
-  cancelCacheJobs(true);
+  cancelAllStreamJobs();
   INFLIGHT_STREAM_BUFFERS.clear();
   clearResolvedStreamCache();
   STREAM_CACHE_META.clear();
@@ -428,8 +454,10 @@ export async function sweepIncompleteFiles(
     } catch {}
   }
   const activeIds = new Set(OFFLINE_DOWNLOAD_JOBS.keys());
-  const cleanedDownloads = await cleanupStaleDownloads(olderThanMs, activeIds);
-  const cleanedCache = await pruneInvalidAudioCache();
+  const [cleanedDownloads, cleanedCache] = await Promise.all([
+    cleanupStaleDownloads(olderThanMs, activeIds),
+    pruneInvalidAudioCache(),
+  ]);
   return didMutate || cleanedDownloads || cleanedCache;
 }
 export async function removeOfflineDownload(
@@ -449,20 +477,28 @@ export async function removeOfflineDownload(
   onLocalAudioRemoved?.(videoId);
 }
 export async function removeAllOfflineDownloads(): Promise<void> {
-  offlineDownloadEpoch++;
-  const inflight = [...OFFLINE_DOWNLOAD_JOBS.values()];
-  for (const controller of OFFLINE_DOWNLOAD_ABORTS.values()) controller.abort();
-  OFFLINE_DOWNLOAD_ABORTS.clear();
-  if (inflight.length > 0) await Promise.allSettled(inflight);
-  try {
-    const dir = new Directory(Paths.document, "downloads");
-    if (dir.exists) {
-      for (const item of dir.list())
-        if (item instanceof File) safeDeleteFile(item);
-    }
-  } catch {}
-  await clearAllDownloadsRecords();
-  onLocalAudioRemoved?.();
+  if (clearingOfflinePromise) return clearingOfflinePromise;
+  const task = (async () => {
+    offlineDownloadEpoch++;
+    const inflight = [...OFFLINE_DOWNLOAD_JOBS.values()];
+    for (const controller of OFFLINE_DOWNLOAD_ABORTS.values())
+      controller.abort();
+    OFFLINE_DOWNLOAD_ABORTS.clear();
+    if (inflight.length > 0) await Promise.allSettled(inflight);
+    try {
+      const dir = new Directory(Paths.document, "downloads");
+      if (dir.exists) {
+        for (const item of dir.list())
+          if (item instanceof File) safeDeleteFile(item);
+      }
+    } catch {}
+    await clearAllDownloadsRecords();
+    onLocalAudioRemoved?.();
+  })();
+  clearingOfflinePromise = task.finally(() => {
+    if (clearingOfflinePromise === task) clearingOfflinePromise = null;
+  });
+  return clearingOfflinePromise;
 }
 export async function hasLocalAudioFile(videoId: string): Promise<boolean> {
   if (await getLocalDownloadUri(videoId)) return true;

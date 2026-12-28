@@ -3,6 +3,11 @@ export function createAbortError(message = "Aborted"): Error {
   err.name = "AbortError";
   return err;
 }
+export function createTimeoutError(message = "Timed out"): Error {
+  const err = new Error(message);
+  err.name = "TimeoutError";
+  return err;
+}
 type FetchWithTimeoutOptions = {
   headers?: Record<string, string>;
   timeoutMs?: number;
@@ -18,8 +23,11 @@ export async function fetchWithTimeout(
   const { headers, timeoutMs = 8000, signal } = options;
   if (signal?.aborted) throw createAbortError();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  const onUpstreamAbort = () => controller.abort();
+  const timeout = setTimeout(
+    () => controller.abort(createTimeoutError()),
+    timeoutMs,
+  );
+  const onUpstreamAbort = () => controller.abort(signal?.reason);
   signal?.addEventListener("abort", onUpstreamAbort, { once: true });
   const dispose = () => {
     clearTimeout(timeout);

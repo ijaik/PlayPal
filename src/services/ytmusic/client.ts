@@ -9,12 +9,13 @@ export async function getInnertube(): Promise<Innertube> {
       const { Innertube: InnertubeClient, Parser } =
         await import("youtubei.js/react-native");
       Parser.setParserErrorHandler(() => {});
-      parserRef = Parser;
-      return InnertubeClient.create({
+      const client = await InnertubeClient.create({
         cache: sessionCache,
         generate_session_locally: false,
         retrieve_player: false,
       });
+      parserRef = Parser;
+      return client;
     })().catch((err) => {
       innertubePromise = null;
       throw err;
@@ -25,9 +26,4 @@ export async function getInnertube(): Promise<Innertube> {
 export async function getParser(): Promise<typeof YTMParser> {
   if (!parserRef) await getInnertube();
   return parserRef!;
-}
-export function resetInnertubeSession(): void {
-  innertubePromise = null;
-  parserRef = null;
-  sessionCache.clear();
 }

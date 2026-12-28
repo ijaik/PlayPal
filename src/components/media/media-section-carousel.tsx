@@ -4,7 +4,8 @@ import { MediaCard } from "@/components/media/media-card";
 import { SectionHeader } from "@/components/ui/primitives";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { openMediaCard } from "@/lib/navigation";
-import type { MediaCardItem, Track } from "@/types/music";
+import { extractTracks } from "@/lib/track-actions";
+import type { MediaCardItem } from "@/types/music";
 function HorizontalCardGap() {
   return <View className="w-3.5" />;
 }
@@ -27,10 +28,7 @@ export function MediaRail({
 }) {
   const { cardWidth } = useLayoutMetrics();
   const siblingTracks = useMemo(
-    () =>
-      onItemPress
-        ? []
-        : items.map((item) => item.track).filter((t): t is Track => Boolean(t)),
+    () => (onItemPress ? [] : extractTracks(items)),
     [items, onItemPress],
   );
   const renderItem = useCallback(

@@ -11,11 +11,13 @@ import { useUniwind, withUniwind } from "uniwind";
 import { DialogHost } from "@/components/ui/dialog-host";
 import { StackHeader } from "@/components/ui/stack-header";
 import { ToastHost } from "@/components/ui/toast-host";
+import { warnDev } from "@/lib/dev-warn";
 import { initQueryManagers, queryClient } from "@/lib/query-client";
 import { checkAndPromptForUpdate } from "@/services/updates/check-update";
 import { useLibraryStore } from "@/stores/use-library-store";
 import { usePlayerStore } from "@/stores/use-player-store";
 import { ThemeTokensProvider, useThemeTokens } from "@/theme/tokens";
+const UPDATE_CHECK_DELAY_MS = 1800;
 const GestureHandlerRootView = withUniwind(RNGestureHandlerRootView);
 void SplashScreen.preventAutoHideAsync();
 function renderStackHeader(props: NativeStackHeaderProps) {
@@ -39,7 +41,7 @@ function RootNavigator() {
   useEffect(() => {
     const timer = setTimeout(() => {
       void checkAndPromptForUpdate({ force: false });
-    }, 1800);
+    }, UPDATE_CHECK_DELAY_MS);
     return () => clearTimeout(timer);
   }, []);
   return (
@@ -85,7 +87,13 @@ export default function RootLayout() {
     void useLibraryStore
       .getState()
       .hydrate()
-      .finally(() => void SplashScreen.hideAsync());
+      .catch((err) => warnDev("rootLayout.hydrate", err))
+      .finally(
+        () =>
+          void SplashScreen.hideAsync().catch((err) =>
+            warnDev("splashScreen.hide", err),
+          ),
+      );
     usePlayerStore.getState().init();
     return initQueryManagers((offline) => {
       if (!offline && usePlayerStore.getState().offlineNotice)

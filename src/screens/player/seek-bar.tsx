@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
@@ -10,7 +10,15 @@ import Animated, {
 import { scheduleOnRN } from "react-native-worklets";
 import { EASE_OUT } from "@/lib/motion";
 import { formatDuration } from "@/services/ytmusic/mappers";
+import { useProgressRatioSharedValue } from "@/hooks/use-progress-ratio";
 import { useProgressStore } from "@/stores/use-progress-store";
+const SCRUB_SCALE_DURATION_MS = 140;
+const ACCESSIBILITY_SEEK_STEP_SEC = 10;
+const THUMB_SIZE_PX = 16;
+function clampRatio(x: number, width: number): number {
+  "worklet";
+  return Math.min(1, Math.max(0, x / Math.max(1, width)));
+}
 export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
   const currentSec = useProgressStore((s) => Math.floor(s.currentTime));
   const duration = useProgressStore((s) => s.duration);
@@ -23,65 +31,65 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
   const isDraggingSV = useSharedValue(false);
   const dragScaleSV = useSharedValue(0);
   const dragRatioSV = useSharedValue(0);
-  const progressRatioSV = useSharedValue(0);
-  useEffect(() => {
-    const sync = (s: { currentTime: number; duration: number }) => {
-      durationSV.set(s.duration);
-      const denom = s.duration > 0 ? s.duration : 1;
-      progressRatioSV.set(Math.min(1, Math.max(0, s.currentTime / denom)));
-    };
-    sync(useProgressStore.getState());
-    return useProgressStore.subscribe(sync);
-  }, [durationSV, progressRatioSV]);
+  const progressRatioSV = useProgressRatioSharedValue(durationSV);
   const clearDragState = useCallback(() => {
     setScrubSeconds(null);
   }, []);
   const commitSeek = useCallback(
     (ratio: number) => {
       setScrubSeconds(null);
-      const d = useProgressStore.getState().duration;
-      if (d <= 0) return;
-      onSeek(ratio * d);
+      const currentDuration = useProgressStore.getState().duration;
+      if (currentDuration <= 0) return;
+      onSeek(ratio * currentDuration);
     },
     [onSeek],
   );
+  const updateScrub = (x: number) => {
+    "worklet";
+    const ratio = clampRatio(x, widthSV.get());
+    dragRatioSV.set(ratio);
+    const total = durationSV.get();
+    if (total > 0) {
+      const sec = Math.round(ratio * total);
+      if (sec !== lastScrubSecSV.get()) {
+        lastScrubSecSV.set(sec);
+        scheduleOnRN(setScrubSeconds, sec);
+      }
+    }
+  };
+  const endScrub = () => {
+    "worklet";
+    isDraggingSV.set(false);
+    lastScrubSecSV.set(-1);
+    dragScaleSV.set(
+      reduced
+        ? 0
+        : withTiming(0, {
+            duration: SCRUB_SCALE_DURATION_MS,
+            easing: EASE_OUT,
+          }),
+    );
+  };
   const gesture = usePanGesture({
     minDistance: 0,
     onBegin: (e) => {
-      const ratio = Math.min(1, Math.max(0, e.x / Math.max(1, widthSV.get())));
       isDraggingSV.set(true);
-      dragRatioSV.set(ratio);
       dragScaleSV.set(
-        reduced ? 0 : withTiming(1, { duration: 140, easing: EASE_OUT }),
+        reduced
+          ? 0
+          : withTiming(1, {
+              duration: SCRUB_SCALE_DURATION_MS,
+              easing: EASE_OUT,
+            }),
       );
-      const d = durationSV.get();
-      if (d > 0) {
-        const sec = Math.round(ratio * d);
-        if (sec !== lastScrubSecSV.get()) {
-          lastScrubSecSV.set(sec);
-          scheduleOnRN(setScrubSeconds, sec);
-        }
-      }
+      updateScrub(e.x);
     },
     onUpdate: (e) => {
-      const ratio = Math.min(1, Math.max(0, e.x / Math.max(1, widthSV.get())));
-      dragRatioSV.set(ratio);
-      const d = durationSV.get();
-      if (d > 0) {
-        const sec = Math.round(ratio * d);
-        if (sec !== lastScrubSecSV.get()) {
-          lastScrubSecSV.set(sec);
-          scheduleOnRN(setScrubSeconds, sec);
-        }
-      }
+      updateScrub(e.x);
     },
     onDeactivate: (e) => {
-      const ratio = Math.min(1, Math.max(0, e.x / Math.max(1, widthSV.get())));
-      isDraggingSV.set(false);
-      lastScrubSecSV.set(-1);
-      dragScaleSV.set(
-        reduced ? 0 : withTiming(0, { duration: 140, easing: EASE_OUT }),
-      );
+      const ratio = clampRatio(e.x, widthSV.get());
+      endScrub();
       if (!e.canceled) {
         progressRatioSV.set(ratio);
         scheduleOnRN(commitSeek, ratio);
@@ -89,11 +97,7 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
     },
     onFinalize: () => {
       if (!isDraggingSV.get()) return;
-      isDraggingSV.set(false);
-      lastScrubSecSV.set(-1);
-      dragScaleSV.set(
-        reduced ? 0 : withTiming(0, { duration: 140, easing: EASE_OUT }),
-      );
+      endScrub();
       scheduleOnRN(clearDragState);
     },
   });
@@ -113,7 +117,12 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
     const ratio = dragging ? dragRatioSV.get() : progressRatioSV.get();
     return {
       transform: [
-        { translateX: Math.max(0, Math.min(width - 16, ratio * width - 8)) },
+        {
+          translateX: Math.max(
+            0,
+            Math.min(width - THUMB_SIZE_PX, ratio * width - THUMB_SIZE_PX / 2),
+          ),
+        },
         { scale: 1 + dragScaleSV.get() * 0.35 },
       ],
     };
@@ -143,7 +152,10 @@ export function SeekBar({ onSeek }: { onSeek: (seconds: number) => void }) {
           onAccessibilityAction={(evt) => {
             if (duration <= 0) return;
             const liveTime = useProgressStore.getState().currentTime;
-            const delta = evt.nativeEvent.actionName === "increment" ? 10 : -10;
+            const delta =
+              evt.nativeEvent.actionName === "increment"
+                ? ACCESSIBILITY_SEEK_STEP_SEC
+                : -ACCESSIBILITY_SEEK_STEP_SEC;
             onSeek(Math.min(duration, Math.max(0, liveTime + delta)));
           }}
           onLayout={handleLayout}

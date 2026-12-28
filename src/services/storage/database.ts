@@ -694,10 +694,12 @@ export async function getDownloadedTracksPage(
     offset,
   );
 }
-export async function getRecentDownloads(
-  limit = 10,
+async function queryCompletedDownloads(
+  limit?: number,
 ): Promise<(Track & { download: DownloadRecord })[]> {
   const db = await getDatabase();
+  const limitSql = limit !== undefined ? " LIMIT ?" : "";
+  const params = limit !== undefined ? [limit] : [];
   const rows = await db.getAllAsync<
     TrackRow & {
       local_uri: string;
@@ -709,9 +711,8 @@ export async function getRecentDownloads(
      FROM downloads d
      JOIN tracks t ON t.video_id = d.video_id
      WHERE d.status = 'completed'
-     ORDER BY d.downloaded_at DESC
-     LIMIT ?`,
-    limit,
+     ORDER BY d.downloaded_at DESC${limitSql}`,
+    ...params,
   );
   return rows.map((row) => ({
     ...rowToTrack(row),
@@ -722,6 +723,11 @@ export async function getRecentDownloads(
       downloadedAt: row.downloaded_at,
     },
   }));
+}
+export function getRecentDownloads(
+  limit = 10,
+): Promise<(Track & { download: DownloadRecord })[]> {
+  return queryCompletedDownloads(limit);
 }
 export async function getKnownTrackIds(): Promise<Set<string>> {
   const db = await getDatabase();
@@ -842,32 +848,10 @@ export async function getFollowedArtists(): Promise<FollowedArtist[]> {
     followedAt: r.followed_at,
   }));
 }
-export async function getDownloadedTracks(): Promise<
+export function getDownloadedTracks(): Promise<
   (Track & { download: DownloadRecord })[]
 > {
-  const db = await getDatabase();
-  const rows = await db.getAllAsync<
-    TrackRow & {
-      local_uri: string;
-      size_bytes: number;
-      downloaded_at: number;
-    }
-  >(
-    `SELECT t.*, d.local_uri, d.size_bytes, d.downloaded_at
-     FROM downloads d
-     JOIN tracks t ON t.video_id = d.video_id
-     WHERE d.status = 'completed'
-     ORDER BY d.downloaded_at DESC`,
-  );
-  return rows.map((row) => ({
-    ...rowToTrack(row),
-    download: {
-      videoId: row.video_id,
-      localUri: row.local_uri,
-      sizeBytes: row.size_bytes,
-      downloadedAt: row.downloaded_at,
-    },
-  }));
+  return queryCompletedDownloads();
 }
 export async function getLocalDownloadUri(
   videoId: string,

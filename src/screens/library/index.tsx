@@ -11,7 +11,7 @@ import {
   ListMusic,
   UserRound,
 } from "lucide-react-native";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { LibraryItemRow } from "@/components/ui/library-item-row";
 import { PlaylistActionSheet } from "@/components/ui/playlist-action-sheet";
@@ -56,6 +56,41 @@ type LibraryListRow =
   | { kind: "savedPlaylist"; key: string; item: SavedCollection }
   | { kind: "savedAlbum"; key: string; item: SavedCollection }
   | { kind: "artist"; key: string; artist: FollowedArtist };
+function LibraryEmptyCard({
+  icon,
+  title,
+  description,
+  actionLabel,
+  onAction,
+}: {
+  icon: ReactNode;
+  title: string;
+  description: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
+      {icon}
+      <Text className="mt-2.5 text-sm font-bold text-foreground">{title}</Text>
+      <Text className="mt-1 text-center text-xs font-medium text-muted">
+        {description}
+      </Text>
+      {actionLabel && onAction ? (
+        <PressableScale
+          onPress={onAction}
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+          containerClassName="mt-4 min-h-11 justify-center rounded-full bg-primary px-5 py-2.5"
+        >
+          <Text className="text-xs font-bold text-primary-foreground">
+            {actionLabel}
+          </Text>
+        </PressableScale>
+      ) : null}
+    </View>
+  );
+}
 export default function LibraryScreen() {
   const [tab, setTab] = useState<LibraryTab>("playlists");
   const [newPlaylistModal, setNewPlaylistModal] = useState(false);
@@ -101,9 +136,12 @@ export default function LibraryScreen() {
       params: { collection: folder },
     });
   };
-  const playSavedPlaylist = async (pl: LocalPlaylist, shuffle: boolean) => {
+  const playSavedPlaylist = async (
+    playlist: LocalPlaylist,
+    shuffle: boolean,
+  ) => {
     try {
-      const tracks = await getLocalPlaylistTracks(pl.id);
+      const tracks = await getLocalPlaylistTracks(playlist.id);
       if (tracks.length === 0) {
         showToast({ message: "This playlist is empty.", tone: "info" });
         return;
@@ -116,62 +154,65 @@ export default function LibraryScreen() {
       });
     }
   };
-  const confirmRemoveSaved = (item: SavedCollection) => {
+  const confirmLibraryRemoval = ({
+    title,
+    message,
+    confirmLabel,
+    work,
+    successMessage,
+    errorMessage,
+  }: {
+    title: string;
+    message: string;
+    confirmLabel: string;
+    work: () => Promise<unknown>;
+    successMessage: string;
+    errorMessage: string;
+  }) => {
     showDialog({
-      title: `Remove ${item.kind === "album" ? "album" : "playlist"}?`,
-      message: `"${item.title}" will be removed from your Library.`,
+      title,
+      message,
       cancelLabel: "Cancel",
-      confirmLabel: "Remove",
+      confirmLabel,
       destructive: true,
       onConfirm: () => {
-        void toggleSaveCollection({
+        void work()
+          .then(() => showToast({ message: successMessage, tone: "neutral" }))
+          .catch(() => showToast({ message: errorMessage, tone: "error" }));
+      },
+    });
+  };
+  const confirmRemoveSaved = (item: SavedCollection) =>
+    confirmLibraryRemoval({
+      title: `Remove ${item.kind === "album" ? "album" : "playlist"}?`,
+      message: `"${item.title}" will be removed from your Library.`,
+      confirmLabel: "Remove",
+      work: () =>
+        toggleSaveCollection({
           id: item.id,
           kind: item.kind,
           title: item.title,
           subtitle: item.subtitle,
           artworkUrl: item.artworkUrl,
-        })
-          .then(() =>
-            showToast({ message: "Removed from Library", tone: "neutral" }),
-          )
-          .catch(() =>
-            showToast({
-              message: "Unable to update Library right now.",
-              tone: "error",
-            }),
-          );
-      },
+        }),
+      successMessage: "Removed from Library",
+      errorMessage: "Unable to update Library right now.",
     });
-  };
-  const confirmUnfollowArtist = (artist: FollowedArtist) => {
-    showDialog({
+  const confirmUnfollowArtist = (artist: FollowedArtist) =>
+    confirmLibraryRemoval({
       title: "Unfollow artist?",
       message: `${artist.name} will be removed from your Library.`,
-      cancelLabel: "Cancel",
       confirmLabel: "Unfollow",
-      destructive: true,
-      onConfirm: () => {
-        void toggleFollowArtist({
+      work: () =>
+        toggleFollowArtist({
           artistId: artist.artistId,
           name: artist.name,
           subtitle: artist.subtitle,
           artworkUrl: artist.artworkUrl,
-        })
-          .then(() =>
-            showToast({
-              message: `Unfollowed ${artist.name}`,
-              tone: "neutral",
-            }),
-          )
-          .catch(() =>
-            showToast({
-              message: "Unable to update followed artists right now.",
-              tone: "error",
-            }),
-          );
-      },
+        }),
+      successMessage: `Unfollowed ${artist.name}`,
+      errorMessage: "Unable to update followed artists right now.",
     });
-  };
   const folders = [
     {
       key: "liked" as const,
@@ -394,45 +435,25 @@ export default function LibraryScreen() {
           ListEmptyComponent={
             hydrated ? (
               tab === "playlists" ? (
-                <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
-                  <ListMusic size={30} color={tokens.secondary} />
-                  <Text className="mt-2.5 text-sm font-bold text-foreground">
-                    No playlists yet
-                  </Text>
-                  <Text className="mt-1 text-center text-xs font-medium text-muted">
-                    Create a local playlist or save one from YouTube Music.
-                  </Text>
-                  <PressableScale
-                    onPress={() => setNewPlaylistModal(true)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Create playlist"
-                    containerClassName="mt-4 min-h-11 justify-center rounded-full bg-primary px-5 py-2.5"
-                  >
-                    <Text className="text-xs font-bold text-primary-foreground">
-                      Create Playlist
-                    </Text>
-                  </PressableScale>
-                </View>
+                <LibraryEmptyCard
+                  icon={<ListMusic size={30} color={tokens.secondary} />}
+                  title="No playlists yet"
+                  description="Create a local playlist or save one from YouTube Music."
+                  actionLabel="Create Playlist"
+                  onAction={() => setNewPlaylistModal(true)}
+                />
               ) : tab === "albums" ? (
-                <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
-                  <Disc3 size={30} color={tokens.secondary} />
-                  <Text className="mt-2.5 text-sm font-bold text-foreground">
-                    No saved albums yet
-                  </Text>
-                  <Text className="mt-1 text-center text-xs font-medium text-muted">
-                    Tap Save on any album page to keep it here.
-                  </Text>
-                </View>
+                <LibraryEmptyCard
+                  icon={<Disc3 size={30} color={tokens.secondary} />}
+                  title="No saved albums yet"
+                  description="Tap Save on any album page to keep it here."
+                />
               ) : (
-                <View className="items-center rounded-3xl border border-dashed border-border px-6 py-10">
-                  <UserRound size={30} color={tokens.secondary} />
-                  <Text className="mt-2.5 text-sm font-bold text-foreground">
-                    No followed artists yet
-                  </Text>
-                  <Text className="mt-1 text-center text-xs font-medium text-muted">
-                    Tap Follow on any artist page to keep them close.
-                  </Text>
-                </View>
+                <LibraryEmptyCard
+                  icon={<UserRound size={30} color={tokens.secondary} />}
+                  title="No followed artists yet"
+                  description="Tap Follow on any artist page to keep them close."
+                />
               )
             ) : null
           }
@@ -441,9 +462,9 @@ export default function LibraryScreen() {
       <PlaylistActionSheet
         playlist={menuPlaylist}
         onClose={() => setMenuPlaylist(null)}
-        onPlay={(pl) => void playSavedPlaylist(pl, false)}
-        onShuffle={(pl) => void playSavedPlaylist(pl, true)}
-        onRename={(pl) => setRenaming(pl)}
+        onPlay={(playlist) => void playSavedPlaylist(playlist, false)}
+        onShuffle={(playlist) => void playSavedPlaylist(playlist, true)}
+        onRename={(playlist) => setRenaming(playlist)}
         onDelete={confirmDeleteLocalPlaylist}
       />
       <PlaylistPromptDialog

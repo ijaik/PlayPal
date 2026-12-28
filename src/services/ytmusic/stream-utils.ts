@@ -1,5 +1,8 @@
 import type { StreamQualityPreference } from "@/types/music";
 const DEFAULT_STREAM_TTL_MS = 4 * 60 * 60 * 1000;
+const SAVER_MIN_BITRATE = 48_000;
+const MEDIUM_MIN_BITRATE = 80_000;
+const MEDIUM_MAX_BITRATE = 145_000;
 export type AudioCandidateFormat = {
   has_audio: boolean;
   has_video: boolean;
@@ -60,14 +63,18 @@ function orderByQuality<T extends AudioCandidateFormat>(
     return sortedDesc;
   }
   if (quality === "saver") {
-    const asc = sortedDesc.reverse();
-    const minRecommended = asc.filter((f) => (f.bitrate ?? 0) >= 48_000);
-    const tooLow = asc.filter((f) => (f.bitrate ?? 0) < 48_000);
+    const asc = sortedDesc.toReversed();
+    const minRecommended = asc.filter(
+      (f) => (f.bitrate ?? 0) >= SAVER_MIN_BITRATE,
+    );
+    const tooLow = asc.filter((f) => (f.bitrate ?? 0) < SAVER_MIN_BITRATE);
     return [...minRecommended, ...tooLow];
   }
   const preferred =
     sortedDesc.find(
-      (f) => (f.bitrate ?? 0) <= 145_000 && (f.bitrate ?? 0) >= 80_000,
+      (f) =>
+        (f.bitrate ?? 0) <= MEDIUM_MAX_BITRATE &&
+        (f.bitrate ?? 0) >= MEDIUM_MIN_BITRATE,
     ) ?? sortedDesc[Math.floor(sortedDesc.length / 2)];
   if (!preferred) return sortedDesc;
   return [preferred, ...sortedDesc.filter((f) => f !== preferred)];
@@ -97,12 +104,17 @@ export function isAllowedMime(
   const prefix = mime.split(";")[0]?.trim();
   return !prefix || !excludeMimePrefixes.has(prefix);
 }
-export function pickCandidateFormats<T extends AudioCandidateFormat>(
-  adaptiveFormats: T[],
-  progressiveFormats: T[],
-  quality: StreamQualityPreference,
-  excludeMimePrefixes?: Set<string>,
-): T[] {
+export function pickCandidateFormats<T extends AudioCandidateFormat>({
+  adaptiveFormats,
+  progressiveFormats,
+  quality,
+  excludeMimePrefixes,
+}: {
+  adaptiveFormats: T[];
+  progressiveFormats: T[];
+  quality: StreamQualityPreference;
+  excludeMimePrefixes?: Set<string>;
+}): T[] {
   const playableAdaptive = adaptiveFormats.filter(
     (f) =>
       f.has_audio &&

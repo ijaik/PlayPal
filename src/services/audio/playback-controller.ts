@@ -37,6 +37,13 @@ import type {
   StreamQualityPreference,
   Track,
 } from "@/types/music";
+const MIN_PLAYBACK_RATE = 0.5;
+const MAX_PLAYBACK_RATE = 2;
+const MAX_FAILED_CLIENTS = 4;
+const MAX_CACHE_ATTEMPTS = 2;
+function clampPlaybackRate(rate: number): number {
+  return Math.min(MAX_PLAYBACK_RATE, Math.max(MIN_PLAYBACK_RATE, rate));
+}
 type PlaybackStatusSnapshot = {
   playing: boolean;
   isBuffering: boolean;
@@ -376,9 +383,7 @@ class AudioPlaybackController {
     player.replace({ uri: resolved.url });
     player.loop = this.activeRepeatMode === "one";
     if (this.activePlaybackRate !== 1) {
-      player.setPlaybackRate(
-        Math.min(2, Math.max(0.5, this.activePlaybackRate)),
-      );
+      player.setPlaybackRate(clampPlaybackRate(this.activePlaybackRate));
     }
     this.syncLockScreen(player, track);
     this.pendingPlayEpoch = epoch;
@@ -410,33 +415,42 @@ class AudioPlaybackController {
       if (this.activeStreamLabel.includes("video/mp4"))
         this.excludedMimePrefixes.add("video/mp4");
       const canDirectRetry =
-        this.failedClients.size < 4 && this.cacheAttempts === 0;
-      if (canDirectRetry || this.cacheAttempts < 2) {
+        this.failedClients.size < MAX_FAILED_CLIENTS &&
+        this.cacheAttempts === 0;
+      if (canDirectRetry || this.cacheAttempts < MAX_CACHE_ATTEMPTS) {
         clearCachedStream(track.videoId);
         this.player?.pause();
-        void this.retryTrackFresh(
+        void this.retryTrackFresh({
           track,
-          this.activeQuality,
-          epoch,
-          errorMessage,
-        );
+          quality: this.activeQuality,
+          expectedEpoch: epoch,
+          originalError: errorMessage,
+        });
         return;
       }
     }
     const suffix = this.activeStreamLabel ? ` (${this.activeStreamLabel})` : "";
     this.callbacks?.onError(`${errorMessage}${suffix}`);
   }
-  private async retryTrackFresh(
-    track: Track,
-    quality: StreamQualityPreference,
-    expectedEpoch: number,
-    originalError: string,
-  ): Promise<void> {
+  private async retryTrackFresh({
+    track,
+    quality,
+    expectedEpoch,
+    originalError,
+  }: {
+    track: Track;
+    quality: StreamQualityPreference;
+    expectedEpoch: number;
+    originalError: string;
+  }): Promise<void> {
     try {
       await this.ensureAudioMode();
       if (expectedEpoch !== this.playEpoch) return;
       let resolved: ResolvedStream | null = null;
-      if (this.failedClients.size < 4 && this.cacheAttempts === 0) {
+      if (
+        this.failedClients.size < MAX_FAILED_CLIENTS &&
+        this.cacheAttempts === 0
+      ) {
         try {
           resolved = await resolveAudioStream(track.videoId, quality, {
             forceRefresh: true,
@@ -453,14 +467,12 @@ class AudioPlaybackController {
         }
       }
       if (expectedEpoch !== this.playEpoch) return;
-      if (!resolved && this.cacheAttempts < 2) {
+      if (!resolved && this.cacheAttempts < MAX_CACHE_ATTEMPTS) {
         this.cacheAttempts++;
-        resolved = await bufferStreamToCache(
-          track.videoId,
-          quality,
-          [...this.failedClients],
-          [...this.excludedMimePrefixes],
-        );
+        resolved = await bufferStreamToCache(track.videoId, quality, {
+          excludeClients: [...this.failedClients],
+          excludeMimePrefixes: [...this.excludedMimePrefixes],
+        });
       }
       if (expectedEpoch !== this.playEpoch) return;
       if (!resolved) {
@@ -480,9 +492,13 @@ class AudioPlaybackController {
   async playTrack(
     track: Track,
     quality: StreamQualityPreference,
-    upcomingTracks: Track[] = [],
-    isLiked = false,
+    options?: {
+      upcomingTracks?: Track[];
+      isLiked?: boolean;
+    },
   ): Promise<boolean> {
+    const upcomingTracks = options?.upcomingTracks ?? [];
+    const isLiked = options?.isLiked ?? false;
     this.activeQuality = quality;
     const epoch = ++this.playEpoch;
     this.sourceEpoch = 0;
@@ -564,36 +580,25 @@ class AudioPlaybackController {
     if (!target || this.sourceEpoch === 0) return;
     const expectedEpoch = this.sourceEpoch;
     this.pendingPlayEpoch = expectedEpoch;
+    const isStale = () =>
+      this.player !== target ||
+      this.sourceEpoch !== expectedEpoch ||
+      this.pendingPlayEpoch !== expectedEpoch;
     const resume = async () => {
-      if (
-        this.player !== target ||
-        this.sourceEpoch !== expectedEpoch ||
-        this.pendingPlayEpoch !== expectedEpoch
-      )
-        return;
+      if (isStale()) return;
       if (target.currentStatus?.playbackState === "ended") {
         try {
           await target.seekTo(0);
           this.handledFinishForEpoch = false;
         } catch {}
       }
-      if (
-        this.player !== target ||
-        this.sourceEpoch !== expectedEpoch ||
-        this.pendingPlayEpoch !== expectedEpoch
-      )
-        return;
+      if (isStale()) return;
       target.play();
     };
     void this.ensureAudioMode()
       .then(resume)
       .catch(() => {
-        if (
-          this.player !== target ||
-          this.sourceEpoch !== expectedEpoch ||
-          this.pendingPlayEpoch !== expectedEpoch
-        )
-          return;
+        if (isStale()) return;
         this.pendingPlayEpoch = 0;
       });
   }
@@ -612,7 +617,7 @@ class AudioPlaybackController {
     this.player.loop = mode === "one";
   }
   setPlaybackRate(rate: number): void {
-    const clamped = Math.min(2, Math.max(0.5, rate));
+    const clamped = clampPlaybackRate(rate);
     this.activePlaybackRate = clamped;
     if (!this.player) return;
     this.player.setPlaybackRate(clamped);

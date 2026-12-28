@@ -10,6 +10,96 @@ import type { ResolvedStream } from "@/types/music";
 const CHUNK_TIMEOUT_MS = 30_000;
 const DOWNLOAD_CHUNK_SIZE_BYTES = 512 * 1024;
 const MAX_STREAM_BYTES = 150 * 1024 * 1024;
+const WEBM_HEADER_BYTES = 4;
+const MP4_HEADER_BYTES = 8;
+export class ChunkStreamError extends Error {
+  readonly httpStatus?: number;
+  readonly invalidHeader: boolean;
+  constructor(
+    message: string,
+    options?: { httpStatus?: number; invalidHeader?: boolean },
+  ) {
+    super(message);
+    this.name = "ChunkStreamError";
+    this.httpStatus = options?.httpStatus;
+    this.invalidHeader = Boolean(options?.invalidHeader);
+  }
+}
+function cancelBody(
+  body: { cancel?: () => Promise<unknown> } | null | undefined,
+): void {
+  void body?.cancel?.()?.catch(() => {});
+}
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw createAbortError("Cancelled");
+}
+async function readStreaming200Response(
+  body: {
+    getReader(): {
+      read(): Promise<{ value?: Uint8Array; done: boolean }>;
+      cancel(): Promise<unknown>;
+      releaseLock(): void;
+    };
+  },
+  stream: ResolvedStream,
+  handle: FileHandle,
+  startOffset: number,
+  signal?: AbortSignal,
+): Promise<number> {
+  const reader = body.getReader();
+  const minHeaderBytes =
+    stream.mimeType.includes("webm") || stream.mimeType.includes("opus")
+      ? WEBM_HEADER_BYTES
+      : MP4_HEADER_BYTES;
+  let offset = startOffset;
+  let headerValidated = offset > 0;
+  let headerBuf = new Uint8Array(0);
+  const assertActive = () => {
+    if (!signal?.aborted) return;
+    cancelBody(reader);
+    throw createAbortError("Cancelled");
+  };
+  try {
+    while (true) {
+      assertActive();
+      const { value, done } = await reader.read();
+      assertActive();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      if (offset + headerBuf.byteLength + value.byteLength > MAX_STREAM_BYTES) {
+        cancelBody(reader);
+        throw new ChunkStreamError("Stream exceeded maximum size limit");
+      }
+      if (!headerValidated) {
+        const merged = new Uint8Array(headerBuf.byteLength + value.byteLength);
+        merged.set(headerBuf, 0);
+        merged.set(value, headerBuf.byteLength);
+        headerBuf = merged;
+        if (headerBuf.byteLength < minHeaderBytes) continue;
+        if (!hasValidMediaHeader(headerBuf, stream.mimeType)) {
+          cancelBody(reader);
+          throw new ChunkStreamError("Invalid audio container header", {
+            invalidHeader: true,
+          });
+        }
+        await handle.writeBytes(headerBuf);
+        offset += headerBuf.byteLength;
+        headerBuf = new Uint8Array(0);
+        headerValidated = true;
+        continue;
+      }
+      await handle.writeBytes(value);
+      offset += value.byteLength;
+    }
+    if (!headerValidated && headerBuf.byteLength > 0)
+      throw new ChunkStreamError("Invalid audio container header", {
+        invalidHeader: true,
+      });
+    return offset;
+  } finally {
+    reader.releaseLock();
+  }
+}
 export async function writeChunkedStreamToFile(
   stream: ResolvedStream,
   targetFile: File,
@@ -24,8 +114,8 @@ export async function writeChunkedStreamToFile(
     handle = targetFile.open(FileMode.WriteOnly);
     while (totalBytes === 0 || offset < totalBytes) {
       if (offset >= MAX_STREAM_BYTES)
-        throw new Error("Stream exceeded maximum size limit");
-      if (signal?.aborted) throw createAbortError("Cancelled");
+        throw new ChunkStreamError("Stream exceeded maximum size limit");
+      throwIfAborted(signal);
       const { start, end } = computeChunkByteRange(
         offset,
         DOWNLOAD_CHUNK_SIZE_BYTES,
@@ -49,27 +139,32 @@ export async function writeChunkedStreamToFile(
         });
         status = response.status;
         if (status === 416 && offset > 0 && totalBytes === 0) {
-          void response.body?.cancel()?.catch(() => {});
+          cancelBody(response.body);
           break;
         }
         if (!response.ok) {
-          void response.body?.cancel()?.catch(() => {});
-          const err = new Error(
+          cancelBody(response.body);
+          throw new ChunkStreamError(
             `Download chunk failed with status: ${response.status}`,
+            { httpStatus: response.status },
           );
-          (err as Error & { httpStatus?: number }).httpStatus = response.status;
-          throw err;
+        }
+        if (status === 204) {
+          cancelBody(response.body);
+          break;
         }
         if (status === 200 && offset > 0) {
-          void response.body?.cancel()?.catch(() => {});
-          throw new Error("Unexpected 200 response during ranged download");
+          cancelBody(response.body);
+          throw new ChunkStreamError(
+            "Unexpected 200 response during ranged download",
+          );
         }
         const contentRange = response.headers.get("content-range");
         if (status === 206 && contentRange) {
           const startMatch = /^bytes\s+(\d+)-/i.exec(contentRange.trim());
           if (startMatch && Number(startMatch[1]) !== start) {
-            void response.body?.cancel()?.catch(() => {});
-            throw new Error(
+            cancelBody(response.body);
+            throw new ChunkStreamError(
               `Misaligned Content-Range start (${startMatch[1]} != ${start})`,
             );
           }
@@ -77,77 +172,35 @@ export async function writeChunkedStreamToFile(
         const rangeTotal = parseContentRangeTotal(contentRange);
         if (rangeTotal > 0) totalBytes = rangeTotal;
         else if (status === 200) {
-          const cl = Number(response.headers.get("content-length") ?? 0);
-          if (Number.isFinite(cl) && cl > 0) {
-            if (cl > MAX_STREAM_BYTES) {
-              void response.body?.cancel()?.catch(() => {});
-              throw new Error("Stream exceeded maximum size limit");
+          const contentLength = Number(
+            response.headers.get("content-length") ?? 0,
+          );
+          if (Number.isFinite(contentLength) && contentLength > 0) {
+            if (contentLength > MAX_STREAM_BYTES) {
+              cancelBody(response.body);
+              throw new ChunkStreamError("Stream exceeded maximum size limit");
             }
-            totalBytes = cl;
+            totalBytes = contentLength;
           }
         }
         if (status === 200 && typeof response.body?.getReader === "function") {
-          const reader = response.body.getReader();
-          const minHeaderBytes =
-            stream.mimeType.includes("webm") || stream.mimeType.includes("opus")
-              ? 4
-              : 8;
-          let headerValidated = offset > 0;
-          let headerBuf = new Uint8Array(0);
-          try {
-            while (true) {
-              if (signal?.aborted) {
-                void reader.cancel()?.catch(() => {});
-                throw createAbortError("Cancelled");
-              }
-              const { value, done } = await reader.read();
-              if (signal?.aborted) {
-                void reader.cancel()?.catch(() => {});
-                throw createAbortError("Cancelled");
-              }
-              if (done) break;
-              if (!value || value.byteLength === 0) continue;
-              if (
-                offset + headerBuf.byteLength + value.byteLength >
-                MAX_STREAM_BYTES
-              ) {
-                void reader.cancel()?.catch(() => {});
-                throw new Error("Stream exceeded maximum size limit");
-              }
-              if (!headerValidated) {
-                const merged = new Uint8Array(
-                  headerBuf.byteLength + value.byteLength,
-                );
-                merged.set(headerBuf, 0);
-                merged.set(value, headerBuf.byteLength);
-                headerBuf = merged;
-                if (headerBuf.byteLength < minHeaderBytes) continue;
-                if (!hasValidMediaHeader(headerBuf, stream.mimeType)) {
-                  void reader.cancel()?.catch(() => {});
-                  throw new Error("Invalid audio container header");
-                }
-                await handle.writeBytes(headerBuf);
-                offset += headerBuf.byteLength;
-                headerBuf = new Uint8Array(0);
-                headerValidated = true;
-                continue;
-              }
-              await handle.writeBytes(value);
-              offset += value.byteLength;
-            }
-            if (!headerValidated && headerBuf.byteLength > 0)
-              throw new Error("Invalid audio container header");
-          } finally {
-            reader.releaseLock();
-          }
+          offset = await readStreaming200Response(
+            response.body!,
+            stream,
+            handle,
+            offset,
+            signal,
+          );
           chunkDone = true;
         } else {
           const bytes = await response.bytes();
           if (bytes.byteLength === 0) break;
           if (offset + bytes.byteLength > MAX_STREAM_BYTES)
-            throw new Error("Stream exceeded maximum size limit");
+            throw new ChunkStreamError("Stream exceeded maximum size limit");
           if (offset === 0 && !hasValidMediaHeader(bytes, stream.mimeType))
-            throw new Error("Invalid audio container header");
+            throw new ChunkStreamError("Invalid audio container header", {
+              invalidHeader: true,
+            });
           await handle.writeBytes(bytes);
           offset += bytes.byteLength;
         }
@@ -162,7 +215,7 @@ export async function writeChunkedStreamToFile(
       if (chunkDone || status === 200) break;
     }
     if (totalBytes > 0 && offset < totalBytes)
-      throw new Error(
+      throw new ChunkStreamError(
         `Downloaded stream incomplete (${offset}/${totalBytes} bytes)`,
       );
   } finally {

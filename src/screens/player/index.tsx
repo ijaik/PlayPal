@@ -51,6 +51,7 @@ import Animated, {
   withSequence,
   withSpring,
   withTiming,
+  type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useShallow } from "zustand/react/shallow";
@@ -66,6 +67,7 @@ import {
   type RadioOption,
 } from "@/components/ui/radio-option-sheet";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useHorizontalSkipGesture } from "@/hooks/use-horizontal-skip-gesture";
 import { useLayoutMetrics } from "@/hooks/use-layout-metrics";
 import { cn } from "@/lib/cn";
 import { formatTrackCount } from "@/lib/format";
@@ -77,6 +79,10 @@ import {
   SPRING_SHEET,
   SPRING_SNAP,
 } from "@/lib/motion";
+import {
+  startDownloadWithToast,
+  toggleLikeWithToast,
+} from "@/lib/track-actions";
 import { computePlayerArtworkSize } from "@/screens/player/artwork-layout";
 import { LyricsPane } from "@/screens/player/lyrics-pane";
 import { QueueList } from "@/screens/player/queue-list";
@@ -88,6 +94,62 @@ import { useThemeTokens } from "@/theme/tokens";
 import type { RepeatMode, Track } from "@/types/music";
 type PlayerViewMode = "artwork" | "lyrics" | "queue";
 type SidePaneMode = "lyrics" | "queue";
+const COMPACT_HEADER_WIDTH = 390;
+const COMPACT_VERTICAL_HEIGHT = 780;
+const REDUCED_ENTER_MS = 180;
+const REDUCED_EXIT_MS = 150;
+const DISMISS_DURATION_MS = 280;
+const SLEEP_OPEN_DELAY_MS = 260;
+function useVerticalDismissGesture({
+  activeOffsetY,
+  rubberbandDimension,
+  rubberbandFactor,
+  height,
+  reduced,
+  sheetY,
+  onDismiss,
+  onPullUp,
+}: {
+  activeOffsetY: number | [number, number];
+  rubberbandDimension: number;
+  rubberbandFactor: number;
+  height: number;
+  reduced: boolean;
+  sheetY: SharedValue<number>;
+  onDismiss: (velocityY: number) => void;
+  onPullUp?: () => void;
+}) {
+  return usePanGesture({
+    maxPointers: 1,
+    activeOffsetY,
+    failOffsetX: [-18, 18],
+    onUpdate: (e) => {
+      if (reduced) return;
+      sheetY.set(
+        e.translationY >= 0
+          ? e.translationY
+          : rubberband(e.translationY, rubberbandDimension, rubberbandFactor),
+      );
+    },
+    onDeactivate: (e) => {
+      const projected = e.translationY + project(e.velocityY, 0.996);
+      if (
+        !e.canceled &&
+        (projected > height * 0.25 || e.translationY > height * 0.28)
+      )
+        scheduleOnRN(onDismiss, e.velocityY);
+      else {
+        sheetY.set(withSpring(0, { ...SPRING_SHEET, velocity: e.velocityY }));
+        if (
+          onPullUp &&
+          !e.canceled &&
+          (projected < -140 || e.translationY < -72)
+        )
+          scheduleOnRN(onPullUp);
+      }
+    },
+  });
+}
 const PLAYER_TABS = [
   { key: "artwork" as const, label: "Player", Icon: Disc3 },
   { key: "lyrics" as const, label: "Lyrics", Icon: Mic2 },
@@ -168,8 +230,6 @@ function DownloadTrackButton({
   const isDownloading = useLibraryStore((s) =>
     s.downloadingIds.has(track.videoId),
   );
-  const startDownload = useLibraryStore((s) => s.startDownload);
-  const showToast = useUiStore((s) => s.showToast);
   const tokens = useThemeTokens();
   const disabled = isDownloaded || isDownloading;
   return (
@@ -177,13 +237,9 @@ function DownloadTrackButton({
       disabled={disabled}
       onPress={() => {
         onError(null);
-        showToast({ message: "Downloading for offline...", tone: "info" });
-        void startDownload(track).then((result) => {
-          if (result.ok && !result.skipped)
-            showToast({ message: "Downloaded for offline", tone: "success" });
-          else if (result.error)
-            onError({ videoId: track.videoId, message: result.error });
-        });
+        void startDownloadWithToast(track, (message) =>
+          onError({ videoId: track.videoId, message }),
+        );
       }}
       hitSlop={4}
       accessibilityRole="button"
@@ -390,8 +446,8 @@ function PaneLayer({
 }
 export default function PlayerScreen() {
   const { isWide, width, height } = useLayoutMetrics();
-  const compactHeader = width < 390;
-  const compactVertical = !isWide && height < 780;
+  const compactHeader = width < COMPACT_HEADER_WIDTH;
+  const compactVertical = !isWide && height < COMPACT_VERTICAL_HEIGHT;
   const artVerticalPadding = compactVertical ? 16 : 28;
   const reduced = useReducedMotion();
   const [artBounds, setArtBounds] = useState({ width: 0, height: 0 });
@@ -422,7 +478,9 @@ export default function PlayerScreen() {
   useEffect(() => {
     if (reduced) {
       sheetY.set(0);
-      backdropAlpha.set(withTiming(1, { duration: 180, easing: EASE_OUT }));
+      backdropAlpha.set(
+        withTiming(1, { duration: REDUCED_ENTER_MS, easing: EASE_OUT }),
+      );
       return;
     }
     sheetY.set(withSpring(0, SPRING_SHEET));
@@ -491,14 +549,11 @@ export default function PlayerScreen() {
   const activePaneMode = isWide ? sideMode : mode;
   useEffect(() => {
     if (currentTrack?.videoId && activePaneMode === "lyrics") {
-      void usePlayerStore.getState().loadLyrics();
+      void loadLyrics();
     }
-  }, [activePaneMode, currentTrack?.videoId]);
-  const { isLiked, toggleLike } = useLibraryStore(
-    useShallow((s) => ({
-      isLiked: currentTrack ? s.likedIds.has(currentTrack.videoId) : false,
-      toggleLike: s.toggleLike,
-    })),
+  }, [activePaneMode, currentTrack?.videoId, loadLyrics]);
+  const isLiked = useLibraryStore((s) =>
+    currentTrack ? s.likedIds.has(currentTrack.videoId) : false,
   );
   const showToast = useUiStore((s) => s.showToast);
   const tokens = useThemeTokens();
@@ -515,15 +570,20 @@ export default function PlayerScreen() {
     clearSleepOpenTimer();
     goBackOrHome();
   }, [clearSleepOpenTimer]);
-  const finishClose = closeForNavigation;
   const animateDismiss = useCallback(
     (velocityY = 0) => {
       if (dismissingRef.current) return;
+      dismissingRef.current = true;
+      clearSleepOpenTimer();
       if (reduced) {
         backdropAlpha.set(
-          withTiming(0, { duration: 150, easing: EASE_OUT }, (done) => {
-            if (done) scheduleOnRN(finishClose);
-          }),
+          withTiming(
+            0,
+            { duration: REDUCED_EXIT_MS, easing: EASE_OUT },
+            (done) => {
+              if (done) scheduleOnRN(goBackOrHome);
+            },
+          ),
         );
         return;
       }
@@ -531,18 +591,18 @@ export default function PlayerScreen() {
         withSpring(
           height,
           {
-            duration: 280,
+            duration: DISMISS_DURATION_MS,
             dampingRatio: 1,
             overshootClamping: true,
             velocity: velocityY,
           },
           (done) => {
-            if (done) scheduleOnRN(finishClose);
+            if (done) scheduleOnRN(goBackOrHome);
           },
         ),
       );
     },
-    [backdropAlpha, finishClose, height, reduced, sheetY],
+    [backdropAlpha, clearSleepOpenTimer, height, reduced, sheetY],
   );
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -595,8 +655,8 @@ export default function PlayerScreen() {
     [seekTo],
   );
   const handleJumpToQueueIndex = useCallback(
-    (idx: number) => {
-      void jumpToQueueIndex(idx);
+    (index: number) => {
+      void jumpToQueueIndex(index);
     },
     [jumpToQueueIndex],
   );
@@ -627,74 +687,33 @@ export default function PlayerScreen() {
   }, []);
   const handleSkipNext = useCallback(() => void skipNext(), [skipNext]);
   const handleSkipPrev = useCallback(() => void skipPrevious(), [skipPrevious]);
-  const headerDismissPan = usePanGesture({
-    maxPointers: 1,
+  const headerDismissPan = useVerticalDismissGesture({
     activeOffsetY: 10,
-    failOffsetX: [-18, 18],
-    onUpdate: (e) => {
-      if (reduced) return;
-      sheetY.set(
-        e.translationY >= 0
-          ? e.translationY
-          : rubberband(e.translationY, 120, 0.4),
-      );
-    },
-    onDeactivate: (e) => {
-      const projected = e.translationY + project(e.velocityY, 0.996);
-      if (
-        !e.canceled &&
-        (projected > height * 0.25 || e.translationY > height * 0.28)
-      )
-        scheduleOnRN(animateDismiss, e.velocityY);
-      else
-        sheetY.set(withSpring(0, { ...SPRING_SHEET, velocity: e.velocityY }));
-    },
+    rubberbandDimension: 120,
+    rubberbandFactor: 0.4,
+    height,
+    reduced,
+    sheetY,
+    onDismiss: animateDismiss,
   });
-  const artworkVerticalPan = usePanGesture({
-    maxPointers: 1,
+  const artworkVerticalPan = useVerticalDismissGesture({
     activeOffsetY: [-12, 12],
-    failOffsetX: [-18, 18],
-    onUpdate: (e) => {
-      if (reduced) return;
-      if (e.translationY >= 0) sheetY.set(e.translationY);
-      else sheetY.set(rubberband(e.translationY, 110, 0.35));
-    },
-    onDeactivate: (e) => {
-      const projected = e.translationY + project(e.velocityY, 0.996);
-      if (
-        !e.canceled &&
-        (projected > height * 0.25 || e.translationY > height * 0.28)
-      )
-        scheduleOnRN(animateDismiss, e.velocityY);
-      else {
-        sheetY.set(withSpring(0, { ...SPRING_SHEET, velocity: e.velocityY }));
-        if (
-          !e.canceled &&
-          !isWide &&
-          (projected < -140 || e.translationY < -72)
-        )
-          scheduleOnRN(handleSelectMode, "queue");
-      }
-    },
+    rubberbandDimension: 110,
+    rubberbandFactor: 0.35,
+    height,
+    reduced,
+    sheetY,
+    onDismiss: animateDismiss,
+    onPullUp: isWide ? undefined : () => handleSelectMode("queue"),
   });
-  const artworkSwipePan = usePanGesture({
-    maxPointers: 1,
-    activeOffsetX: [-18, 18],
-    failOffsetY: [-16, 16],
-    onUpdate: (e) => {
-      if (!reduced) artDragX.set(rubberband(e.translationX, 180, 0.5));
-    },
-    onDeactivate: (e) => {
-      const projected = e.translationX + project(e.velocityX, 0.99);
-      artDragX.set(
-        reduced ? 0 : withSpring(0, { ...SPRING_SNAP, velocity: e.velocityX }),
-      );
-      if (e.canceled) return;
-      if (projected < -120 || e.translationX < -72)
-        scheduleOnRN(handleSkipNext);
-      else if (projected > 120 || e.translationX > 72)
-        scheduleOnRN(handleSkipPrev);
-    },
+  const artworkSwipePan = useHorizontalSkipGesture({
+    dragX: artDragX,
+    maxDrag: 180,
+    projectedThreshold: 120,
+    distanceThreshold: 72,
+    failOffsetY: 16,
+    onSkipNext: handleSkipNext,
+    onSkipPrev: handleSkipPrev,
   });
   const artworkGesture = useCompetingGestures(
     artworkVerticalPan,
@@ -769,9 +788,7 @@ export default function PlayerScreen() {
         ),
       );
     }
-    void toggleLike(currentTrack).catch(() =>
-      showToast({ message: "Unable to update like.", tone: "error" }),
-    );
+    toggleLikeWithToast(currentTrack);
   };
   const queueSheetContext: QueueSheetContext | undefined = sheetTarget
     ? {
@@ -1094,7 +1111,7 @@ export default function PlayerScreen() {
                 sleepOpenTimerRef.current = setTimeout(() => {
                   sleepOpenTimerRef.current = null;
                   setSleepSheetOpen(true);
-                }, 260);
+                }, SLEEP_OPEN_DELAY_MS);
               }
         }
         sleepTimerActive={!sheetTarget && Boolean(sleepTimerEndsAt)}

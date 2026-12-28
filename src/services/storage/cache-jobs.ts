@@ -134,21 +134,21 @@ export async function cacheTrackAudio(
   cacheJobs.set(track.videoId, task);
   return task;
 }
-export function cancelCacheJobs(includeForeground = false): void {
+function abortAndClear(controllers: Set<AbortController>): void {
+  for (const controller of controllers) {
+    try {
+      controller.abort();
+    } catch {}
+  }
+  controllers.clear();
+}
+export function cancelCacheJobs(): void {
   cacheEpoch++;
-  for (const controller of cacheAborts) {
-    try {
-      controller.abort();
-    } catch {}
-  }
-  cacheAborts.clear();
+  abortAndClear(cacheAborts);
   cacheJobs.clear();
-  if (!includeForeground) return;
+}
+export function cancelAllStreamJobs(): void {
+  cancelCacheJobs();
   foregroundEpoch++;
-  for (const controller of foregroundAborts) {
-    try {
-      controller.abort();
-    } catch {}
-  }
-  foregroundAborts.clear();
+  abortAndClear(foregroundAborts);
 }

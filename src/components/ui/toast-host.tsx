@@ -25,6 +25,12 @@ const TOP_EXIT = FadeOutUp.duration(180).easing(EASE_OUT);
 const BOT_ENTER = FadeInDown.duration(240).easing(EASE_OUT);
 const BOT_EXIT = FadeOutDown.duration(180).easing(EASE_OUT);
 const TAB_PATHS = new Set(["/", "/explore", "/search", "/library"]);
+const TAB_MINI_PLAYER_OFFSET = 152;
+const TAB_BAR_OFFSET = 82;
+const MINI_PLAYER_OFFSET = 96;
+const BASE_BOTTOM_OFFSET = 20;
+const LARGE_FONT_EXTRA_HEIGHT = 24;
+const PLAYER_HEADER_OFFSET = 68;
 function ToneIcon({ tone }: { tone: ToastTone }) {
   const tokens = useThemeTokens();
   if (tone === "success")
@@ -52,14 +58,14 @@ export function ToastHost() {
   if (!toast) return null;
   const isPlayer = pathname === "/player";
   const isTab = TAB_PATHS.has(pathname) && !isExpanded;
-  const extraFontHeight = isLargeFont ? 24 : 0;
+  const extraFontHeight = isLargeFont ? LARGE_FONT_EXTRA_HEIGHT : 0;
   const bottomOffset =
     insets.bottom +
     (isTab
-      ? (hasTrack ? 152 : 82) + extraFontHeight
+      ? (hasTrack ? TAB_MINI_PLAYER_OFFSET : TAB_BAR_OFFSET) + extraFontHeight
       : hasTrack
-        ? 96 + extraFontHeight
-        : 20);
+        ? MINI_PLAYER_OFFSET + extraFontHeight
+        : BASE_BOTTOM_OFFSET);
   const entering = reduced ? undefined : isPlayer ? TOP_ENTER : BOT_ENTER;
   const exiting = reduced ? undefined : isPlayer ? TOP_EXIT : BOT_EXIT;
   return (
@@ -72,7 +78,7 @@ export function ToastHost() {
         isPlayer
           ? {
               position: "absolute",
-              top: insets.top + 68,
+              top: insets.top + PLAYER_HEADER_OFFSET,
               left: 16,
               right: 16,
               zIndex: 100,

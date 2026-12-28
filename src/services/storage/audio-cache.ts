@@ -15,9 +15,11 @@ import {
   audioFileName,
   ensureSubdir,
   isValidAudioFile,
+  NO_EXPIRY_MS,
   safeDeleteFile,
 } from "./file-utils";
-import { settingsStorage } from "./settings";
+import { DEFAULT_CACHE_LIMIT_BYTES, settingsStorage } from "./settings";
+export { DEFAULT_CACHE_LIMIT_BYTES };
 export const AUDIO_CACHE_DIR = "audio-cache";
 export const CACHE_LIMIT_OPTIONS = [
   { key: "512mb", label: "512 MB", bytes: 512 * 1024 * 1024 },
@@ -69,7 +71,7 @@ export async function getCachedStream(
     url: fileForRelPath(entry.relPath).uri,
     mimeType: entry.mimeType,
     clientUsed: "CACHE",
-    expiresAt: Number.MAX_SAFE_INTEGER,
+    expiresAt: NO_EXPIRY_MS,
     isOffline: false,
     contentLength: entry.sizeBytes,
   };
